@@ -1,7 +1,15 @@
 # Running the Selenium (e2e) tests locally
 
-The e2e suite drives a real Chrome against Django's live test server. New tests live in
-`tests/e2e/new_selenium` and use SeleniumBase; see `SELENIUM_E2E_PATTERNS.md` for how to write them.
+The e2e suite drives a real Chrome against Django's live test server. It has two kinds of tests:
+
+- **New tests** in `tests/e2e/new_selenium/` use SeleniumBase. See `SELENIUM_E2E_PATTERNS.md` for how
+  to write them.
+- **Old tests**, everything else under `tests/e2e/` (e.g. `payment_module/`, `grievance/`,
+  `targeting/`, `filters/`), use plain Selenium with the page objects in `tests/e2e/page_object/` and
+  the `driver`/`browser` fixtures from `tests/e2e/conftest.py`. They are being moved to
+  `new_selenium` (progress in `SELENIUM_MIGRATION_PLAN.md`) but still run in CI until then.
+
+Both kinds need the same setup and run with the same commands below.
 
 ## 1. Prerequisites
 
@@ -46,6 +54,7 @@ tox -e tests -- pytest tests/e2e -m selenium --headless -n auto --dist=loadgroup
 
 # one directory, file or test
 tox -e tests -- pytest tests/e2e/new_selenium/payment_verification --headless --no-migrations --create-db
+tox -e tests -- pytest tests/e2e/targeting/test_targeting.py --no-migrations --create-db
 tox -e tests -- pytest "tests/e2e/new_selenium/payment_verification/test_activate_verification_plan.py::test_activate_verification_plan_flow" --headless --no-migrations --create-db
 ```
 
@@ -54,6 +63,8 @@ Notes:
 - Pass `--headless`. Without it every xdist worker opens its own visible Chrome window
   (`-n auto` on a 10-core machine means 10 windows). Drop it only when you want to watch a test.
 - `--create-db` is needed after model changes; `--reuse-db` is faster otherwise.
+- Old tests always run Chrome headless (set in the `driver` fixture), so `--headless` only affects
+  `new_selenium` tests.
 - SeleniumBase saves failure screenshots and page sources for `new_selenium` tests in `latest_logs/`,
-  under the directory you ran pytest from.
+  under the directory you ran pytest from. Old tests save screenshots to `tests/build/screenshot/`.
 - If a run is interrupted, leftover drivers can block the next one: `pkill -f chromedriver`.
