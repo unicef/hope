@@ -24,7 +24,6 @@ from selenium.webdriver.chrome.options import Options
 
 from e2e.page_object.admin_panel.admin_panel import AdminPanel
 from e2e.page_object.filters import Filters
-from e2e.page_object.generic_import.generic_import import GenericImport
 from e2e.page_object.grievance.details_feedback_page import FeedbackDetailsPage
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
 from e2e.page_object.grievance.feedback import Feedback
@@ -32,13 +31,6 @@ from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
 from e2e.page_object.grievance.new_feedback import NewFeedback
 from e2e.page_object.grievance.new_ticket import NewTicket
-from e2e.page_object.payment_verification.payment_record import PaymentRecord
-from e2e.page_object.payment_verification.payment_verification import (
-    PaymentVerification,
-)
-from e2e.page_object.payment_verification.payment_verification_details import (
-    PaymentVerificationDetails,
-)
 from e2e.page_object.programme_details.programme_details import ProgrammeDetails
 from e2e.page_object.programme_population.households import Households
 from e2e.page_object.programme_population.households_details import HouseholdsDetails
@@ -434,21 +426,6 @@ def page_targeting(request: FixtureRequest, browser: Chrome) -> Targeting:
 
 
 @pytest.fixture
-def page_payment_record(request: FixtureRequest, browser: Chrome) -> PaymentRecord:
-    return PaymentRecord(browser)
-
-
-@pytest.fixture
-def page_payment_verification_details(request: FixtureRequest, browser: Chrome) -> PaymentVerificationDetails:
-    return PaymentVerificationDetails(browser)
-
-
-@pytest.fixture
-def page_payment_verification(request: FixtureRequest, browser: Chrome) -> PaymentVerification:
-    return PaymentVerification(browser)
-
-
-@pytest.fixture
 def page_targeting_details(request: FixtureRequest, browser: Chrome) -> TargetingDetails:
     return TargetingDetails(browser)
 
@@ -471,11 +448,6 @@ def page_grievance_new_ticket(request: FixtureRequest, browser: Chrome) -> NewTi
 @pytest.fixture
 def page_grievance_dashboard(request: FixtureRequest, browser: Chrome) -> GrievanceDashboard:
     return GrievanceDashboard(browser)
-
-
-@pytest.fixture
-def page_generic_import(request: FixtureRequest, browser: Chrome) -> GenericImport:
-    return GenericImport(browser)
 
 
 @pytest.fixture
