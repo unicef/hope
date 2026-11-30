@@ -1,91 +1,62 @@
-# Dev
+# Running the Selenium (e2e) tests locally
 
-How to call the tests (from root of the project) - is incompatible with M1/M2/M3 chips:
+The e2e suite drives a real Chrome against Django's live test server. New tests live in
+`tests/e2e/new_selenium` and use SeleniumBase; see `SELENIUM_E2E_PATTERNS.md` for how to write them.
 
-```bash
-docker compose -f compose.selenium.yml build ; docker compose -f compose.selenium.yml run --rm selenium
-```
+## 1. Prerequisites
 
-How to simulate a CI run (from `deployment` dir) - is incompatible with M1/M2/M3 chips:
-```bash
-sh -c "cd .. && docker build . -f ./docker/Dockerfile --target dev --tag unicef/hct-mis-backend-dev && docker build . -f ./docker/Dockerfile --target dist --tag unicef/hct-mis-backend-dist" && dev_backend_image=unicef/hct-mis-backend-dev dist_backend_image=unicef/hct-mis-backend-dist docker compose -f docker-compose.selenium.yml run --build --rm e2e; dev_backend_image=unicef/hct-mis-backend-dev dist_backend_image=unicef/hct-mis-backend-dist docker compose -f docker-compose.selenium.yml down --remove-orphans
-```
+- Python dependencies installed with `uv sync`
+- [bun](https://bun.sh) for building the frontend
+- Google Chrome (SeleniumBase downloads a matching chromedriver itself)
+- Docker, for Postgres, Redis and Elasticsearch
+- macOS only: the PDF libraries WeasyPrint loads at import time:
 
-<b><h2>How to run tests locally on Macs with M1/M2/M3:</h2></b>
+  ```bash
+  brew install pango
+  export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:$DYLD_FALLBACK_LIBRARY_PATH
+  ```
 
-<b><h3>Preconditions:</h3></b>
-- Check your arch
-```bash
-arch
-```
-The result should be **arm64**.
+## 2. Environment
 
+Copy `.envrc.example` to `.envrc`, fill it in, and load it (`direnv allow` or `source .envrc`).
+Running through tox (below) sets the remaining test-only variables (`SECRET_KEY`, `TESTS_ROOT`,
+`CELERY_TASK_ALWAYS_EAGER`, ...) for you.
 
-<b><h3>Installation:</h3></b>
-```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-```
-
-- Check your brew config
-```bash
-brew config
-```
-The result of HOMEBREW_PREFIX should be /opt/homebrew
+## 3. Start the services
 
 ```bash
-curl https://pyenv.run | bash
-brew install pyenv
-vim ~/.zshrc
+docker compose -f development_tools/compose.yml up -d
 ```
 
-Include the following in the file:
+## 4. Build the frontend
+
+The tests run against the built React bundle in `src/hope/apps/web/static/web/`. That folder is
+gitignored and **nothing rebuilds it for you**, so build it once, and again whenever you pull
+frontend changes:
+
 ```bash
-export PYENV_ROOT="$HOME/.pyenv"
-[[ -d $PYENV_ROOT/bin ]] && export PATH="$PYENV_ROOT/bin:$PATH"
-eval "$(pyenv init -)"
-eval "$(pyenv virtualenv-init -)"
+cd src/frontend && bun install && bun run build-for-backend
 ```
 
-- In new terminal tab
-```bash
-pyenv install 3.12.7
-pyenv virtualenv 3.12.7 new-venv
-pyenv activate new-venv
-brew install pdm
-curl -sSL https://pdm-project.org/install-pdm.py | python -
-pdm sync --no-editable --no-self --no-isolation
+With a stale bundle, tests fail on markup the old build lacks, for example
+`Element {a[data-cy="nav-Grievance"]} has no attribute {aria-expanded}!`.
 
-# admin required:
-brew install wkhtmltopdf pango postgis
-```
+## 5. Run the tests
 
-<b><h3>Start tests:</h3></b>
 ```bash
-pyenv activate new-venv
-cd src
-brew install nvm
-nano ~/.bash_profile
-```
-- Include the following in the file:
-```bash
-export NVM_DIR=~/.nvm
-source $(brew --prefix nvm)/nvm.sh
-. "$HOME/.cargo/env"
-```
-- In terminal:
-```bash
-source ~/.bash_profile
-source ../development_tools/local_selenium_init.sh
+# whole suite, the way CI runs it
+tox -e tests -- pytest tests/e2e -m selenium --headless -n auto --dist=loadgroup --no-migrations --create-db
 
-# second tab:
-docker compose -f ./development_tools/compose.yml --profile services up --build
-# first tab:
-python -m pytest -n auto -rP --reuse-db -p no:warnings --cov-report= --capture=sys --html-report=$OUTPUT_DATA_ROOT/report/report.html tests/e2e
+# one directory, file or test
+tox -e tests -- pytest tests/e2e/new_selenium/payment_verification --headless --no-migrations --create-db
+tox -e tests -- pytest "tests/e2e/new_selenium/payment_verification/test_activate_verification_plan.py::test_activate_verification_plan_flow" --headless --no-migrations --create-db
 ```
 
-<b><h3>Hints:</h3></b>
-- Uninstall brew from wrong path (in this case /usr/local):
-```bash
-curl -fsSLO https://raw.githubusercontent.com/Homebrew/install/HEAD/uninstall.sh
-/bin/bash uninstall.sh --path /usr/local
-```
+Notes:
+
+- Pass `--headless`. Without it every xdist worker opens its own visible Chrome window
+  (`-n auto` on a 10-core machine means 10 windows). Drop it only when you want to watch a test.
+- `--create-db` is needed after model changes; `--reuse-db` is faster otherwise.
+- SeleniumBase saves failure screenshots and page sources for `new_selenium` tests in `latest_logs/`,
+  under the directory you ran pytest from.
+- If a run is interrupted, leftover drivers can block the next one: `pkill -f chromedriver`.

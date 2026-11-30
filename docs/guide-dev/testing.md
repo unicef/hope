@@ -34,6 +34,15 @@ tox -e tests -- tests/unit -k "test_create"
 E2E tests require Postgres, Redis, and Elasticsearch to be running locally — see
 `development_tools/compose.yml`.
 
+E2E tests also run against the built frontend bundle, which is not rebuilt for you. Build it
+before running them, and again after pulling frontend changes:
+
+```bash
+cd src/frontend && bun install && bun run build-for-backend
+```
+
+Full local setup for the Selenium suite: `tests/e2e/README.md`.
+
 ### Test sharding in CI
 
 The unit and Selenium CI jobs are each split across several runners (`matrix.group` in
