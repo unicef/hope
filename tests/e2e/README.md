@@ -38,9 +38,6 @@ frontend changes:
 cd src/frontend && bun install && bun run build-for-backend
 ```
 
-With a stale bundle, tests fail on markup the old build lacks, for example
-`Element {a[data-cy="nav-Grievance"]} has no attribute {aria-expanded}!`.
-
 ## 5. Run the tests
 
 ```bash
