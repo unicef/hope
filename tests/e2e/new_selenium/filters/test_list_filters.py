@@ -86,7 +86,15 @@ def cy(*names: str) -> tuple[str, ...]:
         ),
         pytest.param(
             "payment-module/payment-plans",
-            cy("filter-search", "date-picker-filter-From", "date-picker-filter-To"),
+            cy(
+                "filter-search",
+                "filters-status",
+                "filters-total-entitled-quantity-from",
+                "filters-total-entitled-quantity-to",
+                "date-picker-filter-From",
+                "date-picker-filter-To",
+                "filters-plan-type",
+            ),
             id="payment-plans",
         ),
         pytest.param(
@@ -220,6 +228,7 @@ def test_search_filter(
 
     login.type(search, "Wrong value")
     login.click(BUTTON_APPLY)
+    login.wait_for_text("No results", TABLE)
     login.wait_for_text_not_visible(pair.shown, TABLE)
     login.assert_text_not_visible(pair.hidden, TABLE)
 
