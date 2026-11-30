@@ -115,4 +115,4 @@ def test_create_payment_plan_and_take_it_to_accepted(
     assert payment_plan.currency == afn_currency
     assert (payment_plan.dispersion_start_date, payment_plan.dispersion_end_date) == (start_date, end_date)
     assert payment_plan.steficon_rule.rule == household_size_entitlement_rule
-    assert not payment_plan.eligible_payments.filter(entitlement_quantity__isnull=True).exists()
+    assert list(payment_plan.eligible_payments.values_list("entitlement_quantity", flat=True)) == [20, 20, 20]

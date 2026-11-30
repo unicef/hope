@@ -120,7 +120,7 @@ def adult_male_member_id(household: Household) -> str:
 
 
 def summary(browser: HopeTestBrowser, labels: list[str]) -> list[str]:
-    return [browser.get_text(label).split("\n")[-1] for label in labels]
+    return [browser.get_text(label) for label in labels]
 
 
 @pytest.mark.parametrize(
