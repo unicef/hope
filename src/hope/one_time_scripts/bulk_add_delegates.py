@@ -1,23 +1,27 @@
 """Add delegates (external alternate collectors) in people programmes from an xlsx list.
 
-Each row names an existing person by ``HOPE INDIVIDUAL ID`` and carries the delegate's own data in
-``pp_*_i_c`` columns. The delegate is created as a NON_BENEFICIARY individual without a household and
-becomes the ALTERNATE collector of the person's household. A row fails when the household already has an
-alternate collector, and is skipped when that alternate is this delegate (same full name and birth date),
-so an interrupted run can be repeated.
+Each row names a programme (``Program``) and an existing person in it (``HOPE INDIVIDUAL ID``), and
+carries the delegate's own data in ``pp_*_i_c`` columns. The delegate is created as a NON_BENEFICIARY
+individual without a household and becomes the ALTERNATE collector of the person's household; a
+``pp_national_id_no_i_c`` value is stored as an AFG national ID document. A row fails when the household
+already has an alternate collector, and is skipped when that alternate is this delegate (same full name
+and birth date), so an interrupted run can be repeated. A labels row under the header (``HOPE ID``) is
+skipped.
 
 Deduplication is not queued and no notifications are sent.
 
 Run from Django shell, validating first:
     from hope.one_time_scripts.bulk_add_delegates import bulk_add_delegates
-    bulk_add_delegates("/tmp/delegates.xlsx", "afghanistan", ["CBS", "ECE"], "service.account@unicef.org")
-    bulk_add_delegates("/tmp/delegates.xlsx", "afghanistan", ["CBS", "ECE"], "service.account@unicef.org", apply=True)
+    bulk_add_delegates("/tmp/delegates.xlsx", "afghanistan", "service.account@unicef.org")
+    bulk_add_delegates("/tmp/delegates.xlsx", "afghanistan", "service.account@unicef.org", apply=True)
 """
+
+from typing import Any
 
 from django.db import transaction
 from django.utils import timezone
 
-from hope.apps.grievance.services.data_change.utils import update_es
+from hope.apps.grievance.services.data_change.utils import handle_add_document, update_es
 from hope.apps.household.const import NON_BENEFICIARY, ROLE_ALTERNATE
 from hope.models import BusinessArea, Individual, IndividualRoleInHousehold, User, log_create
 from hope.models.utils import MergeStatusModel
@@ -30,9 +34,22 @@ from hope.one_time_scripts.bulk_add_individuals import (
     _validate_model_choices,
 )
 
+PROGRAM_COLUMN = "Program"
 PERSON_ID_COLUMN = "HOPE INDIVIDUAL ID"
+NATIONAL_ID_COLUMN = "national_id_no_i_c"
+# value of PERSON_ID_COLUMN in the human-readable labels row under the header
+LABELS_ROW_PERSON_ID = "HOPE ID"
 PEOPLE_PREFIX = "pp_"
 REQUIRED_FIELDS = ("full_name", "sex", "birth_date")
+NATIONAL_ID_DOCUMENT_KEY = "national_id"
+NATIONAL_ID_COUNTRY = "AFG"
+
+
+def _clean_number(value: Any) -> str:
+    """Excel turns digit-only ids into floats; drop the ``.0`` they come back with."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return _clean_text(value)
 
 
 def _build_delegate_data(row: dict, core_attributes: dict[str, dict]) -> dict:
@@ -50,28 +67,29 @@ def _build_delegate_data(row: dict, core_attributes: dict[str, dict]) -> dict:
     return data
 
 
-def _find_person(unicef_id: str, business_area: BusinessArea, program_names: list[str]) -> Individual:
-    people = list(
+def _find_person(row: dict, business_area: BusinessArea) -> Individual:
+    program_name = _clean_text(row.get(PROGRAM_COLUMN) or "")
+    unicef_id = _clean_text(row.get(PERSON_ID_COLUMN) or "")
+    person = (
         Individual.objects.filter(
             unicef_id=unicef_id,
             business_area=business_area,
-            program__name__in=program_names,
+            program__name=program_name,
             household__isnull=False,
-        ).select_related("household", "program")
+        )
+        .select_related("household", "program")
+        .first()
     )
-    if not people:
-        raise ValueError(f"individual {unicef_id} not found in {', '.join(program_names)}")
-    if len(people) > 1:
-        names = ", ".join(sorted(person.program.name for person in people))
-        raise ValueError(f"individual {unicef_id} found in several programmes: {names}")
-    return people[0]
+    if person is None:
+        raise ValueError(f"individual {unicef_id} not found in programme {program_name}")
+    return person
 
 
 def _is_already_delegate(alternate: IndividualRoleInHousehold, data: dict) -> bool:
     return (alternate.individual.full_name, alternate.individual.birth_date) == (data["full_name"], data["birth_date"])
 
 
-def _create_delegate(person: Individual, data: dict, user: User) -> Individual:
+def _create_delegate(person: Individual, data: dict, national_id: str, user: User) -> Individual:
     household = person.household
     now = timezone.now()
     delegate = Individual.objects.create(
@@ -84,6 +102,9 @@ def _create_delegate(person: Individual, data: dict, user: User) -> Individual:
         registration_data_import=household.registration_data_import,
         **data,
     )
+    if national_id:
+        document_data = {"key": NATIONAL_ID_DOCUMENT_KEY, "country": NATIONAL_ID_COUNTRY, "number": national_id}
+        handle_add_document(document_data, delegate).save()
     IndividualRoleInHousehold.objects.create(
         household=household,
         individual=delegate,
@@ -96,11 +117,7 @@ def _create_delegate(person: Individual, data: dict, user: User) -> Individual:
 
 
 def bulk_add_delegates(
-    xlsx_path: str,
-    business_area_slug: str,
-    program_names: list[str],
-    user_email: str,
-    apply: bool = False,
+    xlsx_path: str, business_area_slug: str, user_email: str, apply: bool = False
 ) -> dict[str, list]:
     business_area = BusinessArea.objects.get(slug=business_area_slug)
     user = User.objects.get(email=user_email)
@@ -109,15 +126,19 @@ def bulk_add_delegates(
     header = [
         _clean_text(cell.value).removeprefix(PEOPLE_PREFIX) if cell.value is not None else None for cell in worksheet[1]
     ]
-    ignored_columns = [column for column in header if column and column not in {PERSON_ID_COLUMN, *core_attributes}]
+    known = {PROGRAM_COLUMN, PERSON_ID_COLUMN, NATIONAL_ID_COLUMN, *core_attributes}
+    ignored_columns = [column for column in header if column and column not in known]
     created: list[int] = []
     skipped: list[tuple[int, str]] = []
     failed: list[tuple[int, str]] = []
 
     for row_number, row in _read_rows(worksheet, header):
+        if _clean_text(row.get(PERSON_ID_COLUMN) or "") == LABELS_ROW_PERSON_ID:
+            continue
         try:
-            person = _find_person(_clean_text(row.get(PERSON_ID_COLUMN) or ""), business_area, program_names)
+            person = _find_person(row, business_area)
             data = _build_delegate_data(row, core_attributes)
+            national_id = _clean_number(row.get(NATIONAL_ID_COLUMN) or "")
             alternate = (
                 IndividualRoleInHousehold.all_objects.filter(household=person.household, role=ROLE_ALTERNATE)
                 .select_related("individual")
@@ -133,7 +154,7 @@ def bulk_add_delegates(
                 )
             if apply:
                 with transaction.atomic():
-                    _create_delegate(person, data, user)
+                    _create_delegate(person, data, national_id, user)
             created.append(row_number)
         except Exception as error:  # noqa: BLE001 - one bad row must not stop the run
             failed.append((row_number, str(error)))

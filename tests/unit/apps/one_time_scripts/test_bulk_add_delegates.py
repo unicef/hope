@@ -6,6 +6,9 @@ import pytest
 
 from extras.test_utils.factories import (
     BusinessAreaFactory,
+    CountryFactory,
+    DocumentFactory,
+    DocumentTypeFactory,
     HouseholdFactory,
     IndividualFactory,
     IndividualRoleInHouseholdFactory,
@@ -13,7 +16,17 @@ from extras.test_utils.factories import (
     UserFactory,
 )
 from hope.apps.household.const import NON_BENEFICIARY, ROLE_ALTERNATE, ROLE_PRIMARY
-from hope.models import BusinessArea, Household, Individual, IndividualRoleInHousehold, Program, User
+from hope.models import (
+    BusinessArea,
+    Country,
+    Document,
+    DocumentType,
+    Household,
+    Individual,
+    IndividualRoleInHousehold,
+    Program,
+    User,
+)
 from hope.one_time_scripts.bulk_add_delegates import bulk_add_delegates
 
 pytestmark = [
@@ -21,7 +34,16 @@ pytestmark = [
     pytest.mark.django_db,
 ]
 
-HEADER = ("HOPE INDIVIDUAL ID", "pp_full_name_i_c", "pp_gender_i_c", "pp_birth_date_i_c", "pp_relationship_i_c")
+HEADER = (
+    "Program",
+    "HOPE INDIVIDUAL ID",
+    "pp_full_name_i_c",
+    "pp_gender_i_c",
+    "pp_birth_date_i_c",
+    "pp_relationship_i_c",
+    "pp_national_id_no_i_c",
+)
+LABELS = ("Program", "HOPE ID", "Alternative Collector Name", "Gender", "DOB", "Relationship", "National ID")
 
 
 @pytest.fixture
@@ -76,6 +98,30 @@ def existing_alternate(household: Household, program: Program) -> IndividualRole
 
 
 @pytest.fixture
+def afghanistan() -> Country:
+    return CountryFactory(name="Afghanistan", iso_code2="AF", iso_code3="AFG")
+
+
+@pytest.fixture
+def national_id_type() -> DocumentType:
+    return DocumentTypeFactory(key="national_id", label="National ID")
+
+
+@pytest.fixture
+def existing_national_id(
+    person: Individual, program: Program, afghanistan: Country, national_id_type: DocumentType
+) -> Document:
+    return DocumentFactory(
+        individual=person,
+        program=program,
+        type=national_id_type,
+        country=afghanistan,
+        document_number="1400-0101-12345",
+        status=Document.STATUS_VALID,
+    )
+
+
+@pytest.fixture
 def user() -> User:
     return UserFactory(email="loader@unicef.org")
 
@@ -98,9 +144,11 @@ def write_workbook(tmp_path: Any) -> Callable[..., str]:
 def test_row_creates_delegate_without_household(
     person: Individual, program: Program, user: User, write_workbook: Callable[..., str]
 ) -> None:
-    path = write_workbook([(person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY")])
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
 
-    result = bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
     delegate = Individual.objects.get(full_name="Ahmad Delegate")
     assert result["created"] == [2]
@@ -119,9 +167,11 @@ def test_delegate_becomes_alternate_collector_of_the_person_household(
     user: User,
     write_workbook: Callable[..., str],
 ) -> None:
-    path = write_workbook([(person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY")])
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
 
-    bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
     roles = dict(
         IndividualRoleInHousehold.objects.filter(household=household).values_list("role", "individual__full_name")
@@ -130,17 +180,107 @@ def test_delegate_becomes_alternate_collector_of_the_person_household(
 
 
 def test_relationship_from_file_is_ignored(person: Individual, user: User, write_workbook: Callable[..., str]) -> None:
-    path = write_workbook([(person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "BROTHER_SISTER")])
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "BROTHER_SISTER", None)]
+    )
 
-    bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
     assert Individual.objects.get(full_name="Ahmad Delegate").relationship == NON_BENEFICIARY
 
 
-def test_validate_only_writes_nothing(person: Individual, user: User, write_workbook: Callable[..., str]) -> None:
-    path = write_workbook([(person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY")])
+def test_delegate_is_created_in_the_programme_named_on_the_row(
+    person_in_other_program: Individual, other_program: Program, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [
+            (
+                "ECE",
+                person_in_other_program.unicef_id,
+                "Ahmad Delegate",
+                "MALE",
+                date(1980, 1, 2),
+                "NON_BENEFICIARY",
+                None,
+            )
+        ]
+    )
 
-    result = bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org")
+    bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
+
+    delegate = Individual.objects.get(full_name="Ahmad Delegate")
+    assert delegate.program_id == other_program.pk
+    assert delegate.households_and_roles.get().household_id == person_in_other_program.household_id
+
+
+def test_labels_row_under_the_header_is_skipped(
+    person: Individual, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [LABELS, ("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
+
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
+
+    assert result["created"] == [3]
+    assert result["failed"] == []
+
+
+def test_national_id_is_stored_as_document(
+    person: Individual,
+    afghanistan: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", "1400-0101-12345")]
+    )
+
+    bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
+
+    document = Document.objects.get(individual__full_name="Ahmad Delegate")
+    assert document.document_number == "1400-0101-12345"
+    assert document.type == national_id_type
+    assert document.country == afghanistan
+    assert document.program_id == person.program_id
+
+
+def test_numeric_national_id_is_stored_without_decimal_part(
+    person: Individual,
+    afghanistan: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", 123456.0)]
+    )
+
+    bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
+
+    assert Document.objects.get(individual__full_name="Ahmad Delegate").document_number == "123456"
+
+
+def test_national_id_used_by_someone_else_fails_the_row_and_creates_nothing(
+    person: Individual, existing_national_id: Document, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", "1400-0101-12345")]
+    )
+
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
+
+    assert [row for row, _detail in result["failed"]] == [2]
+    assert not Individual.objects.filter(full_name="Ahmad Delegate").exists()
+
+
+def test_validate_only_writes_nothing(person: Individual, user: User, write_workbook: Callable[..., str]) -> None:
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
+
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org")
 
     assert result["created"] == [2]
     assert not Individual.objects.filter(full_name="Ahmad Delegate").exists()
@@ -149,10 +289,12 @@ def test_validate_only_writes_nothing(person: Individual, user: User, write_work
 def test_repeated_run_skips_already_created_delegate(
     person: Individual, user: User, write_workbook: Callable[..., str]
 ) -> None:
-    path = write_workbook([(person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY")])
-    bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
+    bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
-    result = bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
     assert result["created"] == []
     assert [row for row, _detail in result["skipped"]] == [2]
@@ -160,31 +302,36 @@ def test_repeated_run_skips_already_created_delegate(
 
 
 def test_unknown_person_fails_the_row(person: Individual, user: User, write_workbook: Callable[..., str]) -> None:
-    path = write_workbook([("IND-00-0000.0000", "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY")])
+    path = write_workbook(
+        [("CBS", "IND-00-0000.0000", "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
 
-    result = bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
-    assert result["failed"] == [(2, "individual IND-00-0000.0000 not found in CBS, ECE")]
+    assert result["failed"] == [(2, "individual IND-00-0000.0000 not found in programme CBS")]
     assert not Individual.objects.filter(full_name="Ahmad Delegate").exists()
 
 
-def test_person_in_several_listed_programmes_fails_the_row(
-    person_in_other_program: Individual, user: User, write_workbook: Callable[..., str]
+def test_person_from_another_programme_fails_the_row(
+    person: Individual, other_program: Program, user: User, write_workbook: Callable[..., str]
 ) -> None:
-    unicef_id = person_in_other_program.unicef_id
-    path = write_workbook([(unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY")])
+    path = write_workbook(
+        [("ECE", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
 
-    result = bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
-    assert result["failed"] == [(2, f"individual {unicef_id} found in several programmes: CBS, ECE")]
+    assert result["failed"] == [(2, f"individual {person.unicef_id} not found in programme ECE")]
 
 
 def test_household_with_alternate_collector_fails_the_row(
     person: Individual, existing_alternate: IndividualRoleInHousehold, user: User, write_workbook: Callable[..., str]
 ) -> None:
-    path = write_workbook([(person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY")])
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
 
-    result = bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
     household_id = person.household.unicef_id
     assert result["failed"] == [
@@ -196,9 +343,11 @@ def test_household_with_alternate_collector_fails_the_row(
 def test_missing_required_value_fails_the_row(
     person: Individual, user: User, write_workbook: Callable[..., str]
 ) -> None:
-    path = write_workbook([(person.unicef_id, "Ahmad Delegate", None, date(1980, 1, 2), "NON_BENEFICIARY")])
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", None, date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
 
-    result = bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
     assert result["failed"] == [(2, "missing required sex")]
 
@@ -207,11 +356,19 @@ def test_unknown_columns_are_reported_as_ignored(
     person: Individual, user: User, write_workbook: Callable[..., str]
 ) -> None:
     path = write_workbook(
-        [(person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "Mohammad")],
-        header=("HOPE INDIVIDUAL ID", "pp_full_name_i_c", "pp_gender_i_c", "pp_birth_date_i_c", "Father Name"),
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "Mohammad", 45)],
+        header=(
+            "Program",
+            "HOPE INDIVIDUAL ID",
+            "pp_full_name_i_c",
+            "pp_gender_i_c",
+            "pp_birth_date_i_c",
+            "Father Name",
+            "pp_age",
+        ),
     )
 
-    result = bulk_add_delegates(path, "afghanistan", ["CBS", "ECE"], "loader@unicef.org", apply=True)
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
 
-    assert result["ignored_columns"] == ["Father Name"]
+    assert result["ignored_columns"] == ["Father Name", "age"]
     assert result["created"] == [2]
