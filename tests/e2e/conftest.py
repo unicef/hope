@@ -24,7 +24,6 @@ from selenium.webdriver.chrome.options import Options
 
 from e2e.page_object.admin_panel.admin_panel import AdminPanel
 from e2e.page_object.filters import Filters
-from e2e.page_object.generic_import.generic_import import GenericImport
 from e2e.page_object.grievance.details_feedback_page import FeedbackDetailsPage
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
 from e2e.page_object.grievance.feedback import Feedback
@@ -32,36 +31,15 @@ from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
 from e2e.page_object.grievance.new_feedback import NewFeedback
 from e2e.page_object.grievance.new_ticket import NewTicket
-from e2e.page_object.managerial_console.managerial_console import ManagerialConsole
 from e2e.page_object.payment_module.new_payment_plan import NewPaymentPlan
 from e2e.page_object.payment_module.payment_module import PaymentModule
 from e2e.page_object.payment_module.payment_module_details import PaymentModuleDetails
 from e2e.page_object.payment_module.program_cycle import ProgramCyclePage
 from e2e.page_object.payment_module.program_cycle_details import ProgramCycleDetailsPage
-from e2e.page_object.payment_verification.payment_record import PaymentRecord
-from e2e.page_object.payment_verification.payment_verification import (
-    PaymentVerification,
-)
-from e2e.page_object.payment_verification.payment_verification_details import (
-    PaymentVerificationDetails,
-)
-from e2e.page_object.people.people import People
-from e2e.page_object.people.people_details import PeopleDetails
 from e2e.page_object.programme_details.programme_details import ProgrammeDetails
-from e2e.page_object.programme_management.programme_management import (
-    ProgrammeManagement,
-)
 from e2e.page_object.programme_population.households import Households
 from e2e.page_object.programme_population.households_details import HouseholdsDetails
 from e2e.page_object.programme_population.individuals import Individuals
-from e2e.page_object.programme_population.individuals_details import IndividualsDetails
-from e2e.page_object.programme_population.periodic_data_update_templates import (
-    PDUXlsxTemplates,
-    PDUXlsxTemplatesDetails,
-)
-from e2e.page_object.programme_population.periodic_data_update_uploads import (
-    PDUXlsxUploads,
-)
 from e2e.page_object.targeting.targeting import Targeting
 from e2e.page_object.targeting.targeting_create import TargetingCreate
 from e2e.page_object.targeting.targeting_details import TargetingDetails
@@ -403,11 +381,6 @@ def filters(request: FixtureRequest, browser: Chrome) -> Filters:
 
 
 @pytest.fixture
-def page_programme_management(request: FixtureRequest, browser: Chrome) -> ProgrammeManagement:
-    return ProgrammeManagement(browser)
-
-
-@pytest.fixture
 def page_programme_details(request: FixtureRequest, browser: Chrome) -> ProgrammeDetails:
     return ProgrammeDetails(browser)
 
@@ -443,16 +416,6 @@ def page_households(request: FixtureRequest, browser: Chrome) -> Households:
 
 
 @pytest.fixture
-def page_people(request: FixtureRequest, browser: Chrome) -> People:
-    return People(browser)
-
-
-@pytest.fixture
-def page_people_details(request: FixtureRequest, browser: Chrome) -> PeopleDetails:
-    return PeopleDetails(browser)
-
-
-@pytest.fixture
 def page_households_details(request: FixtureRequest, browser: Chrome) -> HouseholdsDetails:
     return HouseholdsDetails(browser)
 
@@ -463,29 +426,6 @@ def page_individuals(request: FixtureRequest, browser: Chrome) -> Individuals:
 
 
 @pytest.fixture
-def page_individuals_details(request: FixtureRequest, browser: Chrome) -> IndividualsDetails:
-    return IndividualsDetails(browser)
-
-
-@pytest.fixture
-def page_pdu_xlsx_templates(request: FixtureRequest, browser: Chrome) -> PDUXlsxTemplates:
-    return PDUXlsxTemplates(browser)
-
-
-@pytest.fixture
-def page_pdu_xlsx_templates_details(
-    request: FixtureRequest,
-    browser: Chrome,
-) -> PDUXlsxTemplatesDetails:
-    return PDUXlsxTemplatesDetails(browser)
-
-
-@pytest.fixture
-def page_pdu_xlsx_uploads(request: FixtureRequest, browser: Chrome) -> PDUXlsxUploads:
-    return PDUXlsxUploads(browser)
-
-
-@pytest.fixture
 def page_targeting(request: FixtureRequest, browser: Chrome) -> Targeting:
     return Targeting(browser)
 
@@ -493,21 +433,6 @@ def page_targeting(request: FixtureRequest, browser: Chrome) -> Targeting:
 @pytest.fixture
 def page_payment_module(request: FixtureRequest, browser: Chrome) -> PaymentModule:
     return PaymentModule(browser)
-
-
-@pytest.fixture
-def page_payment_record(request: FixtureRequest, browser: Chrome) -> PaymentRecord:
-    return PaymentRecord(browser)
-
-
-@pytest.fixture
-def page_payment_verification_details(request: FixtureRequest, browser: Chrome) -> PaymentVerificationDetails:
-    return PaymentVerificationDetails(browser)
-
-
-@pytest.fixture
-def page_payment_verification(request: FixtureRequest, browser: Chrome) -> PaymentVerification:
-    return PaymentVerification(browser)
 
 
 @pytest.fixture
@@ -536,11 +461,6 @@ def page_grievance_dashboard(request: FixtureRequest, browser: Chrome) -> Grieva
 
 
 @pytest.fixture
-def page_managerial_console(request: FixtureRequest, browser: Chrome) -> ManagerialConsole:
-    return ManagerialConsole(browser)
-
-
-@pytest.fixture
 def page_payment_module_details(request: FixtureRequest, browser: Chrome) -> PaymentModuleDetails:
     return PaymentModuleDetails(browser)
 
@@ -558,11 +478,6 @@ def page_program_cycle(request: FixtureRequest, browser: Chrome) -> ProgramCycle
 @pytest.fixture
 def page_program_cycle_details(request: FixtureRequest, browser: Chrome) -> ProgramCycleDetailsPage:
     return ProgramCycleDetailsPage(browser)
-
-
-@pytest.fixture
-def page_generic_import(request: FixtureRequest, browser: Chrome) -> GenericImport:
-    return GenericImport(browser)
 
 
 @pytest.fixture

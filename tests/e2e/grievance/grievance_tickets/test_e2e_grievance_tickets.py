@@ -8,7 +8,6 @@ from selenium.common.exceptions import NoSuchElementException, TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
 
-from e2e.drawer.test_drawer import get_program_with_dct_type_and_name
 from e2e.filters.test_filters import create_grievance
 from e2e.helpers.date_time_format import FormatTime
 from e2e.page_object.admin_panel.admin_panel import AdminPanel
@@ -44,6 +43,27 @@ from hope.models import (
 )
 
 pytestmark = pytest.mark.django_db()
+
+
+def get_program_with_dct_type_and_name(
+    name: str,
+    code: str,
+    dct_type: str = DataCollectingType.Type.STANDARD,
+    status: str = Program.ACTIVE,
+    beneficiary_group_name: str = "Main Menu",
+) -> Program:
+    dct = DataCollectingTypeFactory(type=dct_type)
+    beneficiary_group = BeneficiaryGroup.objects.filter(name=beneficiary_group_name).first()
+    return ProgramFactory(
+        name=name,
+        code=code,
+        start_date=datetime.now() - relativedelta(months=1),
+        end_date=datetime.now() + relativedelta(months=1),
+        data_collecting_type=dct,
+        status=status,
+        beneficiary_group=beneficiary_group,
+        business_area=BusinessArea.objects.get(slug="afghanistan"),
+    )
 
 
 @pytest.fixture
@@ -725,7 +745,7 @@ class TestGrievanceTickets:
         page_grievance_new_ticket.check_received_consent()
         page_grievance_new_ticket.get_button_next().click()
         page_grievance_new_ticket.get_description().send_keys("Add Member - TEST")
-        page_grievance_new_ticket.get_phone_no_alternative().send_keys("999 999 999")
+        page_grievance_new_ticket.get_phone_no_alternative().send_keys("+48 609 456 009")
         page_grievance_new_ticket.fill_date_picker_filter(FormatTime(1, 5, 1986).numerically_formatted_date)
         page_grievance_new_ticket.get_input_individualdata_familyname().send_keys("Teria")
         page_grievance_new_ticket.get_input_individualdata_fullname().send_keys("Krido")
@@ -753,7 +773,7 @@ class TestGrievanceTickets:
         page_grievance_new_ticket.get_select_individualdata_maritalstatus().click()
         page_grievance_new_ticket.select_listbox_element("Married")
         page_grievance_new_ticket.get_input_individualdata_middlename().send_keys("Batu")
-        page_grievance_new_ticket.get_input_individualdata_phoneno().send_keys("098 765 432")
+        page_grievance_new_ticket.get_input_individualdata_phoneno().send_keys("+48 609 456 008")
         page_grievance_new_ticket.get_select_individualdata_preferredlanguage().click()
         page_grievance_new_ticket.select_listbox_element("English")
         page_grievance_new_ticket.get_select_individualdata_relationship().click()
