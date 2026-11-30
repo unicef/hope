@@ -361,6 +361,117 @@ def test_validate_all_individuals_before_close_needs_adjudication(program: Any) 
     validate_all_individuals_before_close_needs_adjudication(ticket_details)
 
 
+@pytest.fixture
+def incoming_individual(program: Any) -> Any:
+    return HouseholdFactory(program=program, business_area=program.business_area, create_role=False).head_of_household
+
+
+@pytest.fixture
+def other_active_individual(program: Any) -> Any:
+    return HouseholdFactory(program=program, business_area=program.business_area, create_role=False).head_of_household
+
+
+@pytest.fixture
+def withdrawn_individual(program: Any) -> Any:
+    individual = HouseholdFactory(
+        program=program, business_area=program.business_area, create_role=False
+    ).head_of_household
+    individual.withdrawn = True
+    individual.save(update_fields=["withdrawn"])
+    return individual
+
+
+@pytest.fixture
+def biometric_ticket_incoming_flagged_duplicate_of_withdrawn(
+    incoming_individual: Any, withdrawn_individual: Any
+) -> Any:
+    ticket_details = TicketNeedsAdjudicationDetailsFactory(
+        golden_records_individual=incoming_individual,
+        possible_duplicate=withdrawn_individual,
+        is_multiple_duplicates_version=True,
+        selected_individual=None,
+    )
+    ticket_details.possible_duplicates.add(withdrawn_individual)
+    ticket_details.selected_individuals.add(incoming_individual)
+    return ticket_details
+
+
+@pytest.fixture
+def biographic_ticket_incoming_flagged_duplicate_of_withdrawn(
+    incoming_individual: Any, withdrawn_individual: Any
+) -> Any:
+    ticket_details = TicketNeedsAdjudicationDetailsFactory(
+        golden_records_individual=incoming_individual,
+        possible_duplicate=incoming_individual,
+        is_multiple_duplicates_version=True,
+        selected_individual=None,
+    )
+    ticket_details.possible_duplicates.add(withdrawn_individual)
+    ticket_details.selected_individuals.add(incoming_individual)
+    return ticket_details
+
+
+@pytest.fixture
+def biographic_ticket_all_active_flagged_duplicate(incoming_individual: Any, other_active_individual: Any) -> Any:
+    ticket_details = TicketNeedsAdjudicationDetailsFactory(
+        golden_records_individual=incoming_individual,
+        possible_duplicate=incoming_individual,
+        is_multiple_duplicates_version=True,
+        selected_individual=None,
+    )
+    ticket_details.possible_duplicates.add(other_active_individual)
+    ticket_details.selected_individuals.add(incoming_individual, other_active_individual)
+    return ticket_details
+
+
+@pytest.fixture
+def biometric_ticket_all_withdrawn(incoming_individual: Any, withdrawn_individual: Any) -> Any:
+    ticket_details = TicketNeedsAdjudicationDetailsFactory(
+        golden_records_individual=incoming_individual,
+        possible_duplicate=withdrawn_individual,
+        is_multiple_duplicates_version=True,
+        selected_individual=None,
+    )
+    ticket_details.possible_duplicates.add(withdrawn_individual)
+    incoming_individual.withdrawn = True
+    incoming_individual.save(update_fields=["withdrawn"])
+    return ticket_details
+
+
+def test_close_validation_passes_when_incoming_flagged_duplicate_of_withdrawn_in_biometric_ticket(
+    biometric_ticket_incoming_flagged_duplicate_of_withdrawn: Any,
+) -> None:
+    validate_all_individuals_before_close_needs_adjudication(biometric_ticket_incoming_flagged_duplicate_of_withdrawn)
+
+
+def test_close_validation_passes_when_incoming_flagged_duplicate_of_withdrawn_in_biographic_ticket(
+    biographic_ticket_incoming_flagged_duplicate_of_withdrawn: Any,
+) -> None:
+    validate_all_individuals_before_close_needs_adjudication(biographic_ticket_incoming_flagged_duplicate_of_withdrawn)
+
+
+def test_close_validation_rejects_when_all_active_flagged_duplicate_and_none_withdrawn(
+    biographic_ticket_all_active_flagged_duplicate: Any,
+) -> None:
+    with pytest.raises(DRFValidationError) as error:
+        validate_all_individuals_before_close_needs_adjudication(biographic_ticket_all_active_flagged_duplicate)
+
+    assert error.value.args[0] == "Close ticket is not possible when all Individuals are flagged as duplicates"
+
+
+def test_close_validation_rejects_when_all_individuals_withdrawn_and_none_flagged(
+    biometric_ticket_all_withdrawn: Any,
+) -> None:
+    with pytest.raises(DRFValidationError) as error:
+        validate_all_individuals_before_close_needs_adjudication(biometric_ticket_all_withdrawn)
+
+    assert (
+        error.value.args[0]
+        == "Close ticket is possible when at least one individual is flagged as distinct or one of the individuals is "
+        "withdrawn or duplicate"
+    )
+
+
 def test_close_needs_adjudication_ticket_service(user: Any, business_area: Any, program: Any) -> None:
     grievance = GrievanceTicketFactory(
         category=GrievanceTicket.CATEGORY_NEEDS_ADJUDICATION,
@@ -444,15 +555,6 @@ def test_close_needs_adjudication_ticket_service_when_just_duplicates(
     business_area: Any,
     program: Any,
 ) -> None:
-    grievance = GrievanceTicketFactory(
-        category=GrievanceTicket.CATEGORY_NEEDS_ADJUDICATION,
-        issue_type=GrievanceTicket.ISSUE_TYPE_UNIQUE_IDENTIFIERS_SIMILARITY,
-        business_area=business_area,
-        status=GrievanceTicket.STATUS_FOR_APPROVAL,
-        description="GrievanceTicket",
-    )
-    grievance.programs.add(program)
-
     household_1 = HouseholdFactory(program=program, business_area=business_area, create_role=False)
     individual_1 = household_1.head_of_household
     IndividualFactory(
@@ -464,20 +566,7 @@ def test_close_needs_adjudication_ticket_service_when_just_duplicates(
 
     household_2 = HouseholdFactory(program=program, business_area=business_area, create_role=False)
     individual_2 = household_2.head_of_household
-
-    ticket_details = TicketNeedsAdjudicationDetailsFactory(
-        ticket=grievance,
-        golden_records_individual=individual_1,
-        is_multiple_duplicates_version=True,
-        selected_individual=None,
-    )
-    ticket_details.selected_individuals.add(individual_1)
-    ticket_details.possible_duplicates.add(individual_2)
-
     individual_2.withdraw()
-    with pytest.raises(DRFValidationError) as error:
-        close_needs_adjudication_ticket_service(grievance, user)
-    assert error.value.args[0] == "Close ticket is not possible when all Individuals are flagged as duplicates"
 
     grievance_2 = GrievanceTicketFactory(
         category=GrievanceTicket.CATEGORY_NEEDS_ADJUDICATION,

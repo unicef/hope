@@ -172,7 +172,7 @@ def validate_all_individuals_before_close_needs_adjudication(
 ) -> None:
     duplicates_qs = ticket_details.selected_individuals.filter(withdrawn=False)
     distinct_qs = ticket_details.selected_distinct.filter(withdrawn=False)
-    all_possible_duplicates = [
+    all_possible_duplicates = {
         individual
         for individual in [
             *ticket_details.possible_duplicates.all(),
@@ -180,12 +180,15 @@ def validate_all_individuals_before_close_needs_adjudication(
             ticket_details.golden_records_individual,
         ]
         if individual is not None
-    ]
+    }
     withdrawn_in_all_possible_duplicates = [i for i in all_possible_duplicates if i.withdrawn]
 
-    # A user can flag all active individuals as duplicates but won’t be able to close the ticket
-    if not distinct_qs and duplicates_qs.count() == (
-        len(all_possible_duplicates) - len(withdrawn_in_all_possible_duplicates)
+    # Flagging all active individuals as duplicates is allowed only when a withdrawn individual
+    # remains as the original
+    if (
+        not distinct_qs
+        and not withdrawn_in_all_possible_duplicates
+        and duplicates_qs.count() == len(all_possible_duplicates)
     ):
         raise ValidationError("Close ticket is not possible when all Individuals are flagged as duplicates")
 
