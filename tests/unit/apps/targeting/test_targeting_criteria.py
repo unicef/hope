@@ -280,3 +280,35 @@ def test_household_and_individual_ids(user, business_area, three_households):
         individual_ids=str(individual.unicef_id),
     )
     assert Household.objects.filter(plan.get_query()).distinct().count() == 1
+
+
+@pytest.fixture
+def household_with_withdrawn_member(business_area):
+    household = HouseholdFactory(business_area=business_area, size=2)
+    IndividualFactory(household=household, withdrawn=True)
+    return household
+
+
+def test_withdrawn_individual_id_does_not_target_household(user, business_area, household_with_withdrawn_member):
+    withdrawn = household_with_withdrawn_member.individuals.get(withdrawn=True)
+    plan = PaymentPlanFactory(created_by=user, business_area=business_area)
+    TargetingCriteriaRule.objects.create(payment_plan=plan, household_ids="", individual_ids=withdrawn.unicef_id)
+
+    assert not Household.objects.filter(plan.get_query()).exists()
+
+
+def test_active_member_id_targets_household_with_withdrawn_member(user, business_area, household_with_withdrawn_member):
+    head = household_with_withdrawn_member.head_of_household
+    plan = PaymentPlanFactory(created_by=user, business_area=business_area)
+    TargetingCriteriaRule.objects.create(payment_plan=plan, household_ids="", individual_ids=head.unicef_id)
+
+    assert list(Household.objects.filter(plan.get_query()).distinct()) == [household_with_withdrawn_member]
+
+
+def test_household_id_targets_household_with_withdrawn_member(user, business_area, household_with_withdrawn_member):
+    plan = PaymentPlanFactory(created_by=user, business_area=business_area)
+    TargetingCriteriaRule.objects.create(
+        payment_plan=plan, household_ids=household_with_withdrawn_member.unicef_id, individual_ids=""
+    )
+
+    assert list(Household.objects.filter(plan.get_query()).distinct()) == [household_with_withdrawn_member]
