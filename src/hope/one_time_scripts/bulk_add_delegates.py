@@ -11,9 +11,15 @@ skipped.
 Deduplication is not queued and no notifications are sent.
 
 Run from Django shell, validating first:
-    from hope.one_time_scripts.bulk_add_delegates import bulk_add_delegates
+    from hope.one_time_scripts.bulk_add_delegates import bulk_add_delegates, rollback_delegates
     bulk_add_delegates("/tmp/delegates.xlsx", "afghanistan", "service.account@unicef.org")
-    bulk_add_delegates("/tmp/delegates.xlsx", "afghanistan", "service.account@unicef.org", apply=True)
+    result = bulk_add_delegates("/tmp/delegates.xlsx", "afghanistan", "service.account@unicef.org", apply=True)
+
+The HOPE IDs of the new delegates are printed and returned in ``result["created_ids"]``. To undo the run, hard
+delete them (with their roles and documents) - validate first, then apply:
+    rollback_delegates("afghanistan", result["created_ids"])
+    rollback_delegates("afghanistan", result["created_ids"], apply=True)
+Roll back only before the delegates are used anywhere (payments, grievances); after that, use a grievance ticket.
 """
 
 from typing import Any
@@ -111,6 +117,7 @@ def _create_delegate(person: Individual, data: dict, national_id: str, user: Use
         role=ROLE_ALTERNATE,
         rdi_merge_status=MergeStatusModel.MERGED,
     )
+    delegate.refresh_from_db(fields=["unicef_id"])  # assigned by a database trigger on insert
     log_create(Individual.ACTIVITY_LOG_MAPPING, "business_area", user, person.program, new_object=delegate)
     transaction.on_commit(lambda: update_es(delegate))
     return delegate
@@ -129,6 +136,7 @@ def bulk_add_delegates(
     known = {PROGRAM_COLUMN, PERSON_ID_COLUMN, NATIONAL_ID_COLUMN, *core_attributes}
     ignored_columns = [column for column in header if column and column not in known]
     created: list[int] = []
+    created_ids: list[str] = []
     skipped: list[tuple[int, str]] = []
     failed: list[tuple[int, str]] = []
 
@@ -154,7 +162,7 @@ def bulk_add_delegates(
                 )
             if apply:
                 with transaction.atomic():
-                    _create_delegate(person, data, national_id, user)
+                    created_ids.append(str(_create_delegate(person, data, national_id, user).unicef_id))
             created.append(row_number)
         except Exception as error:  # noqa: BLE001 - one bad row must not stop the run
             failed.append((row_number, str(error)))
@@ -162,6 +170,8 @@ def bulk_add_delegates(
     print(f"mode     : {'APPLY' if apply else 'validate only'}")
     print(f"ignored  : {ignored_columns}")
     print(f"created  : {len(created)}")
+    if created_ids:
+        print(f"    new delegates: {created_ids}")
     print(f"skipped  : {len(skipped)}")
     print(f"failed   : {len(failed)}")
     for row_number, detail in skipped:
@@ -170,4 +180,37 @@ def bulk_add_delegates(
         print(f"    FAIL row {row_number}: {detail}")
     if not apply:
         print("  nothing was written - resolve every FAIL, then repeat with apply=True")
-    return {"created": created, "skipped": skipped, "failed": failed, "ignored_columns": ignored_columns}
+    return {
+        "created": created,
+        "created_ids": created_ids,
+        "skipped": skipped,
+        "failed": failed,
+        "ignored_columns": ignored_columns,
+    }
+
+
+def rollback_delegates(business_area_slug: str, unicef_ids: list[str], apply: bool = False) -> list[str]:
+    """Hard delete delegates created by ``bulk_add_delegates``, cascading to their roles and documents.
+
+    Every id must be exactly one delegate (no household, NON_BENEFICIARY, ALTERNATE collector); otherwise
+    nothing is deleted.
+    """
+    delegates = list(
+        Individual.all_objects.filter(
+            business_area__slug=business_area_slug,
+            unicef_id__in=unicef_ids,
+            household__isnull=True,
+            relationship=NON_BENEFICIARY,
+            households_and_roles__role=ROLE_ALTERNATE,
+        ).distinct()
+    )
+    found = [str(delegate.unicef_id) for delegate in delegates]
+    problems = [unicef_id for unicef_id in unicef_ids if found.count(unicef_id) != 1]
+    if problems:
+        raise ValueError(f"nothing deleted, not a delegate: {', '.join(problems)}")
+    if apply:
+        with transaction.atomic():
+            for delegate in delegates:
+                delegate.delete(soft=False)
+    print(f"{'deleted' if apply else 'would delete'}: {found}")
+    return found

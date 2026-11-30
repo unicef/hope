@@ -27,7 +27,7 @@ from hope.models import (
     Program,
     User,
 )
-from hope.one_time_scripts.bulk_add_delegates import bulk_add_delegates
+from hope.one_time_scripts.bulk_add_delegates import bulk_add_delegates, rollback_delegates
 
 pytestmark = [
     pytest.mark.usefixtures("mock_elasticsearch"),
@@ -117,6 +117,19 @@ def existing_national_id(
         type=national_id_type,
         country=afghanistan,
         document_number="1400-0101-12345",
+        status=Document.STATUS_VALID,
+    )
+
+
+@pytest.fixture
+def existing_alternate_national_id(
+    existing_alternate: IndividualRoleInHousehold, afghanistan: Country, national_id_type: DocumentType
+) -> Document:
+    return DocumentFactory(
+        individual=existing_alternate.individual,
+        type=national_id_type,
+        country=afghanistan,
+        document_number="1400-0101-99999",
         status=Document.STATUS_VALID,
     )
 
@@ -372,3 +385,85 @@ def test_unknown_columns_are_reported_as_ignored(
 
     assert result["ignored_columns"] == ["Father Name", "age"]
     assert result["created"] == [2]
+
+
+def test_applied_row_returns_hope_id_of_created_delegate(
+    person: Individual, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
+
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
+
+    delegate = Individual.objects.get(full_name="Ahmad Delegate")
+    assert delegate.unicef_id
+    assert result["created_ids"] == [delegate.unicef_id]
+
+
+def test_validate_only_returns_no_hope_ids(person: Individual, user: User, write_workbook: Callable[..., str]) -> None:
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
+
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org")
+
+    assert result["created_ids"] == []
+
+
+def test_rollback_hard_deletes_delegate_with_its_role_and_document(
+    existing_alternate: IndividualRoleInHousehold, existing_alternate_national_id: Document
+) -> None:
+    delegate = existing_alternate.individual
+
+    deleted = rollback_delegates("afghanistan", [delegate.unicef_id], apply=True)
+
+    assert deleted == [delegate.unicef_id]
+    assert not Individual.all_objects.filter(pk=delegate.pk).exists()
+    assert not IndividualRoleInHousehold.all_objects.filter(pk=existing_alternate.pk).exists()
+    assert not Document.all_objects.filter(pk=existing_alternate_national_id.pk).exists()
+
+
+def test_rollback_validate_only_deletes_nothing(existing_alternate: IndividualRoleInHousehold) -> None:
+    delegate = existing_alternate.individual
+
+    deleted = rollback_delegates("afghanistan", [delegate.unicef_id])
+
+    assert deleted == [delegate.unicef_id]
+    assert Individual.objects.filter(pk=delegate.pk).exists()
+
+
+def test_rollback_with_non_delegate_id_deletes_nothing(
+    person: Individual, existing_alternate: IndividualRoleInHousehold
+) -> None:
+    delegate = existing_alternate.individual
+
+    with pytest.raises(ValueError, match=f"not a delegate: {person.unicef_id}"):
+        rollback_delegates("afghanistan", [delegate.unicef_id, person.unicef_id], apply=True)
+
+    assert Individual.objects.filter(pk=delegate.pk).exists()
+    assert Individual.objects.filter(pk=person.pk).exists()
+
+
+def test_rollback_with_unknown_id_deletes_nothing(existing_alternate: IndividualRoleInHousehold) -> None:
+    delegate = existing_alternate.individual
+
+    with pytest.raises(ValueError, match="not a delegate: IND-00-0000.0000"):
+        rollback_delegates("afghanistan", [delegate.unicef_id, "IND-00-0000.0000"], apply=True)
+
+    assert Individual.objects.filter(pk=delegate.pk).exists()
+
+
+def test_delegate_can_be_added_again_after_rollback(
+    person: Individual, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [("CBS", person.unicef_id, "Ahmad Delegate", "MALE", date(1980, 1, 2), "NON_BENEFICIARY", None)]
+    )
+    first = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
+    rollback_delegates("afghanistan", first["created_ids"], apply=True)
+
+    result = bulk_add_delegates(path, "afghanistan", "loader@unicef.org", apply=True)
+
+    assert result["created"] == [2]
+    assert result["failed"] == []
