@@ -18,7 +18,7 @@ from hope.contrib.api.serializers.vision import PaymentPlanCallbackRequestSerial
 from hope.contrib.vision.api import VisionAPI, VisionAPIError, VisionAPIMissingCredentialsError
 from hope.contrib.vision.choices import VisionErrorCode, VisionLogEntryType, VisionStatus
 from hope.contrib.vision.services import VisionService
-from hope.models import PaymentPlan
+from hope.models import BusinessArea, PaymentPlan
 
 
 @pytest.fixture(autouse=True)
@@ -246,6 +246,25 @@ def office_payment_plan(vision_api_payment_plan_factory) -> PaymentPlan:
     office.parent = parent_business_area
     office.save(update_fields=["parent"])
     return payment_plan
+
+
+@pytest.fixture
+def office_payment_plan_with_unsplit_parent(office_payment_plan: PaymentPlan) -> PaymentPlan:
+    parent_business_area = office_payment_plan.business_area.parent
+    assert parent_business_area is not None
+    BusinessArea.objects.filter(pk=parent_business_area.pk).update(is_split=False)
+    parent_business_area.refresh_from_db(fields=["is_split"])
+    return office_payment_plan
+
+
+def test_payment_plan_payload_uses_office_code_when_parent_is_not_split(
+    office_payment_plan_with_unsplit_parent: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    with django_assert_num_queries(0):
+        payload = PaymentPlanPayloadSerializer(office_payment_plan_with_unsplit_parent).data
+
+    assert payload["businessArea"] == "FI01"
 
 
 @patch("hope.contrib.vision.api.VisionAPI._acquire_token")

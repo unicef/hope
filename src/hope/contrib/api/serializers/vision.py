@@ -144,7 +144,9 @@ class PaymentPlanPayloadSerializer(serializers.Serializer):
     def get_business_area(self, instance: Any) -> str:
         business_area = instance.business_area
         parent_business_area = business_area.parent
-        return parent_business_area.code if parent_business_area is not None else business_area.code
+        if parent_business_area is not None and parent_business_area.is_split:
+            return parent_business_area.code
+        return business_area.code
 
     def get_gl_code(self, instance: Any) -> str:
         payee_type = instance.program_cycle.program.data_collecting_type.payee_type
