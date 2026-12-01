@@ -1120,7 +1120,10 @@ class PaymentListViewSet(
         )
         if payment_list.status != PaymentList.Status.LOCKED:
             raise ValidationError("User can only set entitlements for LOCKED Payment List")
-        if payment_list.background_action_status is not None:
+        if (
+            payment_list.background_action_status is not None
+            and payment_list.background_action_status not in PaymentList.BACKGROUND_ACTION_ERROR_STATES
+        ):
             raise ValidationError("Import in progress")
 
         if serializer.is_valid():
@@ -2398,16 +2401,19 @@ class PaymentPlanViewSet(
             background_action_status__in=PaymentList.ENTITLEMENT_BACKGROUND_ACTION_STATES
         ).exists():
             raise ValidationError("Wait for the current entitlement action to finish before changing the rate")
-
         user = cast("User", request.user)
         old_payment_plan = cast("PaymentPlan", copy_model_object(payment_plan))
         custom_rate = data.get("custom_exchange_rate")
-        payment_plan.exchange_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
+        new_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
+        if new_rate != payment_plan.exchange_rate:
+            payment_plan.exchange_rate_last_changed_on = timezone.now().date()
+        payment_plan.exchange_rate = new_rate
         payment_plan.custom_exchange_rate = custom_rate is not None
         payment_plan.custom_exchange_rate_set_by = user if custom_rate is not None else None
         payment_plan.save(
             update_fields=[
                 "exchange_rate",
+                "exchange_rate_last_changed_on",
                 "custom_exchange_rate",
                 "custom_exchange_rate_set_by",
                 "version",
@@ -2932,7 +2938,8 @@ class PaymentPlanViewSet(
     def _run_status_action(self, request: Request, action_method: Callable) -> Response:
         payment_plan = self.get_object()
         old_payment_plan = copy_model_object(payment_plan)
-        payment_plan = action_method(PaymentPlanService(payment_plan))
+        service = PaymentPlanService(payment_plan)
+        payment_plan = action_method(service)
         log_create(
             mapping=PaymentPlan.ACTIVITY_LOG_MAPPING,
             business_area_field="cycle.program.business_area",
@@ -2942,7 +2949,10 @@ class PaymentPlanViewSet(
             new_object=payment_plan,
         )
         return Response(
-            data=PaymentPlanDetailSerializer(payment_plan, context={"request": request}).data,
+            data=PaymentPlanDetailSerializer(
+                payment_plan,
+                context={"request": request, "authorization_rate_update": service.authorization_rate_update},
+            ).data,
             status=status.HTTP_200_OK,
         )
 

@@ -1344,6 +1344,15 @@ def group_with_rate_and_open_plan(cycle):
     return group
 
 
+@pytest.fixture
+def group_without_rate_and_open_plan(cycle):
+    group = cycle.payment_plans.first()
+    group.currency = CurrencyFactory(code="PLN", name="Polish Zloty")
+    group.save(update_fields=["currency"])
+    PaymentListFactory(program_cycle=cycle, payment_plan=group, status=PaymentList.Status.OPEN)
+    return group
+
+
 @patch("hope.models.async_job.AsyncRetryJob.queue")
 def test_update_group_dates_queues_one_owner_rate_refresh(
     mock_queue,
@@ -1368,6 +1377,32 @@ def test_update_group_dates_queues_one_owner_rate_refresh(
     assert group.exchange_rate is None
     assert group.background_action_status == PaymentPlan.BackgroundActionStatus.RECALCULATING
     mock_queue.assert_called_once()
+
+
+@patch("hope.models.async_job.AsyncRetryJob.queue")
+def test_update_group_dates_leaves_unset_rate_until_entitlement(
+    mock_queue,
+    group_without_rate_and_open_plan,
+    client,
+    user,
+    business_area,
+    program,
+    create_user_role_with_permissions,
+) -> None:
+    create_user_role_with_permissions(user, [Permissions.PM_PAYMENT_PLAN_UPDATE], business_area, program=program)
+    group = group_without_rate_and_open_plan
+
+    response = client.put(
+        _detail_url(business_area.slug, program.code, group.id),
+        {"name": group.name, "dispersion_start_date": "2099-02-01", "dispersion_end_date": "2099-02-28"},
+    )
+
+    group.refresh_from_db()
+    assert response.status_code == status.HTTP_200_OK
+    assert group.exchange_rate is None
+    assert group.exchange_rate_last_changed_on is None
+    assert group.background_action_status is None
+    mock_queue.assert_not_called()
 
 
 def test_update_group_dispersion_dates_rejected_when_group_is_locked(
@@ -3446,6 +3481,12 @@ def group_in_authorization_with_plan(group_in_approval_with_plan: Any, user: Any
     with patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task"):
         PaymentPlanService(group_in_approval_with_plan).acceptance_process(PaymentList.Action.APPROVE.value, user)
     group_in_approval_with_plan.refresh_from_db()
+    group_in_approval_with_plan.exchange_rate = Decimal("1.00000000")
+    group_in_approval_with_plan.exchange_rate_last_changed_on = date.today()
+    group_in_approval_with_plan.custom_exchange_rate = True
+    group_in_approval_with_plan.save(
+        update_fields=["exchange_rate", "exchange_rate_last_changed_on", "custom_exchange_rate"]
+    )
     return group_in_approval_with_plan
 
 
@@ -4022,6 +4063,7 @@ def accepted_group_with_failed_payment(cycle: Any) -> Any:
         cycle=cycle,
         status=PaymentPlan.Status.ACCEPTED,
         currency=CurrencyFactory(code="PLN", name="Polish Zloty"),
+        exchange_rate=Decimal("2.00000000"),
     )
     payment_list = PaymentListFactory(
         name="Main Plan",

@@ -1,0 +1,288 @@
+from datetime import date, timedelta
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.utils import timezone
+import pytest
+from rest_framework.exceptions import ValidationError
+
+from extras.test_utils.factories import (
+    PaymentFactory,
+    PaymentListFactory,
+    PaymentPlanFactory,
+    ProgramCycleFactory,
+    UserFactory,
+)
+from extras.test_utils.factories.core import CurrencyFactory
+from hope.apps.payment.services.payment_plan_services import PaymentPlanService
+from hope.apps.payment.utils import get_entitlement_exchange_rate
+from hope.models import Approval, ApprovalProcess, LogEntry, PaymentList, PaymentPlan
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def authorization_plan():
+    cycle = ProgramCycleFactory()
+    currency = CurrencyFactory(code="AFN", vision_code="AFN")
+    plan = PaymentPlanFactory(
+        cycle=cycle,
+        status=PaymentPlan.Status.IN_AUTHORIZATION,
+        currency=currency,
+        exchange_rate=Decimal(70),
+        exchange_rate_last_changed_on=date.today() - timedelta(days=5),
+    )
+    payment_list = PaymentListFactory(
+        program_cycle=cycle,
+        payment_plan=plan,
+        status=PaymentList.Status.IN_AUTHORIZATION,
+        currency=currency,
+    )
+    payment = PaymentFactory(
+        parent=payment_list,
+        entitlement_quantity=Decimal("700000.00"),
+        entitlement_quantity_usd=Decimal("10000.00"),
+        entitlement_date=timezone.now() - timedelta(days=5),
+    )
+    payment_list.update_money_fields()
+    ApprovalProcess.objects.create(payment_plan=plan, authorization_number_required=2)
+    return plan, payment_list, payment
+
+
+@pytest.fixture
+def first_authorizer():
+    return UserFactory()
+
+
+@pytest.fixture
+def second_authorizer():
+    return UserFactory()
+
+
+@pytest.fixture
+def first_entitlement_plan():
+    cycle = ProgramCycleFactory()
+    currency = CurrencyFactory(code="AFN", vision_code="AFN")
+    plan = PaymentPlanFactory(cycle=cycle, currency=currency)
+    payment_list = PaymentListFactory(program_cycle=cycle, payment_plan=plan, currency=currency)
+    return plan, payment_list
+
+
+@pytest.fixture
+def custom_entitlement_plan(first_entitlement_plan):
+    plan, payment_list = first_entitlement_plan
+    plan.exchange_rate = Decimal(65)
+    plan.exchange_rate_last_changed_on = date.today() - timedelta(days=5)
+    plan.custom_exchange_rate = True
+    plan.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "custom_exchange_rate"])
+    return plan, payment_list
+
+
+@pytest.fixture
+def authorization_plan_with_excluded(authorization_plan):
+    plan, payment_list, eligible_payment = authorization_plan
+    excluded_payment = PaymentFactory(
+        parent=payment_list,
+        entitlement_quantity=Decimal("700000.00"),
+        entitlement_quantity_usd=Decimal("10000.00"),
+        excluded=True,
+    )
+    return plan, eligible_payment, excluded_payment
+
+
+@pytest.fixture
+def legacy_authorization_plan(authorization_plan):
+    plan, payment_list, payment = authorization_plan
+    plan.exchange_rate_last_changed_on = None
+    plan.save(update_fields=["exchange_rate_last_changed_on"])
+    return plan, payment_list, payment
+
+
+@pytest.mark.enable_activity_log
+@patch("hope.apps.payment.services.payment_plan_services.get_owner_unore_exchange_rate", return_value=72.0)
+def test_first_authorizer_applies_changed_rate_to_eligible_payments(
+    mock_unore_rate, authorization_plan, first_authorizer, django_assert_num_queries
+) -> None:
+    plan, payment_list, payment = authorization_plan
+    original_last_changed_on = plan.exchange_rate_last_changed_on
+    original_signature_hash = payment.signature_hash
+
+    service = PaymentPlanService(plan)
+    result = service.acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+
+    plan.refresh_from_db()
+    payment_list.refresh_from_db()
+    payment.refresh_from_db()
+    with django_assert_num_queries(1):
+        rate_log = LogEntry.objects.get(object_id=plan.pk, changes__has_key="Latest UN exchange rate applied")
+    assert plan.status == PaymentPlan.Status.IN_AUTHORIZATION
+    assert plan.exchange_rate == Decimal(72)
+    assert payment.entitlement_quantity_usd == Decimal("9722.22")
+    saved_signature_hash = payment.signature_hash
+    payment.update_signature_hash()
+    assert saved_signature_hash == payment.signature_hash
+    assert saved_signature_hash != original_signature_hash
+    assert payment_list.total_entitled_quantity_usd == Decimal("9722.22")
+    assert service.authorization_rate_update["original_rate"] == "70.00000000"
+    assert service.authorization_rate_update["latest_rate"] == "72.00000000"
+    assert service.authorization_rate_update["last_changed_on"] == original_last_changed_on.isoformat()
+    assert service.authorization_rate_update["difference_usd"] == "-277.78"
+    assert not hasattr(result, "authorization_rate_update")
+    assert rate_log.changes["Latest UN exchange rate applied"] == {"from": "70.00000000", "to": "72.00000000"}
+    assert rate_log.user == first_authorizer
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.services.payment_plan_services.get_owner_unore_exchange_rate", return_value=72.0)
+def test_legacy_authorization_has_no_original_rate_date(
+    mock_unore_rate, legacy_authorization_plan, first_authorizer
+) -> None:
+    plan, _, _ = legacy_authorization_plan
+
+    service = PaymentPlanService(plan)
+    service.acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+
+    plan.refresh_from_db()
+    assert service.authorization_rate_update["last_changed_on"] is None
+    assert plan.exchange_rate_last_changed_on == timezone.now().date()
+    mock_unore_rate.assert_called_once()
+
+
+@pytest.mark.enable_activity_log
+@patch("hope.apps.payment.services.payment_plan_services.get_owner_unore_exchange_rate", return_value=70.0)
+def test_authorizer_keeps_usd_amount_when_rate_is_unchanged(
+    mock_unore_rate, authorization_plan, first_authorizer
+) -> None:
+    plan, payment_list, payment = authorization_plan
+    original_last_changed_on = plan.exchange_rate_last_changed_on
+
+    service = PaymentPlanService(plan)
+    service.acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+
+    payment.refresh_from_db()
+    payment_list.refresh_from_db()
+    plan.refresh_from_db()
+    assert payment.entitlement_quantity_usd == Decimal("10000.00")
+    assert payment_list.total_entitled_quantity_usd == Decimal("10000.00")
+    assert plan.exchange_rate_last_changed_on == original_last_changed_on
+    assert service.authorization_rate_update is None
+    assert not LogEntry.objects.filter(object_id=plan.pk, changes__has_key="Latest UN exchange rate applied").exists()
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.services.payment_plan_services.get_owner_unore_exchange_rate", return_value=72.0)
+def test_rate_change_does_not_update_excluded_payments(
+    mock_unore_rate, authorization_plan_with_excluded, first_authorizer
+) -> None:
+    plan, eligible_payment, excluded_payment = authorization_plan_with_excluded
+
+    PaymentPlanService(plan).acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+
+    eligible_payment.refresh_from_db()
+    excluded_payment.refresh_from_db()
+    assert eligible_payment.entitlement_quantity_usd == Decimal("9722.22")
+    assert excluded_payment.entitlement_quantity_usd == Decimal("10000.00")
+    mock_unore_rate.assert_called_once()
+
+
+@pytest.mark.enable_activity_log
+@patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
+@patch("hope.apps.payment.services.payment_plan_services.get_owner_unore_exchange_rate", side_effect=[72.0, 74.0])
+def test_each_authorizer_checks_for_a_new_rate(
+    mock_unore_rate, mock_notification, authorization_plan, first_authorizer, second_authorizer
+) -> None:
+    plan, _, payment = authorization_plan
+
+    PaymentPlanService(plan).acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+    PaymentPlanService(plan).acceptance_process(PaymentList.Action.AUTHORIZE.value, second_authorizer)
+
+    plan.refresh_from_db()
+    payment.refresh_from_db()
+    approvals = list(plan.approval_process.get().approvals.filter(type=Approval.AUTHORIZATION).order_by("created_at"))
+    assert plan.status == PaymentPlan.Status.IN_REVIEW
+    assert plan.exchange_rate == Decimal(74)
+    assert payment.entitlement_quantity_usd == Decimal("9459.46")
+    assert len(approvals) == 2
+    rate_logs = list(
+        LogEntry.objects.filter(object_id=plan.pk, changes__has_key="Latest UN exchange rate applied").order_by(
+            "timestamp"
+        )
+    )
+    assert len(rate_logs) == 2
+    assert rate_logs[0].changes["Latest UN exchange rate applied"] == {
+        "from": "70.00000000",
+        "to": "72.00000000",
+    }
+    assert rate_logs[1].changes["Latest UN exchange rate applied"] == {
+        "from": "72.00000000",
+        "to": "74.00000000",
+    }
+    assert mock_unore_rate.call_count == 2
+    mock_notification.assert_called_once()
+
+
+@patch("hope.apps.payment.services.payment_plan_services.get_owner_unore_exchange_rate", return_value=None)
+def test_unavailable_rate_does_not_record_authorization(mock_unore_rate, authorization_plan, first_authorizer) -> None:
+    plan, _, payment = authorization_plan
+
+    with pytest.raises(ValidationError, match="UN exchange rate is unavailable"):
+        PaymentPlanService(plan).acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+
+    plan.refresh_from_db()
+    payment.refresh_from_db()
+    assert plan.status == PaymentPlan.Status.IN_AUTHORIZATION
+    assert plan.exchange_rate == Decimal(70)
+    assert payment.entitlement_quantity_usd == Decimal("10000.00")
+    assert not plan.approval_process.get().approvals.filter(type=Approval.AUTHORIZATION).exists()
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=70.0)
+def test_first_entitlement_sets_missing_rate(mock_unore_rate, first_entitlement_plan) -> None:
+    plan, payment_list = first_entitlement_plan
+    applied_on = date.today()
+
+    rate = get_entitlement_exchange_rate(payment_list, applied_on)
+
+    plan.refresh_from_db()
+    assert rate == Decimal(70)
+    assert plan.exchange_rate == Decimal(70)
+    assert plan.exchange_rate_last_changed_on == applied_on
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate")
+def test_first_entitlement_uses_existing_custom_rate(mock_unore_rate, custom_entitlement_plan) -> None:
+    plan, payment_list = custom_entitlement_plan
+    original_last_changed_on = plan.exchange_rate_last_changed_on
+
+    rate = get_entitlement_exchange_rate(payment_list, date.today())
+
+    plan.refresh_from_db()
+    assert rate == Decimal(65)
+    assert plan.exchange_rate_last_changed_on == original_last_changed_on
+    mock_unore_rate.assert_not_called()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", side_effect=[None, 70.0])
+def test_entitlement_can_retry_after_un_rate_is_unavailable(mock_unore_rate, first_entitlement_plan) -> None:
+    plan, payment_list = first_entitlement_plan
+
+    with pytest.raises(ValidationError, match="positive UN exchange rate"):
+        get_entitlement_exchange_rate(payment_list, date.today())
+    rate = get_entitlement_exchange_rate(payment_list, date.today())
+
+    plan.refresh_from_db()
+    assert rate == Decimal(70)
+    assert plan.exchange_rate_last_changed_on == date.today()
+    assert mock_unore_rate.call_count == 2
+
+
+def test_legacy_entitlement_does_not_invent_original_rate_date(legacy_authorization_plan) -> None:
+    plan, payment_list, _ = legacy_authorization_plan
+
+    rate = get_entitlement_exchange_rate(payment_list, timezone.now().date())
+
+    plan.refresh_from_db()
+    assert rate == Decimal(70)
+    assert plan.exchange_rate_last_changed_on is None

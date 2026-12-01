@@ -1413,6 +1413,37 @@ def test_entitlement_flat_amount_without_version_skips_concurrency_check(
     assert response.status_code == status.HTTP_200_OK
 
 
+@pytest.fixture
+def failed_flat_entitlement_context(
+    payment_list_actions_context: dict[str, Any], create_user_role_with_permissions: Any
+) -> dict[str, Any]:
+    create_user_role_with_permissions(
+        payment_list_actions_context["user"],
+        [Permissions.PM_APPLY_RULE_ENGINE_FORMULA_WITH_ENTITLEMENTS],
+        payment_list_actions_context["business_area"],
+        payment_list_actions_context["program_active"],
+    )
+    payment_list = payment_list_actions_context["pp"]
+    payment_list.status = PaymentList.Status.LOCKED
+    payment_list.background_action_status = PaymentList.BackgroundActionStatus.XLSX_IMPORT_ERROR
+    payment_list.save(update_fields=["status", "background_action_status"])
+    PaymentFactory(parent=payment_list, status=Payment.STATUS_PENDING)
+    return payment_list_actions_context
+
+
+def test_entitlement_flat_amount_can_retry_after_rate_failure(failed_flat_entitlement_context: dict[str, Any]) -> None:
+    response = failed_flat_entitlement_context["client"].post(
+        failed_flat_entitlement_context["url_import_entitlement_flat_amount"],
+        {"flat_amount_value": "10.00"},
+        format="json",
+    )
+
+    payment_list = failed_flat_entitlement_context["pp"]
+    payment_list.refresh_from_db()
+    assert response.status_code == status.HTTP_200_OK
+    assert payment_list.background_action_status == PaymentList.BackgroundActionStatus.IMPORTING_ENTITLEMENTS
+
+
 @patch("hope.models.async_job.AsyncRetryJob.queue")
 def test_apply_custom_exchange_rate_rejects_version_read_before_another_apply(
     mock_queue: Mock,
@@ -1429,7 +1460,8 @@ def test_apply_custom_exchange_rate_rejects_version_read_before_another_apply(
     payment_list_actions_context["pp"].save(update_fields=["status"])
     group = payment_list_actions_context["pp"].payment_plan
     group.status = PaymentPlan.Status.IN_REVIEW
-    group.save(update_fields=["status"])
+    group.exchange_rate = Decimal("1.00000000")
+    group.save(update_fields=["status", "exchange_rate"])
     group.refresh_from_db(fields=["version"])
     version_read_by_both_users = group.version
     first_response = payment_list_actions_context["client"].post(
@@ -1440,6 +1472,7 @@ def test_apply_custom_exchange_rate_rejects_version_read_before_another_apply(
     assert first_response.status_code == status.HTTP_200_OK
     group.refresh_from_db()
     assert group.version != version_read_by_both_users
+    assert group.exchange_rate_last_changed_on == timezone.now().date()
     PaymentPlan.objects.filter(pk=group.pk).update(background_action_status=None)
 
     response = payment_list_actions_context["client"].post(
@@ -1452,6 +1485,34 @@ def test_apply_custom_exchange_rate_rejects_version_read_before_another_apply(
     assert "Someone has modified this" in str(response.data)
     group.refresh_from_db()
     assert group.exchange_rate == Decimal("1.25000000")
+
+
+@patch("hope.models.async_job.AsyncRetryJob.queue")
+def test_manual_rate_can_be_set_before_first_entitlement(
+    mock_queue: Mock, payment_list_actions_context: dict[str, Any], create_user_role_with_permissions: Any
+) -> None:
+    create_user_role_with_permissions(
+        payment_list_actions_context["user"],
+        [Permissions.PM_CUSTOM_EXCHANGE_RATE],
+        payment_list_actions_context["business_area"],
+        payment_list_actions_context["program_active"],
+    )
+    group = payment_list_actions_context["pp"].payment_plan
+    assert group.exchange_rate is None
+
+    with TestCase.captureOnCommitCallbacks(execute=True):
+        response = payment_list_actions_context["client"].post(
+            payment_list_actions_context["url_custom_exchange_rate"],
+            {"custom_exchange_rate": "1.25000000", "version": group.version},
+            format="json",
+        )
+
+    group.refresh_from_db()
+    assert response.status_code == status.HTTP_200_OK
+    assert group.exchange_rate == Decimal("1.25000000")
+    assert group.exchange_rate_last_changed_on == timezone.now().date()
+    assert group.custom_exchange_rate is True
+    mock_queue.assert_called_once()
 
 
 @pytest.fixture

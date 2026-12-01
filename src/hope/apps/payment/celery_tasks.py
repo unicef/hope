@@ -31,12 +31,14 @@ from hope.apps.payment.utils import (
     calculate_counts,
     from_received_to_status,
     generate_cache_key,
+    get_entitlement_exchange_rate,
     get_owner_unore_exchange_rate,
     get_quantity_in_usd,
     log_follow_up_instruction_change,
     log_payment_list_change,
     log_payment_plan_change,
     normalize_score,
+    recalculate_owner_eligible_payment_usd_amounts,
 )
 from hope.apps.payment.xlsx.xlsx_payment_list_delivery_export_service import (
     XlsxPaymentListDeliveryExportService,
@@ -415,12 +417,13 @@ def payment_list_set_entitlement_flat_amount_async_task_action(job: AsyncRetryJo
 
     try:
         with transaction.atomic():
-            exchange_rate = payment_list.exchange_rate
+            applied_at = timezone.now()
+            exchange_rate = get_entitlement_exchange_rate(payment_list, applied_at.date())
             flat_amount_value = payment_list.flat_amount_value
             entitlement_quantity_usd = get_quantity_in_usd(
                 amount=flat_amount_value,
                 currency=payment_list.currency,
-                exchange_rate=(Decimal(exchange_rate) if exchange_rate is not None else 1),
+                exchange_rate=exchange_rate,
                 currency_exchange_date=payment_list.currency_exchange_date,
             )
             payment_list.eligible_payments.update_and_log(
@@ -428,7 +431,7 @@ def payment_list_set_entitlement_flat_amount_async_task_action(job: AsyncRetryJo
                 job.config.get("user_id"),
                 extra_update={
                     "entitlement_quantity_usd": entitlement_quantity_usd,
-                    "entitlement_date": timezone.now(),
+                    "entitlement_date": applied_at,
                 },
             )
             flow = PaymentListFlow(payment_list)
@@ -744,15 +747,19 @@ def payment_list_apply_engine_rule_async_task_action(job: AsyncRetryJob) -> None
         )
 
         pp_currency = payment_list.currency
-        pp_exchange_rate = payment_list.exchange_rate
         pp_currency_exchange_date = payment_list.currency_exchange_date
 
         steficon_user_id = job.config.get("user_id")
         steficon_user = User.objects.filter(pk=steficon_user_id).first() if steficon_user_id else None
         updates_buffer = []
         log_pairs_buffer: list = []
+        pp_exchange_rate = None
         with transaction.atomic():
             for payment in qs.iterator(chunk_size=bulk_size):
+                if pp_exchange_rate is None:
+                    pp_exchange_rate = get_entitlement_exchange_rate(payment_list, now.date())
+                    # Rules can read payment_list.exchange_rate, so refresh its cached rate owner.
+                    payment_list.refresh_from_db(fields=["payment_plan", "follow_up_instruction"])
                 old_payment = cast("Payment", copy_model_object(payment))
                 result = rule.execute({"household": payment.household, "payment_list": payment_list})
 
@@ -823,12 +830,10 @@ def payment_list_apply_engine_rule_async_task(
     )
 
 
-def _run_owner_exchange_rate_recalculation(
-    job: AsyncRetryJob, owner_model: type[PaymentPlan] | type[FollowUpInstruction]
-) -> None:
+def recalculate_owner_exchange_rate_async_task_action(job: AsyncRetryJob) -> None:
     from hope.apps.core.celery_tasks import NonRetriableTaskError
-    from hope.models import Payment
 
+    owner_model = cast("type[PaymentPlan] | type[FollowUpInstruction]", job.content_type.model_class())
     with transaction.atomic():
         owner = owner_model.objects.select_for_update(of=("self",)).select_related("currency").get(pk=job.object_id)
         if owner.background_action_status != owner.BackgroundActionStatus.RECALCULATING:
@@ -854,7 +859,11 @@ def _run_owner_exchange_rate_recalculation(
         if owner.exchange_rate != rate:
             old_owner = copy_model_object(owner)
             owner.exchange_rate = rate
-            owner.save(update_fields=["exchange_rate", "updated_at", "version"])
+            update_fields = ["exchange_rate", "updated_at", "version"]
+            if isinstance(owner, PaymentPlan):
+                owner.exchange_rate_last_changed_on = timezone.now().date()
+                update_fields.append("exchange_rate_last_changed_on")
+            owner.save(update_fields=update_fields)
             owner.refresh_from_db(fields=["exchange_rate"])
             if isinstance(owner, PaymentPlan):
                 log_payment_plan_change(owner, cast("PaymentPlan", old_owner), job.config.get("user_id"))
@@ -864,42 +873,9 @@ def _run_owner_exchange_rate_recalculation(
                 )
         rate = owner.exchange_rate
 
-        bulk_size = 1000
-        cycles = {}
-        usd_fields = ["entitlement_quantity_usd", "delivered_quantity_usd"]
-        for plan in plans:
-            updates = []
-            for payment in plan.eligible_payments.only("id", "entitlement_quantity", "delivered_quantity").iterator(
-                chunk_size=bulk_size
-            ):
-                payment.entitlement_quantity_usd = get_quantity_in_usd(
-                    amount=payment.entitlement_quantity,
-                    currency=owner.currency,
-                    exchange_rate=rate,
-                    currency_exchange_date=exchange_date,
-                )
-                payment.delivered_quantity_usd = get_quantity_in_usd(
-                    amount=payment.delivered_quantity,
-                    currency=owner.currency,
-                    exchange_rate=rate,
-                    currency_exchange_date=exchange_date,
-                )
-                updates.append(payment)
-                if len(updates) >= bulk_size:
-                    Payment.objects.bulk_update(updates, usd_fields, batch_size=bulk_size)
-                    updates.clear()
-            Payment.objects.bulk_update(updates, usd_fields, batch_size=bulk_size)
-            plan.update_money_fields()
-            cycles[plan.program_cycle_id] = plan.program_cycle
-        for cycle in cycles.values():
-            cycle.save()
+        recalculate_owner_eligible_payment_usd_amounts(owner, plans, rate, exchange_date)
         owner.background_action_status = None
         owner.save(update_fields=["background_action_status", "updated_at", "version"])
-
-
-def recalculate_owner_exchange_rate_async_task_action(job: AsyncRetryJob) -> None:
-    owner_model = cast("type[PaymentPlan] | type[FollowUpInstruction]", job.content_type.model_class())
-    _run_owner_exchange_rate_recalculation(job, owner_model)
 
 
 def mark_owner_exchange_rate_recalculation_error(job: AsyncRetryJob, _exception: Exception) -> None:

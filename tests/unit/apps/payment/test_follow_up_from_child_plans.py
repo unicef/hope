@@ -1,5 +1,6 @@
 """A Top-Up or an Amendment carrying failed payments can itself be the source of a Follow-Up."""
 
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -71,6 +72,8 @@ def top_up_with_failed_payment(business_area: Any, cycle: ProgramCycle, purpose:
         payment_plan_purposes=[purpose],
     )
     PaymentFactory(parent=top_up, status=Payment.STATUS_ERROR)
+    top_up.payment_plan.exchange_rate = Decimal("2.00000000")
+    top_up.payment_plan.save(update_fields=["exchange_rate"])
     return top_up
 
 
@@ -102,6 +105,7 @@ def test_create_follow_up_arrange_top_up_with_failed_payment_act_create_assert_c
 
     assert follow_up.plan_type == PaymentList.PlanType.FOLLOW_UP
     assert follow_up.source_payment_list == source
+    assert follow_up_group_of_top_up.exchange_rate == Decimal("2.00000000")
 
 
 @pytest.fixture
@@ -123,6 +127,8 @@ def amendment_with_failed_payment(top_up_with_failed_payment: PaymentList, purpo
         payment_plan_purposes=[purpose],
     )
     PaymentFactory(parent=amendment, status=Payment.STATUS_ERROR)
+    amendment.payment_plan.exchange_rate = Decimal("2.00000000")
+    amendment.payment_plan.save(update_fields=["exchange_rate"])
     return amendment
 
 
@@ -154,3 +160,4 @@ def test_create_follow_up_arrange_amendment_with_failed_payment_act_create_asser
 
     assert follow_up.plan_type == PaymentList.PlanType.FOLLOW_UP
     assert follow_up.source_payment_list == source
+    assert follow_up_group_of_amendment.exchange_rate == Decimal("2.00000000")

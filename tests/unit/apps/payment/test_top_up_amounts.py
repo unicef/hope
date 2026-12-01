@@ -4,6 +4,7 @@ from typing import Any
 from unittest import mock
 
 from django.contrib.contenttypes.models import ContentType
+from django.utils import timezone
 import pytest
 
 from extras.test_utils.factories import (
@@ -112,8 +113,11 @@ def test_create_top_up_arrange_fixed_amount_act_run_task_assert_every_beneficiar
         source_pp, top_up_group, user, django_capture_on_commit_callbacks, fixed_amount=Decimal("25.00")
     )
 
+    top_up_group.refresh_from_db()
     assert top_up.payment_items.count() == 3
     assert set(top_up.payment_items.values_list("entitlement_quantity", flat=True)) == {Decimal("25.00")}
+    assert top_up_group.exchange_rate == Decimal(1)
+    assert top_up_group.exchange_rate_last_changed_on == timezone.now().date()
 
 
 @mock.patch("hope.models.payment_list.PaymentList.get_exchange_rate", return_value=1.0)

@@ -5,6 +5,7 @@
 top-up, follow-up must still COPY the source entitlement and keep ``is_follow_up``.
 """
 
+from datetime import date
 from decimal import Decimal
 from typing import Any
 from unittest import mock
@@ -47,12 +48,16 @@ def cycle(business_area: Any) -> ProgramCycle:
 
 @pytest.fixture
 def regular_pp(business_area: Any, cycle: ProgramCycle) -> PaymentList:
-    return PaymentListFactory(
+    payment_list = PaymentListFactory(
         business_area=business_area,
         program_cycle=cycle,
         plan_type=PaymentList.PlanType.REGULAR,
         name="Test Payment Plan",
     )
+    payment_list.payment_plan.exchange_rate = Decimal("2.00000000")
+    payment_list.payment_plan.exchange_rate_last_changed_on = date(2023, 10, 1)
+    payment_list.payment_plan.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on"])
+    return payment_list
 
 
 @pytest.fixture
@@ -88,6 +93,9 @@ def test_create_follow_up_arrange_failed_payment_act_run_task_assert_entitlement
     assert copied.is_follow_up is True
     assert copied.entitlement_quantity == Decimal("250.00")
     assert copied.entitlement_quantity_usd == Decimal("125.00")
+    assert follow_up_group.exchange_rate == Decimal("2.00000000")
+    assert follow_up_group.exchange_rate_last_changed_on == date(2023, 10, 1)
+    get_exchange_rate_mock.assert_not_called()
 
 
 def test_create_follow_up_arrange_follow_up_origin_act_create_assert_raises(

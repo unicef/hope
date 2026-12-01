@@ -46,6 +46,7 @@ class PaymentPlan(TimeStampedUUIDModel, UnicefIdentifiedModel, InternalDataField
             "financial_service_provider",
             "use_payment_gateway",
             "exchange_rate",
+            "exchange_rate_last_changed_on",
             "custom_exchange_rate",
             "custom_exchange_rate_set_by",
             "dispersion_start_date",
@@ -153,6 +154,7 @@ class PaymentPlan(TimeStampedUUIDModel, UnicefIdentifiedModel, InternalDataField
     exchange_rate = models.DecimalField(
         decimal_places=8, blank=True, null=True, max_digits=15, help_text="Exchange Rate [sys]"
     )
+    exchange_rate_last_changed_on = models.DateField(null=True, blank=True)
     custom_exchange_rate = models.BooleanField(default=False, help_text="Custom Exchange Rate flag [sys]")
     custom_exchange_rate_set_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

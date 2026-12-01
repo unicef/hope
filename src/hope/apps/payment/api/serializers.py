@@ -2139,6 +2139,7 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
 
     def update(self, instance: PaymentPlan, validated_data: dict) -> PaymentPlan:
         check_concurrency_version_in_mutation(validated_data.pop("version", None), instance)
+        had_exchange_rate = instance.exchange_rate is not None
         currency_changed = "currency" in validated_data and validated_data["currency"] != instance.currency
         dates_changed = (
             "dispersion_start_date" in validated_data
@@ -2159,7 +2160,8 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
             )
         payment_plan = super().update(instance, validated_data)
         if (
-            payment_plan.currency_id
+            had_exchange_rate
+            and payment_plan.currency_id
             and (currency_changed or (dates_changed and not payment_plan.custom_exchange_rate))
             and payment_plan.payment_lists.exists()
         ):
@@ -2173,6 +2175,7 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
 
 class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSerializerMixin, PaymentPlanListSerializer):
     exchange_rate = serializers.DecimalField(max_digits=15, decimal_places=8, allow_null=True, read_only=True)
+    authorization_rate_update = serializers.SerializerMethodField()
     custom_exchange_rate = serializers.BooleanField(read_only=True)
     vision_managed = serializers.BooleanField(read_only=True)
     has_verification = serializers.BooleanField(read_only=True)
@@ -2208,6 +2211,7 @@ class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSeri
             "has_verification",
             "closure_summary",
             "exchange_rate",
+            "authorization_rate_update",
             "custom_exchange_rate",
             "unore_exchange_rate",
             "unore_exchange_rate_unavailable",
@@ -2242,6 +2246,10 @@ class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSeri
             "can_create_top_up",
             "can_create_top_up_amendment",
         ]
+
+    @extend_schema_field(serializers.JSONField(allow_null=True))
+    def get_authorization_rate_update(self, obj: PaymentPlan) -> dict[str, str | None] | None:
+        return self.context.get("authorization_rate_update")
 
     @extend_schema_field(VisionStateSerializer)
     def get_vision(self, obj: PaymentPlan) -> dict[str, Any]:
