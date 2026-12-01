@@ -1,11 +1,13 @@
 """The grievance lists tell the frontend whether a ticket belongs to a social worker (people) programme.
 
-Country Search links a ticket's individual to `population/people/<id>` for those programmes and to
-`population/individuals/<id>` otherwise; the response carried nothing to choose by.
+Country Search links a ticket's individual to `population/people/<id>` when the ticket's programme is one,
+and to `population/individuals/<id>` otherwise.
 """
 
 from typing import Any, Callable
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 import pytest
 from rest_framework import status
 from rest_framework.reverse import reverse
@@ -92,7 +94,7 @@ def test_list_flags_ticket_of_social_worker_program(
     response = api_client(user).get(build_url(afghanistan, social_program))
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.data["results"][0]["has_social_worker_program"] is True
+    assert response.data["results"][0]["programs"][0]["is_social_worker_program"] is True
 
 
 @pytest.mark.parametrize(
@@ -112,4 +114,23 @@ def test_list_does_not_flag_ticket_outside_social_worker_program(
     response = api_client(user).get(build_url(afghanistan, standard_program))
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.data["results"][0]["has_social_worker_program"] is False
+    assert response.data["results"][0]["programs"][0]["is_social_worker_program"] is False
+
+
+def test_list_reads_program_type_in_one_query_for_all_tickets(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    social_program: Program,
+    social_program_ticket: GrievanceTicket,
+    standard_program_ticket: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    with CaptureQueriesContext(connection) as captured:
+        response = api_client(user).get(global_list_url(afghanistan, social_program))
+
+    assert response.status_code == status.HTTP_200_OK
+    assert len(response.data["results"]) == 2
+    assert len([query for query in captured.captured_queries if 'FROM "core_datacollectingtype"' in query["sql"]]) == 1

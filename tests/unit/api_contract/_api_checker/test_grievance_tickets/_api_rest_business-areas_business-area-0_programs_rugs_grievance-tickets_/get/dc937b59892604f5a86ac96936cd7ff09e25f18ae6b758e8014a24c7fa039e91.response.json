@@ -55,10 +55,10 @@
                         "code": "rugs",
                         "name": "Program 0",
                         "status": "ACTIVE",
-                        "screen_beneficiary": false
+                        "screen_beneficiary": false,
+                        "is_social_worker_program": false
                     }
                 ],
-                "has_social_worker_program": false,
                 "target_id": ""
             }
         ]

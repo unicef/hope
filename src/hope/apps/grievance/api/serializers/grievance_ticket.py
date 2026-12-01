@@ -133,7 +133,6 @@ class HouseholdUpdateRolesSerializer(serializers.Serializer):
 
 class GrievanceTicketListSerializer(serializers.ModelSerializer):
     programs = serializers.SerializerMethodField()
-    has_social_worker_program = serializers.SerializerMethodField()
     household_id = serializers.CharField(source="ticket_details.household.id", default="")
     household_unicef_id = serializers.CharField(source="ticket_details.household.unicef_id", default="")
     individual_id = serializers.CharField(source="ticket_details.individual.id", default="")
@@ -169,18 +168,12 @@ class GrievanceTicketListSerializer(serializers.ModelSerializer):
             "total_days",
             "related_tickets_count",
             "programs",
-            "has_social_worker_program",
             "target_id",
             "unread",
         ]
 
     def get_programs(self, obj: GrievanceTicket) -> dict:
         return ProgramSmallSerializer(obj.programs, many=True).data
-
-    def get_has_social_worker_program(self, obj: GrievanceTicket) -> bool:
-        # the list viewsets annotate it; fall back to the model property elsewhere
-        annotated = getattr(obj, "has_social_worker_program_annotated", None)
-        return obj.has_social_worker_program if annotated is None else bool(annotated)
 
     def get_related_tickets_count(self, obj: GrievanceTicket) -> int:
         # batched per page by GrievanceListBatchMixin, absent outside the list endpoints

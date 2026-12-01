@@ -702,7 +702,7 @@ def test_search_with_active_programs_filter(
     assert response.data["results"][0]["id"] == str(office_search_setup["payment1"].id)
 
 
-def test_global_list_flags_person_of_social_worker_program(
+def test_global_list_flags_payment_of_social_worker_program(
     create_user_role_with_permissions: Any,
     user,
     business_area,
@@ -716,9 +716,24 @@ def test_global_list_flags_person_of_social_worker_program(
     response = api_client_user.get(global_urls["list"])
 
     assert response.status_code == status.HTTP_200_OK
-    people_individual = response.json()["results"][0]["people_individual"]
-    assert people_individual["id"] == str(social_payment.head_of_household.id)
-    assert people_individual["program"]["is_social_worker_program"] is True
+    assert response.json()["results"][0]["is_social_worker_program"] is True
+
+
+def test_global_list_does_not_flag_payment_outside_social_worker_program(
+    create_user_role_with_permissions: Any,
+    user,
+    business_area,
+    program_active,
+    api_client_user,
+    global_urls,
+    base_payment,
+) -> None:
+    create_user_role_with_permissions(user, [Permissions.PM_VIEW_DETAILS], business_area, program_active)
+
+    response = api_client_user.get(global_urls["list"])
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["results"][0]["is_social_worker_program"] is False
 
 
 def test_global_list_reads_program_type_without_extra_queries(
@@ -736,5 +751,4 @@ def test_global_list_reads_program_type_without_extra_queries(
         response = api_client_user.get(global_urls["list"])
 
     assert response.status_code == status.HTTP_200_OK
-    # the data collecting type has to come with the preloaded rows, not one lookup per payment
     assert not [query for query in captured.captured_queries if 'FROM "core_datacollectingtype"' in query["sql"]]
