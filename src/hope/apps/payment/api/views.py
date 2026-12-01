@@ -107,6 +107,8 @@ from hope.apps.payment.api.serializers import (
     PendingPaymentSerializer,
     RevertMarkPaymentAsFailedSerializer,
     SplitPaymentPlanSerializer,
+    TargetPopulationCheckIdsResultSerializer,
+    TargetPopulationCheckIdsSerializer,
     TargetPopulationCopySerializer,
     TargetPopulationCreateSerializer,
     TargetPopulationDetailSerializer,
@@ -177,6 +179,7 @@ from hope.apps.payment.xlsx.xlsx_verification_import_service import (
 )
 from hope.apps.program.api.serializers import PaymentPlanPurposeSerializer
 from hope.apps.targeting.api.serializers import TargetPopulationListSerializer
+from hope.apps.targeting.services.utils import check_entered_ids
 from hope.contrib.vision.models import FundsCommitmentHeader
 from hope.contrib.vision.services import FundsCommitmentAssignmentError, VisionService
 from hope.models import (
@@ -2083,6 +2086,7 @@ class TargetPopulationViewSet(
         "create": TargetPopulationCreateSerializer,
         "partial_update": TargetPopulationCreateSerializer,
         "copy": TargetPopulationCopySerializer,
+        "check_ids": TargetPopulationCheckIdsSerializer,
         "apply_engine_formula": ApplyEngineFormulaSerializer,
         "pending_payments": PendingPaymentSerializer,  # to show list of households in target population
     }
@@ -2093,6 +2097,7 @@ class TargetPopulationViewSet(
         "partial_update": [Permissions.TARGETING_UPDATE],
         "destroy": [Permissions.TARGETING_REMOVE],
         "copy": [Permissions.TARGETING_DUPLICATE],
+        "check_ids": [Permissions.TARGETING_CREATE, Permissions.TARGETING_UPDATE],
         "apply_engine_formula": [Permissions.TARGETING_UPDATE],
         "pending_payments": [Permissions.TARGETING_VIEW_DETAILS],
         "pending_payments_count": [Permissions.TARGETING_VIEW_DETAILS],
@@ -2253,6 +2258,16 @@ class TargetPopulationViewSet(
             status=status.HTTP_200_OK,
             data={"message": "Target Population ready for Payment Plan"},
         )
+
+    @extend_schema(responses={status.HTTP_200_OK: TargetPopulationCheckIdsResultSerializer})
+    @action(detail=False, methods=["post"], url_path="check-ids")
+    def check_ids(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = check_entered_ids(
+            serializer.validated_data["rules"], serializer.validated_data["excluded_ids"], self.program
+        )
+        return Response(TargetPopulationCheckIdsResultSerializer(result).data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"])
     @transaction.atomic

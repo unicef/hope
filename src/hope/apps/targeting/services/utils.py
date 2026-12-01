@@ -1,5 +1,7 @@
+from collections import Counter
 import logging
 
+from hope.apps.core.utils import map_unicef_ids_to_households_unicef_ids
 from hope.models import (
     Household,
     Individual,
@@ -21,6 +23,47 @@ def get_existing_unicef_ids(ids_string: str, model: type[Household] | type[Indiv
         .order_by("unicef_id")
         .values_list("unicef_id", flat=True)
     )
+
+
+def split_unicef_ids(ids_string: str | None) -> list[str]:
+    return [i.strip() for i in (ids_string or "").split(",") if i.strip()]
+
+
+def check_entered_ids(rules: list[dict], excluded_ids: str, program: Program) -> dict[str, list[str]]:
+    entered_hh_ids = [i for rule in rules for i in split_unicef_ids(rule.get("household_ids"))]
+    entered_ind_ids = [i for rule in rules for i in split_unicef_ids(rule.get("individual_ids"))]
+    occurrences = Counter(entered_hh_ids + entered_ind_ids)
+
+    household_of: dict[str, str] = {}
+    withdrawn: set[str] = set()
+    households = Household.objects.filter(program=program, unicef_id__in=set(entered_hh_ids)).values_list(
+        "unicef_id", "withdrawn"
+    )
+    for unicef_id, household_withdrawn in households:
+        household_of[unicef_id] = unicef_id
+        if household_withdrawn:
+            withdrawn.add(unicef_id)
+    individuals = Individual.objects.filter(
+        program=program, unicef_id__in=set(entered_ind_ids), household__isnull=False
+    ).values_list("unicef_id", "withdrawn", "household__unicef_id", "household__withdrawn")
+    for unicef_id, individual_withdrawn, household_unicef_id, household_withdrawn in individuals:
+        household_of[unicef_id] = household_unicef_id
+        if individual_withdrawn or household_withdrawn:
+            withdrawn.add(unicef_id)
+    excluded_households = set(map_unicef_ids_to_households_unicef_ids(excluded_ids))
+
+    result: dict[str, list[str]] = {"duplicate": [], "invalid": [], "withdrawn": [], "excluded": [], "included": []}
+    for unicef_id, count in occurrences.items():
+        result["duplicate"].extend([unicef_id] * (count - 1))
+        if unicef_id not in household_of:
+            result["invalid"].append(unicef_id)
+        elif unicef_id in withdrawn:
+            result["withdrawn"].append(unicef_id)
+        elif household_of[unicef_id] in excluded_households:
+            result["excluded"].append(unicef_id)
+        else:
+            result["included"].append(unicef_id)
+    return result
 
 
 def from_input_to_targeting_criteria(
