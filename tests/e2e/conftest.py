@@ -40,9 +40,6 @@ from e2e.page_object.programme_details.programme_details import ProgrammeDetails
 from e2e.page_object.programme_population.households import Households
 from e2e.page_object.programme_population.households_details import HouseholdsDetails
 from e2e.page_object.programme_population.individuals import Individuals
-from e2e.page_object.targeting.targeting import Targeting
-from e2e.page_object.targeting.targeting_create import TargetingCreate
-from e2e.page_object.targeting.targeting_details import TargetingDetails
 from extras.test_utils.factories import (
     BeneficiaryGroupFactory,
     DocumentTypeFactory,
@@ -426,23 +423,8 @@ def page_individuals(request: FixtureRequest, browser: Chrome) -> Individuals:
 
 
 @pytest.fixture
-def page_targeting(request: FixtureRequest, browser: Chrome) -> Targeting:
-    return Targeting(browser)
-
-
-@pytest.fixture
 def page_payment_module(request: FixtureRequest, browser: Chrome) -> PaymentModule:
     return PaymentModule(browser)
-
-
-@pytest.fixture
-def page_targeting_details(request: FixtureRequest, browser: Chrome) -> TargetingDetails:
-    return TargetingDetails(browser)
-
-
-@pytest.fixture
-def page_targeting_create(request: FixtureRequest, browser: Chrome) -> TargetingCreate:
-    return TargetingCreate(browser)
 
 
 @pytest.fixture
