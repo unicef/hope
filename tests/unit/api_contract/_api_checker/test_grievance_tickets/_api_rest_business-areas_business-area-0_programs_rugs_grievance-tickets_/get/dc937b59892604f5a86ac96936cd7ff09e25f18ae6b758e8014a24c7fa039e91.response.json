@@ -58,6 +58,7 @@
                         "screen_beneficiary": false
                     }
                 ],
+                "has_social_worker_program": false,
                 "target_id": ""
             }
         ]
