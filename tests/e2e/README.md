@@ -40,11 +40,20 @@ docker compose -f development_tools/compose.yml up -d
 
 The tests run against the built React bundle in `src/hope/apps/web/static/web/`. That folder is
 gitignored and **nothing rebuilds it for you**, so build it once, and again whenever you pull
-frontend changes:
+frontend or API changes:
 
 ```bash
-cd src/frontend && bun install && bun run build-for-backend
+tox -e frontend
 ```
+
+This installs JS dependencies, regenerates the REST API types (`src/frontend/src/restgenerated/`
+is gitignored except `core/`, so a fresh clone has none) and builds the bundle. Type generation runs
+`manage.py generate_openapi`, so the environment from step 2 must be set.
+
+Outside tox the equivalent is `bun install --frozen-lockfile && bun run generate-rest-api-types &&
+bun run build-for-backend` in `src/frontend`. On Apple Silicon macOS, `generate-rest-api-types`
+fails to load pango because bun runs scripts through `/bin/sh`, which drops
+`DYLD_FALLBACK_LIBRARY_PATH` — use `tox -e frontend` there.
 
 ## 5. Run the tests
 

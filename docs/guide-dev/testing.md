@@ -35,11 +35,14 @@ E2E tests require Postgres, Redis, and Elasticsearch to be running locally — s
 `development_tools/compose.yml`.
 
 E2E tests also run against the built frontend bundle, which is not rebuilt for you. Build it
-before running them, and again after pulling frontend changes:
+before running them, and again after pulling frontend or API changes:
 
 ```bash
-cd src/frontend && bun install && bun run build-for-backend
+tox -e frontend
 ```
+
+This installs JS dependencies (`--frozen-lockfile`), regenerates the REST API types (they are
+gitignored, so a fresh clone has none) and runs `bun run build-for-backend`.
 
 Full local setup for the Selenium suite: `tests/e2e/README.md`.
 
