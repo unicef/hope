@@ -151,7 +151,7 @@ describe('useEnteredIdsConfirmation', () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        '1 withdrawn ID(s). A Household with a withdrawn Individual can still be targeted by its Household ID or by the ID of an active Individual.',
+        '1 withdrawn ID(s). The ID of a withdrawn Individual cannot be used to target their Household. If the Household is not withdrawn, it can still be targeted by its Household ID or by the ID of an active Individual.',
       ),
     ).toBeTruthy();
     expect(
@@ -165,6 +165,23 @@ describe('useEnteredIdsConfirmation', () => {
         'The IDs above will not be included in the targeting. 1 valid and active ID(s) will be included. Do you want to proceed?',
       ),
     ).toBeTruthy();
+  });
+
+  it('hides the withdrawn individual hint when only households are withdrawn', async () => {
+    checkIdsMock.mockResolvedValue({
+      duplicate: [],
+      invalid: [],
+      withdrawn: ['HH-9'],
+      excluded: [],
+      included: ['HH-1'],
+    } as never);
+
+    renderHarness(criteriaWithIds);
+
+    expect(await screen.findByText('1 withdrawn ID(s).')).toBeTruthy();
+    expect(
+      screen.queryByText(/cannot be used to target their Household/),
+    ).toBeNull();
   });
 
   it('proceeds when the user confirms the dialog', async () => {

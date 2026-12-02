@@ -1,6 +1,7 @@
 import { useConfirmation } from '@components/core/ConfirmationDialog';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { Box } from '@mui/material';
+import type { BeneficiaryGroup } from '@restgenerated/models/BeneficiaryGroup';
 import type { TargetPopulationCheckIdsResult } from '@restgenerated/models/TargetPopulationCheckIdsResult';
 import { RestService } from '@restgenerated/services/RestService';
 import type { TargetingCriteria } from '@utils/targetingUtils';
@@ -10,6 +11,7 @@ import { useProgramContext } from 'src/programContext';
 
 interface EnteredIdsSummaryProps {
   result: TargetPopulationCheckIdsResult;
+  group?: BeneficiaryGroup;
 }
 
 const SummaryLine = ({
@@ -36,10 +38,9 @@ const SummaryLine = ({
 
 const EnteredIdsSummary = ({
   result,
+  group,
 }: EnteredIdsSummaryProps): ReactElement => {
   const { t } = useTranslation();
-  const { selectedProgram } = useProgramContext();
-  const group = selectedProgram?.beneficiaryGroup;
 
   return (
     <>
@@ -64,14 +65,18 @@ const EnteredIdsSummary = ({
       )}
       {result.withdrawn.length > 0 && (
         <SummaryLine
-          text={t(
-            '{{count}} withdrawn ID(s). A {{group}} with a withdrawn {{member}} can still be targeted by its {{group}} ID or by the ID of an active {{member}}.',
-            {
+          text={[
+            t('{{count}} withdrawn ID(s).', {
               count: result.withdrawn.length,
-              group: group?.groupLabel,
-              member: group?.memberLabel,
-            },
-          )}
+            }),
+            result.withdrawn.some((id) => id.startsWith('IND')) &&
+              t(
+                'The ID of a withdrawn {{member}} cannot be used to target their {{group}}. If the {{group}} is not withdrawn, it can still be targeted by its {{group}} ID or by the ID of an active {{member}}.',
+                { group: group?.groupLabel, member: group?.memberLabel },
+              ),
+          ]
+            .filter(Boolean)
+            .join(' ')}
           ids={result.withdrawn}
         />
       )}
@@ -105,6 +110,7 @@ export const useEnteredIdsConfirmation = (): ((
   const { t } = useTranslation();
   const confirm = useConfirmation();
   const { businessAreaSlug, programCode } = useBaseUrl();
+  const { selectedProgram } = useProgramContext();
 
   return async (criterias, excludedIds) => {
     const rules = criterias
@@ -133,7 +139,12 @@ export const useEnteredIdsConfirmation = (): ((
     try {
       await confirm({
         title: t('Some IDs will not be targeted'),
-        content: <EnteredIdsSummary result={result} />,
+        content: (
+          <EnteredIdsSummary
+            result={result}
+            group={selectedProgram?.beneficiaryGroup}
+          />
+        ),
         continueText: t('Proceed'),
         catchOnCancel: true,
       });
