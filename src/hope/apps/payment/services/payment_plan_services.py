@@ -8,10 +8,7 @@ from rest_framework.exceptions import ValidationError
 
 from hope.apps.account.actor_snapshot import ActorSnapshot, build_actor_snapshot
 from hope.apps.activity_log.utils import copy_model_object
-from hope.apps.payment.celery_tasks import (
-    recalculate_owner_exchange_rate_async_task,
-    send_payment_plan_notification_emails_async_task,
-)
+from hope.apps.payment.celery_tasks import send_payment_plan_notification_emails_async_task
 from hope.apps.payment.flows import PaymentListFlow, PaymentPlanFlow
 from hope.apps.payment.services.payment_list_services import (
     ACTION_TO_APPROVAL_TYPE,
@@ -21,7 +18,12 @@ from hope.apps.payment.services.payment_list_services import (
     required_number_for,
     validate_approval_count,
 )
-from hope.apps.payment.utils import log_payment_list_approval, log_payment_plan_change
+from hope.apps.payment.utils import (
+    apply_new_follow_up_un_rate,
+    log_payment_list_approval,
+    log_payment_plan_change,
+    update_owner_rate_for_authorization,
+)
 from hope.contrib.vision.choices import VisionStatus
 from hope.models import (
     Approval,
@@ -57,6 +59,8 @@ ACTION_TO_STATUSES = {
 class PaymentPlanService:
     def __init__(self, payment_plan: PaymentPlan) -> None:
         self.payment_plan = payment_plan
+        self.authorization_rate_update: dict[str, str | None] | None = None
+        self.authorization_rate_lookup_failed = False
 
     @transaction.atomic
     def create_linked_payment_plan(
@@ -109,6 +113,8 @@ class PaymentPlanService:
             created_by=user,
             status_date=timezone.now(),
         )
+        if plan_type == PaymentList.PlanType.FOLLOW_UP:
+            apply_new_follow_up_un_rate(linked_payment_plan, timezone.now().date())
         for source_plan in source_plans:
             PaymentListService(source_plan).create_child_plan(
                 plan_type=plan_type,
@@ -202,6 +208,7 @@ class PaymentPlanService:
             raise ValidationError("Currency cannot be removed while the payment plan has Payment Lists")
         self.payment_plan.currency = currency
         self.payment_plan.exchange_rate = None
+        self.payment_plan.exchange_rate_last_changed_on = None
         self.payment_plan.custom_exchange_rate = False
         self.payment_plan.custom_exchange_rate_set_by = None
 
@@ -224,8 +231,11 @@ class PaymentPlanService:
         )
         payment_plan.dispersion_start_date = dispersion_start_date
         payment_plan.dispersion_end_date = dispersion_end_date
-        if not payment_plan.custom_exchange_rate:
+        if not payment_plan.custom_exchange_rate and (
+            payment_plan.exchange_rate is None or not payment_plan.payment_lists.exists()
+        ):
             payment_plan.exchange_rate = None
+            payment_plan.exchange_rate_last_changed_on = None
 
     @staticmethod
     def validate_dispersion_dates(
@@ -350,6 +360,8 @@ class PaymentPlanService:
     def _acceptance_process(
         self, action: str, user: "User", comment: str | None, actor_snapshot: ActorSnapshot
     ) -> PaymentPlan:
+        self.authorization_rate_update = None
+        self.authorization_rate_lookup_failed = False
         approval_type = ACTION_TO_APPROVAL_TYPE[action]
         payment_plan = self._locked_for_update()
         if payment_plan.status not in ACTION_TO_STATUSES[action]:
@@ -362,11 +374,15 @@ class PaymentPlanService:
         payment_lists = self._payment_lists(payment_plan)
         if action == PaymentList.Action.REVIEW.value and payment_plan.vision_managed:
             raise ValidationError("Vision-managed Payment Plans are released automatically after FC assignment")
-        # The release queues a rate recalculation, which refuses to start while another background action runs.
         if approval_type == Approval.FINANCE_RELEASE and not payment_plan.can_start_background_action:
             raise ValidationError("Another background action is already in progress.")
         required_number = required_number_for(approval_process, approval_type)
         validate_approval_count(approval_process, approval_type, required_number, payment_plan.status, user)
+
+        if approval_type == Approval.AUTHORIZATION and not payment_plan.custom_exchange_rate:
+            self.authorization_rate_update, self.authorization_rate_lookup_failed = update_owner_rate_for_authorization(
+                payment_plan, payment_lists, user
+            )
 
         Approval.objects.create(
             approval_process=approval_process,
@@ -390,8 +406,6 @@ class PaymentPlanService:
             self._transition_stage(payment_plan, approval_type)
             for payment_list in payment_lists:
                 PaymentListService(payment_list).apply_acceptance_stage(approval_type, user)
-            if approval_type == Approval.FINANCE_RELEASE:
-                transaction.on_commit(lambda: recalculate_owner_exchange_rate_async_task(payment_plan, str(user.pk)))
             if approval_type == Approval.AUTHORIZATION and payment_plan.vision_managed:
                 from hope.contrib.vision.tasks import send_payment_plan_to_vision_async_task
 
@@ -450,7 +464,6 @@ class PaymentPlanService:
         self._transition_stage(payment_plan, Approval.FINANCE_RELEASE)
         for payment_list in payment_lists:
             PaymentListService(payment_list).apply_acceptance_stage(Approval.FINANCE_RELEASE, user)
-        transaction.on_commit(lambda: recalculate_owner_exchange_rate_async_task(payment_plan, str(user.pk)))
         log_payment_plan_change(payment_plan, old_payment_plan, str(user.pk))
         send_payment_plan_notification_emails_async_task(
             payment_plan,

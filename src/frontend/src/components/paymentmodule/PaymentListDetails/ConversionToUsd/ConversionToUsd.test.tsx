@@ -103,25 +103,48 @@ describe('ConversionToUsd', () => {
     expect(input.value).toBe('1.25000000');
   });
 
-  it('disables conversion controls for unsupported statuses', () => {
-    renderComponent({ status: PaymentPlanStatusEnum.LOCKED });
+  it('shows the applied rate separately from the latest UN rate', () => {
+    renderComponent({
+      currency: 'AFN',
+      currencyVisionCode: 'AFN',
+      exchangeRate: '70.00000000',
+      customExchangeRate: false,
+      unoreExchangeRate: '88.42000000',
+    });
 
-    const input = screen.getByRole('spinbutton') as HTMLInputElement;
-    const applyButton = screen.getByRole('button', {
-      name: 'Apply',
-    }) as HTMLButtonElement;
-    const unoreRadio = screen.getByRole('radio', {
-      name: 'Use UNORE exchange rate',
-    }) as HTMLInputElement;
-    const customRadio = screen.getByRole('radio', {
-      name: 'Custom exchange rate',
-    }) as HTMLInputElement;
-
-    expect(input.disabled).toBe(true);
-    expect(applyButton.disabled).toBe(true);
-    expect(unoreRadio.disabled).toBe(true);
-    expect(customRadio.disabled).toBe(true);
+    expect(screen.getByText('FX Rate Applied')).toBeTruthy();
+    expect(screen.getByText('1 USD = 70.00000000 AFN')).toBeTruthy();
+    expect(screen.getByText('1 USD = 88.42000000 AFN')).toBeTruthy();
   });
+
+  it('shows when no rate has been applied yet', () => {
+    renderComponent({ exchangeRate: null });
+
+    expect(screen.getByText('Not yet applied')).toBeTruthy();
+  });
+
+  it.each([PaymentPlanStatusEnum.LOCKED, PaymentPlanStatusEnum.IN_REVIEW])(
+    'disables conversion controls in %s',
+    (status) => {
+      renderComponent({ status });
+
+      const input = screen.getByRole('spinbutton') as HTMLInputElement;
+      const applyButton = screen.getByRole('button', {
+        name: 'Apply',
+      }) as HTMLButtonElement;
+      const unoreRadio = screen.getByRole('radio', {
+        name: 'Use UNORE exchange rate',
+      }) as HTMLInputElement;
+      const customRadio = screen.getByRole('radio', {
+        name: 'Custom exchange rate',
+      }) as HTMLInputElement;
+
+      expect(input.disabled).toBe(true);
+      expect(applyButton.disabled).toBe(true);
+      expect(unoreRadio.disabled).toBe(true);
+      expect(customRadio.disabled).toBe(true);
+    },
+  );
 
   it('sets the custom exchange rate input to read-only without permission', () => {
     renderComponent({}, []);

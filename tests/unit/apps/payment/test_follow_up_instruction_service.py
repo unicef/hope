@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 import re
 from typing import Any
@@ -221,15 +221,19 @@ def test_create_creates_follow_up_instruction_from_multiple_groups(
         with_failed_payment=True,
     )
 
-    instruction = FollowUpInstructionService(program).create(
-        user=user,
-        payment_plan_ids=[str(group_one.id), str(group_two.id)],
-        dispersion_start_date=source_one.dispersion_start_date + timedelta(days=1),
-        dispersion_end_date=source_one.dispersion_end_date + timedelta(days=1),
-    )
+    with patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=4.0) as mock_un_rate:
+        instruction = FollowUpInstructionService(program).create(
+            user=user,
+            payment_plan_ids=[str(group_one.id), str(group_two.id)],
+            dispersion_start_date=source_one.dispersion_start_date + timedelta(days=1),
+            dispersion_end_date=source_one.dispersion_end_date + timedelta(days=1),
+        )
 
     child_plans = list(instruction.payment_lists.order_by("created_at"))
     assert len(child_plans) == 2
+    assert instruction.exchange_rate == Decimal("4.00000000")
+    assert instruction.exchange_rate_last_changed_on == date.today()
+    mock_un_rate.assert_called_once()
     assert {child.source_payment_list_id for child in child_plans} == {source_one.id, source_two.id}
     assert all(child.plan_type == PaymentList.PlanType.FOLLOW_UP for child in child_plans)
 
@@ -257,6 +261,9 @@ def instruction_over_one_group(user, program, cycle, business_area, currency, de
 def test_create_takes_fsp_and_currency_from_the_source_group(instruction_over_one_group, fsp, currency):
     assert instruction_over_one_group.financial_service_provider == fsp
     assert instruction_over_one_group.currency == currency
+    assert instruction_over_one_group.exchange_rate is not None
+    assert instruction_over_one_group.exchange_rate_last_changed_on == date.today()
+    assert instruction_over_one_group.custom_exchange_rate is False
 
 
 def test_create_stores_dispersion_dates_on_the_instruction(instruction_over_one_group, cycle):

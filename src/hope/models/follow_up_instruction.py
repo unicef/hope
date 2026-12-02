@@ -27,7 +27,9 @@ if TYPE_CHECKING:
 
 
 class FollowUpInstruction(TimeStampedUUIDModel, UnicefIdentifiedModel, ConcurrencyModel, AdminUrlMixin):
-    ACTIVITY_LOG_MAPPING = create_mapping_dict(["exchange_rate", "custom_exchange_rate", "custom_exchange_rate_set_by"])
+    ACTIVITY_LOG_MAPPING = create_mapping_dict(
+        ["exchange_rate", "exchange_rate_last_changed_on", "custom_exchange_rate", "custom_exchange_rate_set_by"]
+    )
 
     class Status:
         OPEN = "OPEN"
@@ -106,6 +108,7 @@ class FollowUpInstruction(TimeStampedUUIDModel, UnicefIdentifiedModel, Concurren
     exchange_rate = models.DecimalField(
         decimal_places=8, blank=True, null=True, max_digits=15, help_text="Exchange Rate [sys]"
     )
+    exchange_rate_last_changed_on = models.DateField(null=True, blank=True)
     custom_exchange_rate = models.BooleanField(default=False, help_text="Custom Exchange Rate flag [sys]")
     custom_exchange_rate_set_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

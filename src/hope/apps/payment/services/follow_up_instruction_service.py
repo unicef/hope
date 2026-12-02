@@ -12,7 +12,6 @@ from hope.apps.activity_log.utils import copy_model_object
 from hope.apps.payment.celery_tasks import (
     create_follow_up_instruction_delivery_xlsx_async_task,
     import_follow_up_instruction_reconciliation_from_xlsx_async_task,
-    recalculate_owner_exchange_rate_async_task,
     send_follow_up_instruction_notification_emails_async_task,
 )
 from hope.apps.payment.flows import FollowUpInstructionFlow
@@ -24,7 +23,12 @@ from hope.apps.payment.services.payment_list_services import (
     required_number_for,
     validate_approval_count,
 )
-from hope.apps.payment.utils import inactive_currency_reason, log_payment_list_approval
+from hope.apps.payment.utils import (
+    apply_new_follow_up_un_rate,
+    inactive_currency_reason,
+    log_payment_list_approval,
+    update_owner_rate_for_authorization,
+)
 from hope.models import (
     Approval,
     ApprovalProcess,
@@ -57,6 +61,8 @@ class FollowUpInstructionService:
     def __init__(self, program: "Program | None" = None, instruction: FollowUpInstruction | None = None):
         self.instruction = instruction
         self.program = program or (instruction.program if instruction else None)
+        self.authorization_rate_update: dict[str, str | None] | None = None
+        self.authorization_rate_lookup_failed = False
         if self.program is None:
             raise ValueError("Program or instruction is required.")
 
@@ -145,6 +151,7 @@ class FollowUpInstructionService:
             dispersion_start_date=dispersion_start_date,
             dispersion_end_date=dispersion_end_date,
         )
+        apply_new_follow_up_un_rate(instruction, timezone.now().date())
         for source_plan in source_plans:
             follow_up_payment_list = PaymentListService(source_plan).create_follow_up(
                 user=user,
@@ -299,6 +306,8 @@ class FollowUpInstructionService:
     def _acceptance_process(
         self, action: str, user: "User", comment: str | None, actor_snapshot: ActorSnapshot
     ) -> FollowUpInstruction:
+        self.authorization_rate_update = None
+        self.authorization_rate_lookup_failed = False
         approval_type = ACTION_TO_APPROVAL_TYPE[action]
         instruction = self._locked_for_update()
         instruction_status = instruction.status
@@ -314,6 +323,12 @@ class FollowUpInstructionService:
         required_number = required_number_for(approval_process, approval_type)
         validate_approval_count(approval_process, approval_type, required_number, instruction_status, user)
 
+        payment_lists = self._get_child_payment_lists()
+        if approval_type == Approval.AUTHORIZATION and not instruction.custom_exchange_rate:
+            self.authorization_rate_update, self.authorization_rate_lookup_failed = update_owner_rate_for_authorization(
+                instruction, payment_lists, user
+            )
+
         Approval.objects.create(
             approval_process=approval_process,
             created_by=user,
@@ -325,12 +340,10 @@ class FollowUpInstructionService:
 
         if approval_process.approvals.filter(type=approval_type).count() >= required_number:
             record_stage_reached(approval_process, approval_type, user, actor_snapshot)
-            for payment_list in self._get_child_payment_lists():
+            for payment_list in payment_lists:
                 old_payment_list = cast("PaymentList", copy_model_object(payment_list))
                 PaymentListService(payment_list).apply_acceptance_stage(approval_type, user)
                 self._log_payment_list_change(payment_list, user, old_payment_list)
-            if approval_type == Approval.FINANCE_RELEASE:
-                transaction.on_commit(lambda: recalculate_owner_exchange_rate_async_task(instruction, str(user.pk)))
             if notification_action := STAGE_REACHED_NOTIFICATION.get(approval_type):
                 send_follow_up_instruction_notification_emails_async_task(
                     instruction, notification_action.value, str(user.pk), timezone.now().isoformat()

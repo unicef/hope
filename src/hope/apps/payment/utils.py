@@ -2,11 +2,16 @@ import datetime as dt
 from decimal import ROUND_HALF_UP, Decimal
 import hashlib
 import json
+import logging
 from math import ceil
-from typing import TYPE_CHECKING, Any, no_type_check
+from typing import TYPE_CHECKING, Any, cast, no_type_check
 
 from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
+from requests import RequestException
+from rest_framework.exceptions import ValidationError
 
 from hope.apps.activity_log.utils import create_diff
 from hope.apps.core.exchange_rates import ExchangeRates
@@ -28,6 +33,8 @@ if TYPE_CHECKING:
 
     from hope.apps.core.exchange_rates.api import ExchangeRateClient
     from hope.models.currency import Currency
+
+logger = logging.getLogger(__name__)
 
 
 def _log_update(
@@ -118,7 +125,7 @@ def log_follow_up_instruction_change(
     )
 
 
-def _log_payment_list_event(
+def log_payment_list_event(
     payment_list: PaymentList | PaymentPlan | FollowUpInstruction,
     user: "AbstractBaseUser | AnonymousUser | None",
     changes: dict[str, Any],
@@ -150,7 +157,7 @@ def log_payment_list_approval(
     changes: dict[str, Any] = {"acceptance_process": {"from": None, "to": approval_type}}
     if comment:
         changes["comment"] = {"from": None, "to": comment}
-    _log_payment_list_event(payment_list, user, changes)
+    log_payment_list_event(payment_list, user, changes)
 
 
 def log_payment_plan_supporting_document(
@@ -162,7 +169,7 @@ def log_payment_plan_supporting_document(
 ) -> None:
     """Record upload/removal of a supporting (compliance) document on a plan, payment plan or instruction."""
     changes = {"supporting_document": {"from": None, "to": title} if created else {"from": title, "to": None}}
-    _log_payment_list_event(payment_list, user, changes)
+    log_payment_list_event(payment_list, user, changes)
 
 
 def _value_repr(value: Any) -> str | None:
@@ -336,6 +343,122 @@ def get_owner_unore_exchange_rate(
         return 1.0
     date = exchange_date or owner.currency_exchange_date
     return ExchangeRates().get_exchange_rate_for_currency_code(owner.currency.vision_code, date)
+
+
+def apply_new_follow_up_un_rate(owner: PaymentPlan | FollowUpInstruction, applied_on: dt.date) -> None:
+    try:
+        unore_rate = get_owner_unore_exchange_rate(owner, applied_on)
+    except RequestException as error:
+        raise ValidationError("The UN exchange rate is unavailable. Please try again later.") from error
+    if unore_rate is None:
+        raise ValidationError("The UN exchange rate is unavailable. Please try again later.")
+    owner.exchange_rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
+    owner.exchange_rate_last_changed_on = applied_on
+    owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
+
+
+@transaction.atomic
+def get_entitlement_exchange_rate(payment_list: PaymentList, applied_on: dt.date) -> Decimal:
+    payment_plan = (
+        PaymentPlan.objects.select_for_update(of=("self",))
+        .select_related("currency")
+        .get(pk=payment_list.payment_plan_id)
+    )
+    if payment_plan.background_action_status in (
+        PaymentPlan.BackgroundActionStatus.RECALCULATING,
+        PaymentPlan.BackgroundActionStatus.RECALCULATING_ERROR,
+    ):
+        raise ValidationError("Wait for the Payment Plan exchange rate recalculation before applying entitlement.")
+    if payment_plan.exchange_rate is None:
+        unore_rate = get_owner_unore_exchange_rate(payment_plan, applied_on)
+        if unore_rate is None:
+            raise ValidationError("A positive UN exchange rate is required before entitlement can be applied.")
+        payment_plan.exchange_rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
+        payment_plan.exchange_rate_last_changed_on = applied_on
+        payment_plan.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
+    return cast("Decimal", payment_plan.exchange_rate)
+
+
+def recalculate_owner_eligible_payment_usd_amounts(
+    owner: PaymentPlan | FollowUpInstruction,
+    payment_lists: list[PaymentList],
+    rate: Decimal,
+    exchange_date: dt.date,
+) -> None:
+    cycles = {}
+    usd_fields = ["entitlement_quantity_usd", "delivered_quantity_usd"]
+    for payment_list in payment_lists:
+        updates = []
+        for payment in payment_list.eligible_payments.select_related(
+            "household_snapshot", "delivery_type", "currency"
+        ).iterator(chunk_size=1000):
+            payment.entitlement_quantity_usd = get_quantity_in_usd(
+                payment.entitlement_quantity, owner.currency, rate, exchange_date
+            )
+            payment.delivered_quantity_usd = get_quantity_in_usd(
+                payment.delivered_quantity, owner.currency, rate, exchange_date
+            )
+            updates.append(payment)
+            if len(updates) == 1000:
+                Payment.signature_manager.bulk_update_with_signature(updates, usd_fields, batch_size=1000)
+                updates.clear()
+        if updates:
+            Payment.signature_manager.bulk_update_with_signature(updates, usd_fields, batch_size=1000)
+        payment_list.update_money_fields()
+        cycles[payment_list.program_cycle_id] = payment_list.program_cycle
+    for cycle in cycles.values():
+        cycle.save()
+
+
+def update_owner_rate_for_authorization(
+    owner: PaymentPlan | FollowUpInstruction, payment_lists: list[PaymentList], user: User
+) -> tuple[dict[str, str | None] | None, bool]:
+    if owner.background_action_status is not None:
+        raise ValidationError("Wait for the exchange rate recalculation to finish before authorizing.")
+    original_rate = cast("Decimal", owner.exchange_rate)
+    checked_on = timezone.now().date()
+    try:
+        unore_rate = get_owner_unore_exchange_rate(owner, checked_on)
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "UN exchange rate comparison failed for %s %s, authorizer %s, date %s",
+            type(owner).__name__,
+            owner.pk,
+            user.pk,
+            checked_on,
+        )
+        return None, True
+    if unore_rate is None:
+        logger.warning(
+            "UN exchange rate comparison returned no rate for %s %s, authorizer %s, date %s",
+            type(owner).__name__,
+            owner.pk,
+            user.pk,
+            checked_on,
+        )
+        return None, True
+    latest_rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
+    if latest_rate == original_rate:
+        return None, False
+
+    last_changed_on = owner.exchange_rate_last_changed_on
+    original_total = owner.total_entitled_quantity_usd
+    owner.exchange_rate = latest_rate
+    owner.exchange_rate_last_changed_on = checked_on
+    owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
+    recalculate_owner_eligible_payment_usd_amounts(owner, payment_lists, latest_rate, checked_on)
+    latest_total = owner.total_entitled_quantity_usd
+    log_payment_list_event(
+        owner, user, {"Latest UN exchange rate applied": {"from": str(original_rate), "to": str(latest_rate)}}
+    )
+    return {
+        "original_rate": str(original_rate),
+        "latest_rate": str(latest_rate),
+        "last_changed_on": last_changed_on.isoformat() if last_changed_on else None,
+        "original_total_usd": str(original_total),
+        "latest_total_usd": str(latest_total),
+        "difference_usd": str(latest_total - original_total),
+    }, False
 
 
 def inactive_currency_reason(payment_list: PaymentList) -> str | None:

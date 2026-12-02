@@ -19,6 +19,11 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { COMMENT_MAX_LENGTH } from 'src/config';
+import {
+  ExchangeRateLookupFailureDialog,
+  ExchangeRateUpdateDialog,
+  type AuthorizationRateUpdate,
+} from '../../ExchangeRateUpdateDialog';
 
 interface ConfirmWorkflowButtonProps {
   label: string;
@@ -30,10 +35,12 @@ interface ConfirmWorkflowButtonProps {
   color?: 'primary' | 'secondary' | 'error' | 'inherit';
   variant?: 'contained' | 'outlined' | 'text';
   dataCy?: string;
+  showRateUpdate?: boolean;
 }
 
 export function ConfirmWorkflowButton({
   label,
+  instruction,
   mutationFn,
   successMessage,
   withComment = false,
@@ -41,29 +48,50 @@ export function ConfirmWorkflowButton({
   color = 'primary',
   variant = 'contained',
   dataCy,
+  showRateUpdate = false,
 }: ConfirmWorkflowButtonProps): ReactElement {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [comment, setComment] = useState('');
+  const [rateUpdate, setRateUpdate] = useState<AuthorizationRateUpdate | null>(
+    null,
+  );
+  const [rateLookupFailed, setRateLookupFailed] = useState(false);
   const { showMessage } = useSnackbar();
   const queryClient = useQueryClient();
 
+  const invalidateInstructionQueries = async (): Promise<void> => {
+    await queryClient.invalidateQueries({
+      queryKey: restQueryKey(
+        RestService.restBusinessAreasProgramsFollowUpInstructionsRetrieve,
+      ),
+    });
+    await queryClient.invalidateQueries({
+      queryKey: restQueryKey(
+        RestService.restBusinessAreasProgramsFollowUpInstructionsList,
+      ),
+    });
+  };
+
   const { mutate, isPending } = useMutation({
     mutationFn: () => mutationFn(comment || undefined),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: restQueryKey(
-          RestService.restBusinessAreasProgramsFollowUpInstructionsRetrieve,
-        ),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: restQueryKey(
-          RestService.restBusinessAreasProgramsFollowUpInstructionsList,
-        ),
-      });
+    onSuccess: async (response) => {
       setOpen(false);
       setComment('');
       showMessage(t(successMessage));
+      const result = response as FollowUpInstructionDetail & {
+        authorizationRateUpdate?: AuthorizationRateUpdate;
+        authorizationRateLookupFailed?: boolean;
+      };
+      if (showRateUpdate && result.authorizationRateUpdate) {
+        setRateUpdate(result.authorizationRateUpdate);
+        return;
+      }
+      if (showRateUpdate && result.authorizationRateLookupFailed) {
+        setRateLookupFailed(true);
+        return;
+      }
+      await invalidateInstructionQueries();
     },
     onError: (e) => {
       showApiErrorMessages(e, showMessage);
@@ -120,6 +148,21 @@ export function ConfirmWorkflowButton({
           </DialogActions>
         </DialogFooter>
       </Dialog>
+      <ExchangeRateUpdateDialog
+        rateUpdate={rateUpdate}
+        currencyVisionCode={instruction.currencyVisionCode}
+        onClose={() => {
+          setRateUpdate(null);
+          void invalidateInstructionQueries();
+        }}
+      />
+      <ExchangeRateLookupFailureDialog
+        open={rateLookupFailed}
+        onClose={() => {
+          setRateLookupFailed(false);
+          void invalidateInstructionQueries();
+        }}
+      />
     </>
   );
 }

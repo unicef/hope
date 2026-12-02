@@ -94,6 +94,7 @@ from hope.apps.payment.celery_tasks import (
 )
 from hope.apps.payment.services import western_union_reports_service
 from hope.apps.payment.services.payment_list_services import PaymentListService
+from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.apps.payment.utils import generate_cache_key
 from hope.models import (
     AsyncJob,
@@ -144,7 +145,9 @@ def payment_list():
 @pytest.fixture
 def owner_with_two_payment_lists():
     group = PaymentPlanFactory(
-        currency=CurrencyFactory(code="PLN", name="Polish Zloty"), exchange_rate=Decimal("1.00000000")
+        currency=CurrencyFactory(code="PLN", name="Polish Zloty"),
+        exchange_rate=Decimal("1.00000000"),
+        exchange_rate_last_changed_on=dt.date(2020, 1, 1),
     )
     first = PaymentListFactory(status=PaymentList.Status.ACCEPTED, payment_plan=group, program_cycle=group.cycle)
     second = PaymentListFactory(status=PaymentList.Status.ACCEPTED, payment_plan=group, program_cycle=group.cycle)
@@ -1084,15 +1087,14 @@ def test_get_sync_run_rapid_pro_task_action_executes_check(mock_execute: Mock) -
     mock_execute.assert_called_once()
 
 
-@patch("hope.apps.payment.celery_tasks.get_quantity_in_usd")
 @patch("hope.models.payment_list.PaymentList.update_money_fields")
 @patch("hope.apps.payment.celery_tasks.get_owner_unore_exchange_rate")
-def test_update_exchange_rate_on_release_payments_success(
+def test_owner_rate_recalculation_updates_rate_change_date(
     mock_get_exchange_rate: Mock,
     mock_update_money_fields: Mock,
-    mock_get_quantity_in_usd: Mock,
 ) -> None:
-    group = PaymentPlanFactory(exchange_rate=Decimal("0.1"))
+    original_last_changed_on = dt.date(2020, 1, 1)
+    group = PaymentPlanFactory(exchange_rate=Decimal("0.1"), exchange_rate_last_changed_on=original_last_changed_on)
     payment_list = PaymentListFactory(
         status=PaymentList.Status.ACCEPTED,
         program_cycle=group.cycle,
@@ -1103,14 +1105,15 @@ def test_update_exchange_rate_on_release_payments_success(
     payment = PaymentFactory(parent=payment_list, entitlement_quantity=100)
 
     mock_get_exchange_rate.return_value = 1.25
-    mock_get_quantity_in_usd.return_value = 125.0
 
     queue_and_run_retry_task(recalculate_owner_exchange_rate_async_task, owner=payment_list.payment_plan)
     payment_list.refresh_from_db()
+    group.refresh_from_db()
     assert payment_list.exchange_rate == 1.25
+    assert group.exchange_rate_last_changed_on == timezone.now().date()
 
     payment.refresh_from_db()
-    assert payment.entitlement_quantity_usd == 125.0
+    assert payment.entitlement_quantity_usd == Decimal("80.00")
 
     mock_update_money_fields.assert_called_once()
 
@@ -1128,6 +1131,7 @@ def test_release_recalculates_all_plans_using_one_owner_rate(
     first_payment.refresh_from_db()
     second_payment.refresh_from_db()
     assert group.exchange_rate == Decimal("2.00000000")
+    assert group.exchange_rate_last_changed_on == timezone.now().date()
     assert group.background_action_status is None
     assert first_payment.entitlement_quantity_usd == Decimal("50.00")
     assert second_payment.entitlement_quantity_usd == Decimal("40.00")
@@ -1146,8 +1150,29 @@ def test_stored_owner_rate_recalculates_delivered_usd(owner_with_two_payment_lis
     )
 
     first_payment.refresh_from_db()
+    group.refresh_from_db()
     assert first_payment.entitlement_quantity_usd == Decimal("100.00")
     assert first_payment.delivered_quantity_usd == Decimal("20.00")
+    assert group.exchange_rate_last_changed_on == dt.date(2020, 1, 1)
+
+
+@patch("hope.apps.payment.celery_tasks.get_owner_unore_exchange_rate", return_value=1.0)
+def test_dispersion_date_refresh_keeps_change_date_when_rate_is_unchanged(
+    mock_unore_rate: Mock, owner_with_two_payment_lists
+) -> None:
+    group, first_payment, _ = owner_with_two_payment_lists
+    original_last_changed_on = group.exchange_rate_last_changed_on
+    PaymentPlanService(group).assign_dispersion_dates(dt.date(2099, 2, 1), dt.date(2099, 2, 28))
+    group.save(update_fields=["dispersion_start_date", "dispersion_end_date"])
+
+    queue_and_run_retry_task(recalculate_owner_exchange_rate_async_task, owner=group)
+
+    group.refresh_from_db()
+    first_payment.refresh_from_db()
+    assert group.exchange_rate == Decimal("1.00000000")
+    assert group.exchange_rate_last_changed_on == original_last_changed_on
+    assert first_payment.entitlement_quantity_usd == Decimal("100.00")
+    mock_unore_rate.assert_called_once()
 
 
 @pytest.fixture
@@ -1348,11 +1373,51 @@ def test_payment_list_apply_engine_rule_action_updates_payments_and_entitlement_
     mock_get_quantity_in_usd.assert_called_once()
 
 
+@pytest.fixture
+def first_entitlement_rule_job(db: Any) -> tuple[PaymentPlan, Payment, AsyncRetryJob]:
+    group = PaymentPlanFactory(currency=CurrencyFactory(code="PLN", name="Polish Zloty"))
+    payment_list = PaymentListFactory(
+        status=PaymentList.Status.LOCKED,
+        program_cycle=group.cycle,
+        payment_plan=group,
+        background_action_status=PaymentList.BackgroundActionStatus.RULE_ENGINE_RUN,
+    )
+    payment = PaymentFactory(parent=payment_list, entitlement_quantity=None)
+    rule = RuleFactory(name="rate_rule", type=Rule.TYPE_PAYMENT_LIST)
+    RuleCommitFactory(
+        definition="result.value=context['payment_list'].exchange_rate * Decimal('500')", rule=rule, is_release=True
+    )
+    job = AsyncRetryJob.objects.create(
+        type=AsyncJobModel.JobType.JOB_TASK,
+        action="hope.apps.payment.celery_tasks.payment_list_apply_engine_rule_async_task_action",
+        config={"payment_list_id": str(payment_list.pk), "engine_rule_id": str(rule.pk)},
+    )
+    return group, payment, job
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=2.0)
+def test_first_entitlement_rule_can_use_applied_exchange_rate(
+    mock_unore_rate: Mock, first_entitlement_rule_job: tuple[PaymentPlan, Payment, AsyncRetryJob]
+) -> None:
+    group, payment, job = first_entitlement_rule_job
+
+    payment_list_apply_engine_rule_async_task_action(job)
+
+    group.refresh_from_db()
+    payment.refresh_from_db()
+    assert group.exchange_rate == Decimal("2.00000000")
+    assert payment.entitlement_quantity == Decimal("1000.00")
+    assert payment.entitlement_quantity_usd == Decimal("500.00")
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=1.0)
 @patch("hope.apps.payment.celery_tasks.logger")
 @patch("hope.models.rule.RuleCommit.execute", side_effect=Exception("rule failure"))
 def test_payment_list_apply_engine_rule_action_sets_error_status_on_exception(
     mock_execute: Mock,
     mock_logger: Mock,
+    mock_unore_rate: Mock,
 ) -> None:
     payment_list = PaymentListFactory(
         status=PaymentList.Status.LOCKED,
@@ -1373,6 +1438,7 @@ def test_payment_list_apply_engine_rule_action_sets_error_status_on_exception(
     payment_list.refresh_from_db(fields=["background_action_status"])
     assert payment_list.background_action_status == PaymentList.BackgroundActionStatus.RULE_ENGINE_ERROR
     mock_execute.assert_called_once()
+    mock_unore_rate.assert_called_once()
     mock_logger.exception.assert_called_once_with("PaymentList Run Engine Rule Error")
 
 
