@@ -102,10 +102,26 @@ Follows HDE `apps/biographic/search/index.py` and `schemas.py` on `feature/324-b
 - HDE creates the index, not HOPE. If any program's index is missing, or it does not map `dataset_id`/`status` as `keyword`, the command stops before writing anything, also when several business areas are given. Writing to a missing index would let ES create it with a dynamic mapping, without HDE's analyzers or similarity script.
 - Population: `Individual.available_objects` (merged, not removed) of `ACTIVE` programs, without withdrawn individuals. Withdrawn individuals can share a `country_workspace_id` with a live one and would overwrite its `_id`. Programs without a population are skipped and their index is not checked.
 
+### Blockers / open questions
+
+For HDE. The document contract comes from PR #341, which is not merged and has changed once already (`dataset_id` from `long` to `keyword`).
+
+1. **ID contract.** `reference_pk = country_workspace_id or str(Individual.id)` (`hde_reference_pk`, marked TODO): individuals registered before the BA moved to CW have no CW id and go under their HOPE id, as the help text of HDE `BiographicRecord.reference_pk` describes. HOPE resolves biographic findings by `country_workspace_id` only, so a finding pointing at such an individual is dropped. Needed: HDE confirms this is the contract, then HOPE extends the lookup to HOPE ids (separate PR).
+2. **Index name.** `{ba}` is `BusinessArea.slug`. Is it the slug or the BA code? With a mismatch the command finds no index and stops.
+3. **Program without CW RDIs.** HDE creates the index ("Rebuild index" on `BiographicGroup`) only once the group exists, and the first `create_dataset` creates the group. The population has to be in the index before the first CW set is processed, or that set is not compared against it. How does such a program get its group and index?
+4. **Phone format.** Phones are sent in E164, as in HOPE's own index, and HDE matches them exactly. If CW sends phones to HDE in another format, they will not match. What format do CW payloads use?
+
+Access:
+
+5. Which ES host and user can write to `biographic_*` indexes, can HOPE pods reach that ES, and how is the command run on prod (job or pod)?
+
+Procedure:
+
+6. **Order against the switch to `COUNTRY_WORKSPACE_ONLY`.** Exported before the switch, legacy RDIs merged after the export do not reach HDE. Exported after it, CW individuals merged in between are already in HDE under their set and are exported again as `0:{cw_id}`.
+7. **Per business area or all at once.** The command stops if any program with a population has no index. Will HDE create indexes for every active program of the BAs that move to CW, or should the command skip programs without one?
+
 ### For reviewers
 
-1. **ID contract is open.** `reference_pk = country_workspace_id or str(Individual.id)` (`hde_reference_pk`, marked TODO). Biographic findings are resolved by `country_workspace_id` only, so a finding pointing at an individual exported under its HOPE id is dropped. Options (assign a CW id to legacy individuals / extend the lookup to HOPE ids / prefixed id) are still to be agreed with HDE.
-2. The export is a snapshot. Later changes in HOPE (withdrawals, grievance updates) do not reach HDE.
-3. Phones are sent in E164, as in HOPE's own index. If CW sends another format, phones will not match.
-4. To confirm with HDE: slug vs BA code in the index name; how a program without CW RDIs gets its group and index.
-5. `*/management/commands/*` is omitted in `.coveragerc`, so patch coverage does not count the command. It is covered by `tests/unit/apps/registration_data/test_export_population_to_hde_es_command.py`.
+1. The export is a snapshot. Later changes in HOPE (withdrawals, grievance updates) do not reach HDE.
+2. Individuals with only `full_name` (empty `given_name`/`family_name`) do not match CW records by name: the query compares `full_name` only when the CW record lacks `given_name` or `family_name`. HOPE's legacy dedup does the same (`deduplicate.py`), but CW sends split names, so these individuals are matched only by birth date, sex and phones. To discuss with HDE.
+3. `*/management/commands/*` is omitted in `.coveragerc`, so patch coverage does not count the command. It is covered by `tests/unit/apps/registration_data/test_export_population_to_hde_es_command.py`.
