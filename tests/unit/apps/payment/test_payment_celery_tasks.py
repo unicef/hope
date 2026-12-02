@@ -94,6 +94,7 @@ from hope.apps.payment.celery_tasks import (
 )
 from hope.apps.payment.services import western_union_reports_service
 from hope.apps.payment.services.payment_list_services import PaymentListService
+from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.apps.payment.utils import generate_cache_key
 from hope.models import (
     AsyncJob,
@@ -1153,6 +1154,25 @@ def test_stored_owner_rate_recalculates_delivered_usd(owner_with_two_payment_lis
     assert first_payment.entitlement_quantity_usd == Decimal("100.00")
     assert first_payment.delivered_quantity_usd == Decimal("20.00")
     assert group.exchange_rate_last_changed_on == dt.date(2020, 1, 1)
+
+
+@patch("hope.apps.payment.celery_tasks.get_owner_unore_exchange_rate", return_value=1.0)
+def test_dispersion_date_refresh_keeps_change_date_when_rate_is_unchanged(
+    mock_unore_rate: Mock, owner_with_two_payment_lists
+) -> None:
+    group, first_payment, _ = owner_with_two_payment_lists
+    original_last_changed_on = group.exchange_rate_last_changed_on
+    PaymentPlanService(group).assign_dispersion_dates(dt.date(2099, 2, 1), dt.date(2099, 2, 28))
+    group.save(update_fields=["dispersion_start_date", "dispersion_end_date"])
+
+    queue_and_run_retry_task(recalculate_owner_exchange_rate_async_task, owner=group)
+
+    group.refresh_from_db()
+    first_payment.refresh_from_db()
+    assert group.exchange_rate == Decimal("1.00000000")
+    assert group.exchange_rate_last_changed_on == original_last_changed_on
+    assert first_payment.entitlement_quantity_usd == Decimal("100.00")
+    mock_unore_rate.assert_called_once()
 
 
 @pytest.fixture

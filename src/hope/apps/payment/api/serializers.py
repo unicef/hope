@@ -937,6 +937,8 @@ class OwnerExchangeRateSerializerMixin(serializers.Serializer):
     unore_exchange_rate_unavailable = serializers.SerializerMethodField()
 
     def _resolve_unore_exchange_rate(self, obj: PaymentPlan | FollowUpInstruction) -> tuple[float | None, bool]:
+        if self.context.get("authorization_rate_lookup_failed"):
+            return None, True
         if not hasattr(self, "_owner_unore_exchange_rate_cache"):
             rate: float | None = None
             unavailable = False
@@ -960,6 +962,8 @@ class OwnerExchangeRateSerializerMixin(serializers.Serializer):
 
 class FollowUpInstructionDetailSerializer(OwnerExchangeRateSerializerMixin, FollowUpInstructionListSerializer):
     exchange_rate = serializers.DecimalField(max_digits=15, decimal_places=8, allow_null=True, read_only=True)
+    authorization_rate_update = serializers.SerializerMethodField()
+    authorization_rate_lookup_failed = serializers.SerializerMethodField()
     custom_exchange_rate = serializers.BooleanField(read_only=True)
     payment_lists = FollowUpInstructionChildPaymentListSummarySerializer(many=True, read_only=True)
     approval_process = ApprovalProcessSerializer(read_only=True, many=True)
@@ -977,11 +981,21 @@ class FollowUpInstructionDetailSerializer(OwnerExchangeRateSerializerMixin, Foll
             "closed_by",
             "export_pdf_file_summary",
             "exchange_rate",
+            "authorization_rate_update",
+            "authorization_rate_lookup_failed",
             "custom_exchange_rate",
             "unore_exchange_rate",
             "unore_exchange_rate_unavailable",
             "version",
         )
+
+    @extend_schema_field(serializers.JSONField(allow_null=True))
+    def get_authorization_rate_update(self, obj: FollowUpInstruction) -> dict[str, str | None] | None:
+        return self.context.get("authorization_rate_update")
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_authorization_rate_lookup_failed(self, obj: FollowUpInstruction) -> bool:
+        return self.context.get("authorization_rate_lookup_failed", False)
 
     @staticmethod
     def get_closed_by(obj: FollowUpInstruction) -> str | None:
@@ -2161,8 +2175,10 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
         payment_plan = super().update(instance, validated_data)
         if (
             had_exchange_rate
+            and not currency_changed
             and payment_plan.currency_id
-            and (currency_changed or (dates_changed and not payment_plan.custom_exchange_rate))
+            and dates_changed
+            and not payment_plan.custom_exchange_rate
             and payment_plan.payment_lists.exists()
         ):
             if not payment_plan.can_start_background_action:
@@ -2176,6 +2192,7 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
 class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSerializerMixin, PaymentPlanListSerializer):
     exchange_rate = serializers.DecimalField(max_digits=15, decimal_places=8, allow_null=True, read_only=True)
     authorization_rate_update = serializers.SerializerMethodField()
+    authorization_rate_lookup_failed = serializers.SerializerMethodField()
     custom_exchange_rate = serializers.BooleanField(read_only=True)
     vision_managed = serializers.BooleanField(read_only=True)
     has_verification = serializers.BooleanField(read_only=True)
@@ -2212,6 +2229,7 @@ class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSeri
             "closure_summary",
             "exchange_rate",
             "authorization_rate_update",
+            "authorization_rate_lookup_failed",
             "custom_exchange_rate",
             "unore_exchange_rate",
             "unore_exchange_rate_unavailable",
@@ -2250,6 +2268,10 @@ class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSeri
     @extend_schema_field(serializers.JSONField(allow_null=True))
     def get_authorization_rate_update(self, obj: PaymentPlan) -> dict[str, str | None] | None:
         return self.context.get("authorization_rate_update")
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_authorization_rate_lookup_failed(self, obj: PaymentPlan) -> bool:
+        return self.context.get("authorization_rate_lookup_failed", False)
 
     @extend_schema_field(VisionStateSerializer)
     def get_vision(self, obj: PaymentPlan) -> dict[str, Any]:

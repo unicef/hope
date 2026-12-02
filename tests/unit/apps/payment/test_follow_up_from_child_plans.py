@@ -93,6 +93,7 @@ def follow_up_group_of_top_up(cycle: ProgramCycle, top_up_with_failed_payment: P
         cycle=cycle,
         plan_type=PaymentList.PlanType.FOLLOW_UP,
         source_payment_plan=top_up_with_failed_payment.payment_plan,
+        exchange_rate=Decimal("3.00000000"),
     )
 
 
@@ -105,7 +106,7 @@ def test_create_follow_up_arrange_top_up_with_failed_payment_act_create_assert_c
 
     assert follow_up.plan_type == PaymentList.PlanType.FOLLOW_UP
     assert follow_up.source_payment_list == source
-    assert follow_up_group_of_top_up.exchange_rate == Decimal("2.00000000")
+    assert follow_up_group_of_top_up.exchange_rate == Decimal("3.00000000")
 
 
 @pytest.fixture
@@ -148,6 +149,7 @@ def follow_up_group_of_amendment(cycle: ProgramCycle, amendment_with_failed_paym
         cycle=cycle,
         plan_type=PaymentList.PlanType.FOLLOW_UP,
         source_payment_plan=amendment_with_failed_payment.payment_plan,
+        exchange_rate=Decimal("3.00000000"),
     )
 
 
@@ -160,4 +162,4 @@ def test_create_follow_up_arrange_amendment_with_failed_payment_act_create_asser
 
     assert follow_up.plan_type == PaymentList.PlanType.FOLLOW_UP
     assert follow_up.source_payment_list == source
-    assert follow_up_group_of_amendment.exchange_rate == Decimal("2.00000000")
+    assert follow_up_group_of_amendment.exchange_rate == Decimal("3.00000000")

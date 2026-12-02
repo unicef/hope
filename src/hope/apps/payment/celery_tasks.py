@@ -859,11 +859,8 @@ def recalculate_owner_exchange_rate_async_task_action(job: AsyncRetryJob) -> Non
         if owner.exchange_rate != rate:
             old_owner = copy_model_object(owner)
             owner.exchange_rate = rate
-            update_fields = ["exchange_rate", "updated_at", "version"]
-            if isinstance(owner, PaymentPlan):
-                owner.exchange_rate_last_changed_on = timezone.now().date()
-                update_fields.append("exchange_rate_last_changed_on")
-            owner.save(update_fields=update_fields)
+            owner.exchange_rate_last_changed_on = timezone.now().date()
+            owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
             owner.refresh_from_db(fields=["exchange_rate"])
             if isinstance(owner, PaymentPlan):
                 log_payment_plan_change(owner, cast("PaymentPlan", old_owner), job.config.get("user_id"))

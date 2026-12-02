@@ -986,16 +986,16 @@ class PaymentListService:
             if not rate.is_finite() or rate <= 0:
                 raise ValidationError("A positive exchange rate is required before child payments can be created.")
             exchange_rate_owner.exchange_rate = rate
-            update_fields = ["exchange_rate", "updated_at", "version"]
-            if isinstance(exchange_rate_owner, PaymentPlan):
-                exchange_rate_owner.exchange_rate_last_changed_on = timezone.now().date()
-                update_fields.append("exchange_rate_last_changed_on")
-            exchange_rate_owner.save(update_fields=update_fields)
+            exchange_rate_owner.exchange_rate_last_changed_on = timezone.now().date()
+            exchange_rate_owner.save(
+                update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"]
+            )
 
         if not (split := self.payment_list.splits.first()):
             split = PaymentListSplit.objects.create(payment_list=self.payment_list)
 
         exchange_rate = Decimal(self.payment_list.exchange_rate or 0)
+        exchange_rate_date = exchange_rate_owner.exchange_rate_last_changed_on or timezone.now().date()
         # Without a rate on the plan, get_quantity_in_usd builds its own ExchangeRates — a full
         # rates fetch and parse — on every single call, so hand it one built up front.
         exchange_rates_client = ExchangeRates() if amounts and not exchange_rate else None
@@ -1007,11 +1007,16 @@ class PaymentListService:
                     amount=quantity,
                     currency=self.payment_list.currency,
                     exchange_rate=exchange_rate,
-                    currency_exchange_date=self.payment_list.currency_exchange_date,
+                    currency_exchange_date=exchange_rate_date,
                     exchange_rates_client=exchange_rates_client,
                 )
             if copy_entitlement:
-                return payment.entitlement_quantity, payment.entitlement_quantity_usd
+                return payment.entitlement_quantity, get_quantity_in_usd(
+                    amount=payment.entitlement_quantity,
+                    currency=self.payment_list.currency,
+                    exchange_rate=exchange_rate,
+                    currency_exchange_date=exchange_rate_date,
+                )
             return None, None
 
         copied_payments = []
@@ -1111,25 +1116,6 @@ class PaymentListService:
 
         if not source_pp.unsuccessful_payments_for_follow_up().exists():
             raise ValidationError("Cannot create a follow-up for a payment list with no unsuccessful payments")
-
-        if payment_plan is not None and payment_plan.exchange_rate is None:
-            source_group = cast("PaymentPlan", source_pp.payment_plan)
-            source_rate = source_group.exchange_rate
-            payment_plan.exchange_rate = source_rate
-            if source_rate is not None:
-                payment_plan.exchange_rate_last_changed_on = source_group.exchange_rate_last_changed_on
-            payment_plan.custom_exchange_rate = source_group.custom_exchange_rate
-            payment_plan.custom_exchange_rate_set_by = source_group.custom_exchange_rate_set_by
-            payment_plan.save(
-                update_fields=[
-                    "exchange_rate",
-                    "exchange_rate_last_changed_on",
-                    "custom_exchange_rate",
-                    "custom_exchange_rate_set_by",
-                    "updated_at",
-                    "version",
-                ]
-            )
 
         follow_up_pp = self._create_child_payment_list(
             user,

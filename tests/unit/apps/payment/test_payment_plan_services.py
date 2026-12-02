@@ -337,15 +337,32 @@ def test_changing_group_currency_clears_its_previous_rate(group_with_custom_rate
 @pytest.fixture
 def group_with_unore_rate_and_open_plan(open_group, cycle):
     open_group.exchange_rate = Decimal("1.25000000")
-    open_group.save(update_fields=["exchange_rate"])
+    open_group.exchange_rate_last_changed_on = date(2020, 1, 1)
+    open_group.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on"])
     PaymentListFactory(program_cycle=cycle, payment_plan=open_group, status=PaymentList.Status.OPEN)
     return open_group
 
 
-def test_changing_group_dates_clears_the_previous_unore_rate(group_with_unore_rate_and_open_plan):
+def test_changing_group_dates_keeps_previous_unore_rate_until_refresh(group_with_unore_rate_and_open_plan):
     PaymentPlanService(group_with_unore_rate_and_open_plan).assign_dispersion_dates(date(2099, 2, 1), date(2099, 2, 28))
 
-    assert group_with_unore_rate_and_open_plan.exchange_rate is None
+    assert group_with_unore_rate_and_open_plan.exchange_rate == Decimal("1.25000000")
+    assert group_with_unore_rate_and_open_plan.exchange_rate_last_changed_on == date(2020, 1, 1)
+
+
+@pytest.fixture
+def group_with_unore_rate_without_plan(open_group):
+    open_group.exchange_rate = Decimal("1.25000000")
+    open_group.exchange_rate_last_changed_on = date(2020, 1, 1)
+    open_group.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on"])
+    return open_group
+
+
+def test_changing_group_dates_without_lists_clears_previous_unore_rate(group_with_unore_rate_without_plan):
+    PaymentPlanService(group_with_unore_rate_without_plan).assign_dispersion_dates(date(2099, 2, 1), date(2099, 2, 28))
+
+    assert group_with_unore_rate_without_plan.exchange_rate is None
+    assert group_with_unore_rate_without_plan.exchange_rate_last_changed_on is None
 
 
 def test_assign_currency_usdc_rejected_with_non_digital_delivery_mechanism(cycle, delivery_mechanism):
@@ -1315,8 +1332,9 @@ def test_create_follow_up_creates_linked_group_from_source(
     assert follow_up_group.cycle == accepted_group.cycle
     assert follow_up_group.financial_service_provider == financial_service_provider
     assert follow_up_group.currency == currency
-    assert follow_up_group.exchange_rate == accepted_group.exchange_rate
+    assert follow_up_group.exchange_rate is not None
     assert follow_up_group.exchange_rate_last_changed_on == date.today()
+    assert follow_up_group.custom_exchange_rate is False
     assert follow_up_group.name == f"{accepted_group.name} Follow Up 1"
 
 
@@ -1328,14 +1346,17 @@ def accepted_group_with_custom_rate(accepted_group, user):
     return accepted_group
 
 
-def test_create_follow_up_copies_custom_rate_status(accepted_group_with_custom_rate, failed_payment, user):
+def test_create_follow_up_defaults_to_un_when_source_uses_custom_rate(
+    accepted_group_with_custom_rate, failed_payment, user
+):
     follow_up_group = PaymentPlanService(accepted_group_with_custom_rate).create_linked_payment_plan(
         PaymentList.PlanType.FOLLOW_UP, user, date(2099, 1, 1), date(2099, 12, 31)
     )
 
-    assert follow_up_group.exchange_rate == accepted_group_with_custom_rate.exchange_rate
-    assert follow_up_group.custom_exchange_rate is True
-    assert follow_up_group.custom_exchange_rate_set_by == user
+    assert follow_up_group.exchange_rate is not None
+    assert follow_up_group.exchange_rate_last_changed_on == date.today()
+    assert follow_up_group.custom_exchange_rate is False
+    assert follow_up_group.custom_exchange_rate_set_by is None
 
 
 def test_create_follow_up_puts_one_child_per_source_plan_in_linked_group(follow_up_group, locked_payment_list):

@@ -8,6 +8,11 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.AddField(
+            model_name="followupinstruction",
+            name="exchange_rate_last_changed_on",
+            field=models.DateField(blank=True, null=True),
+        ),
+        migrations.AddField(
             model_name="paymentplan",
             name="exchange_rate_last_changed_on",
             field=models.DateField(blank=True, null=True),

@@ -1248,9 +1248,22 @@ class FollowUpInstructionViewSet(
     def get_object(self) -> FollowUpInstruction:
         return get_object_or_404(self.get_queryset(), id=self.kwargs.get("pk"))
 
-    def _detail_response(self, instruction: FollowUpInstruction, status_code: int = status.HTTP_200_OK) -> Response:
+    def _detail_response(
+        self,
+        instruction: FollowUpInstruction,
+        status_code: int = status.HTTP_200_OK,
+        authorization_rate_update: dict[str, str | None] | None = None,
+        authorization_rate_lookup_failed: bool = False,
+    ) -> Response:
         return Response(
-            data=FollowUpInstructionDetailSerializer(instruction, context={"request": self.request}).data,
+            data=FollowUpInstructionDetailSerializer(
+                instruction,
+                context={
+                    "request": self.request,
+                    "authorization_rate_update": authorization_rate_update,
+                    "authorization_rate_lookup_failed": authorization_rate_lookup_failed,
+                },
+            ).data,
             status=status_code,
         )
 
@@ -1275,12 +1288,16 @@ class FollowUpInstructionViewSet(
         user = self._request_user(request)
         old_instruction = cast("FollowUpInstruction", copy_model_object(instruction))
         custom_rate = data.get("custom_exchange_rate")
-        instruction.exchange_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
+        new_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
+        if new_rate != instruction.exchange_rate:
+            instruction.exchange_rate_last_changed_on = timezone.now().date()
+        instruction.exchange_rate = new_rate
         instruction.custom_exchange_rate = custom_rate is not None
         instruction.custom_exchange_rate_set_by = user if custom_rate is not None else None
         instruction.save(
             update_fields=[
                 "exchange_rate",
+                "exchange_rate_last_changed_on",
                 "custom_exchange_rate",
                 "custom_exchange_rate_set_by",
                 "version",
@@ -1400,12 +1417,17 @@ class FollowUpInstructionViewSet(
         user = self._request_user(request)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        instruction = FollowUpInstructionService(instruction=instruction).acceptance_process(
+        service = FollowUpInstructionService(instruction=instruction)
+        instruction = service.acceptance_process(
             PaymentList.Action.AUTHORIZE.value,
             user,
             serializer.validated_data.get("comment"),
         )
-        return self._detail_response(instruction)
+        return self._detail_response(
+            instruction,
+            authorization_rate_update=service.authorization_rate_update,
+            authorization_rate_lookup_failed=service.authorization_rate_lookup_failed,
+        )
 
     @action(detail=True, methods=["post"], url_path="mark-as-released")
     @transaction.atomic
@@ -2951,7 +2973,11 @@ class PaymentPlanViewSet(
         return Response(
             data=PaymentPlanDetailSerializer(
                 payment_plan,
-                context={"request": request, "authorization_rate_update": service.authorization_rate_update},
+                context={
+                    "request": request,
+                    "authorization_rate_update": service.authorization_rate_update,
+                    "authorization_rate_lookup_failed": service.authorization_rate_lookup_failed,
+                },
             ).data,
             status=status.HTTP_200_OK,
         )

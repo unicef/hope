@@ -2,7 +2,7 @@
 
 ``create_follow_up`` / ``create_follow_up_payments`` were refactored to share
 ``_create_child_payment_list`` / ``_copy_payments`` with the top-up flows. Unlike
-top-up, follow-up must still COPY the source entitlement and keep ``is_follow_up``.
+top-up, follow-up copies the source local entitlement and keeps ``is_follow_up``.
 """
 
 from datetime import date
@@ -63,13 +63,17 @@ def regular_pp(business_area: Any, cycle: ProgramCycle) -> PaymentList:
 @pytest.fixture
 def follow_up_group(cycle: ProgramCycle, regular_pp: PaymentList) -> PaymentPlan:
     return PaymentPlanFactory(
-        cycle=cycle, plan_type=PaymentList.PlanType.FOLLOW_UP, source_payment_plan=regular_pp.payment_plan
+        cycle=cycle,
+        plan_type=PaymentList.PlanType.FOLLOW_UP,
+        source_payment_plan=regular_pp.payment_plan,
+        exchange_rate=Decimal("4.00000000"),
+        exchange_rate_last_changed_on=date(2023, 10, 10),
     )
 
 
 @freeze_time("2023-10-10")
 @mock.patch("hope.models.payment_list.PaymentList.get_exchange_rate", return_value=2.0)
-def test_create_follow_up_arrange_failed_payment_act_run_task_assert_entitlement_copied(
+def test_create_follow_up_copies_local_entitlement_and_recalculates_usd(
     get_exchange_rate_mock: Any,
     user: User,
     regular_pp: PaymentList,
@@ -92,9 +96,9 @@ def test_create_follow_up_arrange_failed_payment_act_run_task_assert_entitlement
     assert copied.source_payment == failed_payment
     assert copied.is_follow_up is True
     assert copied.entitlement_quantity == Decimal("250.00")
-    assert copied.entitlement_quantity_usd == Decimal("125.00")
-    assert follow_up_group.exchange_rate == Decimal("2.00000000")
-    assert follow_up_group.exchange_rate_last_changed_on == date(2023, 10, 1)
+    assert copied.entitlement_quantity_usd == Decimal("62.50")
+    assert follow_up_group.exchange_rate == Decimal("4.00000000")
+    assert follow_up_group.exchange_rate_last_changed_on == date(2023, 10, 10)
     get_exchange_rate_mock.assert_not_called()
 
 

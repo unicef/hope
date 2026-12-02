@@ -6,8 +6,6 @@ import { GreyText } from '@core/GreyText';
 import { LoadingButton } from '@core/LoadingButton';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { useSnackbar } from '@hooks/useSnackBar';
-import CloseIcon from '@mui/icons-material/Close';
-import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import {
   Box,
   Button,
@@ -15,8 +13,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  IconButton,
-  Typography,
 } from '@mui/material';
 import type { ApprovalProcess } from '@restgenerated/models/ApprovalProcess';
 import { RestService } from '@restgenerated/services/RestService';
@@ -31,6 +27,11 @@ import { useTranslation } from 'react-i18next';
 import * as Yup from 'yup';
 import { useProgramContext } from '../../../../../programContext';
 import { COMMENT_MAX_LENGTH } from 'src/config';
+import {
+  ExchangeRateLookupFailureDialog,
+  ExchangeRateUpdateDialog,
+  type AuthorizationRateUpdate,
+} from '../../ExchangeRateUpdateDialog';
 import type { PaymentPlanDetail } from '../types';
 
 export type PaymentPlanAcceptanceAction =
@@ -120,24 +121,6 @@ interface AcceptanceActionPaymentPlanButtonProps {
   action: PaymentPlanAcceptanceAction;
 }
 
-interface AuthorizationRateUpdate {
-  originalRate: string;
-  latestRate: string;
-  lastChangedOn: string | null;
-  originalTotalUsd: string;
-  latestTotalUsd: string;
-  differenceUsd: string;
-}
-
-const formatUsd = (amount: string): string =>
-  `USD ${Number(amount).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-
-const formatRate = (rate: string): string =>
-  rate.includes('.') ? rate.replace(/0+$/, '').replace(/\.$/, '') : rate;
-
 export function AcceptanceActionPaymentPlanButton({
   paymentPlan,
   action,
@@ -151,6 +134,7 @@ export function AcceptanceActionPaymentPlanButton({
   const [rateUpdate, setRateUpdate] = useState<AuthorizationRateUpdate | null>(
     null,
   );
+  const [rateLookupFailed, setRateLookupFailed] = useState(false);
   const config = ACTIONS[action];
 
   const invalidatePaymentPlanQueries = async (): Promise<void> => {
@@ -166,8 +150,12 @@ export function AcceptanceActionPaymentPlanButton({
   };
 
   const closeRateUpdate = (): void => {
-    // TODO(business): Confirm whether the changed total must be acknowledged before authorization.
     setRateUpdate(null);
+    void invalidatePaymentPlanQueries();
+  };
+
+  const closeRateLookupFailure = (): void => {
+    setRateLookupFailed(false);
     void invalidatePaymentPlanQueries();
   };
 
@@ -185,9 +173,14 @@ export function AcceptanceActionPaymentPlanButton({
       if (action === 'authorize') {
         const result = response as PaymentPlanDetail & {
           authorizationRateUpdate?: AuthorizationRateUpdate;
+          authorizationRateLookupFailed?: boolean;
         };
         if (result.authorizationRateUpdate) {
           setRateUpdate(result.authorizationRateUpdate);
+          return;
+        }
+        if (result.authorizationRateLookupFailed) {
+          setRateLookupFailed(true);
           return;
         }
       }
@@ -293,94 +286,15 @@ export function AcceptanceActionPaymentPlanButton({
               </DialogActions>
             </DialogFooter>
           </Dialog>
-          <Dialog
-            open={rateUpdate !== null}
+          <ExchangeRateUpdateDialog
+            rateUpdate={rateUpdate}
+            currencyVisionCode={paymentPlan.currencyVisionCode}
             onClose={closeRateUpdate}
-            aria-labelledby="exchange-rate-update-title"
-            maxWidth="md"
-            fullWidth
-          >
-            <DialogTitle
-              sx={{ display: 'flex', justifyContent: 'space-between' }}
-            >
-              <span id="exchange-rate-update-title">
-                {t('Exchange Rate Updated')}
-              </span>
-              <IconButton aria-label={t('Close')} onClick={closeRateUpdate}>
-                <CloseIcon />
-              </IconButton>
-            </DialogTitle>
-            {rateUpdate && (
-              <DialogContent>
-                <Box
-                  sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}
-                >
-                  <InfoOutlinedIcon color="primary" fontSize="large" />
-                  <Typography fontWeight={600}>
-                    {t(
-                      'The UN exchange rate changed since the entitlement was applied. The latest rate has been applied automatically.',
-                    )}
-                  </Typography>
-                </Box>
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                    gap: 2,
-                  }}
-                >
-                  <Box sx={{ p: 2, bgcolor: '#eaf2ff', textAlign: 'center' }}>
-                    <Typography fontWeight={600}>
-                      {t('Original Rate')}
-                    </Typography>
-                    <Typography variant="h6">
-                      {`1 USD = ${formatRate(rateUpdate.originalRate)} ${paymentPlan.currencyVisionCode}`}
-                    </Typography>
-                    <Typography>
-                      {t('Rate last changed on')}:{' '}
-                      {rateUpdate.lastChangedOn ?? t('Date unavailable')}
-                    </Typography>
-                    <Typography>
-                      {t('Total')}: {formatUsd(rateUpdate.originalTotalUsd)}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ p: 2, bgcolor: '#fff1e5', textAlign: 'center' }}>
-                    <Typography fontWeight={600}>
-                      {t('Latest UN Rate')}
-                    </Typography>
-                    <Typography variant="h6">
-                      {`1 USD = ${formatRate(rateUpdate.latestRate)} ${paymentPlan.currencyVisionCode}`}
-                    </Typography>
-                    <Typography>{t('Latest available rate')}</Typography>
-                    <Typography>
-                      {t('Total')}: {formatUsd(rateUpdate.latestTotalUsd)}
-                    </Typography>
-                  </Box>
-                </Box>
-                <Box
-                  sx={{ p: 2, mt: 2, bgcolor: 'grey.100', textAlign: 'center' }}
-                >
-                  <Typography fontWeight={600}>
-                    {t('Difference in total USD amount')}:{' '}
-                    <Box
-                      component="span"
-                      sx={{
-                        color:
-                          Number(rateUpdate.differenceUsd) < 0
-                            ? 'error.main'
-                            : 'success.main',
-                      }}
-                    >
-                      {Number(rateUpdate.differenceUsd) < 0 ? '-' : '+'}
-                      {formatUsd(
-                        String(Math.abs(Number(rateUpdate.differenceUsd))),
-                      )}
-                    </Box>
-                  </Typography>
-                </Box>
-              </DialogContent>
-            )}
-          </Dialog>
+          />
+          <ExchangeRateLookupFailureDialog
+            open={rateLookupFailed}
+            onClose={closeRateLookupFailure}
+          />
         </>
       )}
     </Formik>
