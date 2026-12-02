@@ -87,6 +87,11 @@ def individual(program: Program) -> Individual:
 
 
 @pytest.fixture
+def three_individuals(program: Program) -> list[Individual]:
+    return IndividualFactory.create_batch(3, business_area=program.business_area, program=program)
+
+
+@pytest.fixture
 def finished_program_individual(afghanistan: BusinessArea) -> Individual:
     finished_program = ProgramFactory(business_area=afghanistan, code="ef56", status=Program.FINISHED)
     return IndividualFactory(business_area=afghanistan, program=finished_program)
@@ -245,6 +250,20 @@ def test_export_stops_before_writing_when_hde_index_has_outdated_mapping(
 
     assert str(error.value).endswith(f"Nothing was written: {problem}")
     assert written_actions == []
+
+
+def test_export_reports_progress_after_each_chunk(
+    es_client: mock.MagicMock, written_actions: list[dict], three_individuals: list[Individual]
+) -> None:
+    stdout = StringIO()
+
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], chunk_size=2, stdout=stdout)
+
+    assert stdout.getvalue() == (
+        "ab12: 2/3 individuals written to biographic_afghanistan_ab12\n"
+        "ab12: 3/3 individuals written to biographic_afghanistan_ab12\n"
+    )
+    assert len(written_actions) == 3
 
 
 def test_export_dry_run_reports_count_and_writes_nothing(

@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 from collections.abc import Iterable, Iterator
+from itertools import batched
 import os
 from typing import Any
 
@@ -87,15 +88,24 @@ class Command(BaseCommand):
         index_names = {program.id: hde_index_name(options["index_prefix"], program) for program, _ in populations}
         self._check_indexes(client, index_names.values())
 
+        chunk_size = options["chunk_size"]
+
         for program, queryset in populations:
             name = index_names[program.id]
+            total = queryset.count()
+
             if options["dry_run"]:
-                self.stdout.write(f"{program.code}: {queryset.count()} individuals would be written to {name}")
+                self.stdout.write(f"{program.code}: {total} individuals would be written to {name}")
                 continue
-            actions = self._actions(name, program, queryset, options["chunk_size"])
-            written, _ = bulk(client, actions, chunk_size=options["chunk_size"])
+
+            written = 0
+
+            for chunk in batched(self._actions(name, program, queryset, chunk_size), chunk_size, strict=False):
+                chunk_written, _ = bulk(client, chunk, chunk_size=chunk_size)
+                written += chunk_written
+                self.stdout.write(f"{program.code}: {written}/{total} individuals written to {name}")
+
             client.indices.refresh(index=name)
-            self.stdout.write(self.style.SUCCESS(f"{program.code}: {written} individuals written to {name}"))
 
     def _es_host(self) -> str:
         es_host = os.environ.get("HDE_ELASTICSEARCH_HOST")
