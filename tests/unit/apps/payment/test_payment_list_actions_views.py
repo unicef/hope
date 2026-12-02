@@ -401,11 +401,9 @@ def test_apply_custom_exchange_rate(
         payment_list_actions_context["business_area"],
         payment_list_actions_context["program_active"],
     )
-    payment_list_actions_context["pp"].status = PaymentList.Status.IN_REVIEW
+    payment_list_actions_context["pp"].status = PaymentList.Status.OPEN
     payment_list_actions_context["pp"].save(update_fields=["status"])
     payment_plan = payment_list_actions_context["pp"].payment_plan
-    payment_plan.status = PaymentPlan.Status.IN_REVIEW
-    payment_plan.save(update_fields=["status"])
     payment_plan.refresh_from_db(fields=["version"])
 
     with TestCase.captureOnCommitCallbacks(execute=True):
@@ -496,9 +494,11 @@ def test_group_exchange_rate_waits_for_entitlement_action(
     assert group.background_action_status is None
 
 
-def test_apply_custom_exchange_rate_validation_errors(
+@pytest.mark.parametrize("plan_status", [PaymentPlan.Status.LOCKED, PaymentPlan.Status.IN_REVIEW])
+def test_apply_custom_exchange_rate_rejects_non_open_plan(
     payment_list_actions_context: dict[str, Any],
     create_user_role_with_permissions: Any,
+    plan_status: str,
 ) -> None:
     create_user_role_with_permissions(
         payment_list_actions_context["user"],
@@ -507,7 +507,7 @@ def test_apply_custom_exchange_rate_validation_errors(
         payment_list_actions_context["program_active"],
     )
     group = payment_list_actions_context["pp"].payment_plan
-    group.status = PaymentPlan.Status.LOCKED
+    group.status = plan_status
     group.save(update_fields=["status"])
 
     response = payment_list_actions_context["client"].post(
@@ -520,7 +520,7 @@ def test_apply_custom_exchange_rate_validation_errors(
     )
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert "Exchange rate can be changed only while the payment plan is OPEN or IN_REVIEW" in response.data
+    assert "Exchange rate can be changed only while the payment plan is OPEN" in response.data
 
 
 def test_apply_custom_exchange_rate_requires_one_rate_value(
@@ -590,15 +590,13 @@ def test_apply_unore_exchange_rate_clears_custom_flag(
         payment_list_actions_context["business_area"],
         payment_list_actions_context["program_active"],
     )
-    payment_list_actions_context["pp"].status = PaymentList.Status.IN_REVIEW
+    payment_list_actions_context["pp"].status = PaymentList.Status.OPEN
     group = payment_list_actions_context["pp"].payment_plan
     group.custom_exchange_rate = True
     group.exchange_rate = Decimal("1.25000000")
     group.custom_exchange_rate_set_by = payment_list_actions_context["user"]
     group.save(update_fields=["custom_exchange_rate", "exchange_rate", "custom_exchange_rate_set_by"])
     payment_list_actions_context["pp"].save(update_fields=["status"])
-    group.status = PaymentPlan.Status.IN_REVIEW
-    group.save(update_fields=["status"])
     group.refresh_from_db(fields=["version"])
 
     with TestCase.captureOnCommitCallbacks(execute=True):
@@ -1456,12 +1454,11 @@ def test_apply_custom_exchange_rate_rejects_version_read_before_another_apply(
         payment_list_actions_context["business_area"],
         payment_list_actions_context["program_active"],
     )
-    payment_list_actions_context["pp"].status = PaymentList.Status.IN_REVIEW
+    payment_list_actions_context["pp"].status = PaymentList.Status.OPEN
     payment_list_actions_context["pp"].save(update_fields=["status"])
     group = payment_list_actions_context["pp"].payment_plan
-    group.status = PaymentPlan.Status.IN_REVIEW
     group.exchange_rate = Decimal("1.00000000")
-    group.save(update_fields=["status", "exchange_rate"])
+    group.save(update_fields=["exchange_rate"])
     group.refresh_from_db(fields=["version"])
     version_read_by_both_users = group.version
     first_response = payment_list_actions_context["client"].post(
@@ -1635,16 +1632,18 @@ def test_instruction_exchange_rate_uses_instruction_status_even_when_child_plan_
     mock_queue.assert_called_once()
 
 
-def test_instruction_exchange_rate_rejects_released_instruction(
+@pytest.mark.parametrize("plan_status", [PaymentList.Status.IN_REVIEW, PaymentList.Status.ACCEPTED])
+def test_instruction_exchange_rate_rejects_non_open_instruction(
     instruction_exchange_rate_context: dict[str, Any],
     create_user_role_with_permissions: Any,
+    plan_status: str,
 ) -> None:
     context = instruction_exchange_rate_context
     create_user_role_with_permissions(
         context["user"], [Permissions.PM_CUSTOM_EXCHANGE_RATE], context["business_area"], context["program_active"]
     )
     plan = context["pp"]
-    plan.status = PaymentList.Status.ACCEPTED
+    plan.status = plan_status
     plan.save(update_fields=["status"])
 
     response = context["client"].post(
@@ -1654,7 +1653,7 @@ def test_instruction_exchange_rate_rejects_released_instruction(
     )
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert "Exchange rate can be changed only while the instruction is OPEN or IN_REVIEW" in response.data
+    assert "Exchange rate can be changed only while the instruction is OPEN" in response.data
 
 
 def test_fsp_xlsx_template_list_without_pagination_returns_flat_response(

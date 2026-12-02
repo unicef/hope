@@ -116,8 +116,7 @@ function ConversionToUsd({
     PERMISSIONS.PM_CUSTOM_EXCHANGE_RATE,
     permissions,
   );
-  const isSupportedStatus =
-    owner.status === 'OPEN' || owner.status === 'IN_REVIEW';
+  const isSupportedStatus = owner.status === 'OPEN';
   const isCustomExchangeRateReadOnly =
     !canApplyCustomExchangeRate || !isActiveProgram || !isSupportedStatus;
   const exchangeRateToApply =
@@ -205,6 +204,16 @@ function ConversionToUsd({
                   'This exchange rate applies to all payment lists in this Payment Plan.',
                 )}
           </Typography>
+          <Box sx={{ mb: 2 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {t('FX Rate Applied')}
+            </Typography>
+            <Typography variant="body2">
+              {owner.exchangeRate
+                ? renderExchangeRateInfo(owner.exchangeRate)
+                : t('Not yet applied')}
+            </Typography>
+          </Box>
           {owner.unoreExchangeRateUnavailable && (
             <Box
               sx={{

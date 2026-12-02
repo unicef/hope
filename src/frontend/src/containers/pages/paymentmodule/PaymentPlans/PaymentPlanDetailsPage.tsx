@@ -18,7 +18,8 @@ import { PaymentPlanStatusEnum } from '@restgenerated/models/PaymentPlanStatusEn
 import { PlanTypeEnum } from '@restgenerated/models/PlanTypeEnum';
 import { ApiError } from '@restgenerated/core/ApiError';
 import { RestService } from '@restgenerated/services/RestService';
-import { Grid, Typography } from '@mui/material';
+import { Info } from '@mui/icons-material';
+import { Box, Grid, IconButton, Tooltip, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { restQueryKey } from '@utils/queryKeys';
 import type { ReactElement } from 'react';
@@ -181,6 +182,28 @@ const PaymentPlanDetailsPage = (): ReactElement => {
                 <LabelizedField label={t('Currency')}>
                   {paymentPlan?.currency ?? '-'}
                 </LabelizedField>
+              </ResponsiveGrid>
+              <ResponsiveGrid size="quarter" mobileSize="half">
+                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                  <Box sx={{ mr: 1 }}>
+                    <LabelizedField label={t('FX Rate Applied')}>
+                      {paymentPlan?.exchangeRate ?? '-'}
+                    </LabelizedField>
+                  </Box>
+                  <Tooltip
+                    title={t(
+                      'If displayed exchange rate differs from Vision, please contact your designated focal point for resolution',
+                    )}
+                  >
+                    <IconButton
+                      color="primary"
+                      aria-label="exchange-rate"
+                      data-cy="info-exchange-rate"
+                    >
+                      <Info />
+                    </IconButton>
+                  </Tooltip>
+                </Box>
               </ResponsiveGrid>
               <ResponsiveGrid size="quarter" mobileSize="half">
                 <LabelizedField label={t('Dispersion Start Date')}>

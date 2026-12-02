@@ -1279,8 +1279,8 @@ class FollowUpInstructionViewSet(
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         instruction = FollowUpInstruction.objects.select_for_update().get(pk=self.get_object().pk)
-        if instruction.status not in (FollowUpInstruction.Status.OPEN, FollowUpInstruction.Status.IN_REVIEW):
-            raise ValidationError("Exchange rate can be changed only while the instruction is OPEN or IN_REVIEW")
+        if instruction.status != FollowUpInstruction.Status.OPEN:
+            raise ValidationError("Exchange rate can be changed only while the instruction is OPEN")
         check_concurrency_version_in_mutation(data.get("version"), instruction)
         if instruction.background_action_status not in (None, *FollowUpInstruction.BACKGROUND_ACTION_ERROR_STATES):
             raise ValidationError("Wait for the current instruction action to finish before changing the rate")
@@ -2414,8 +2414,8 @@ class PaymentPlanViewSet(
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         payment_plan = PaymentPlan.objects.select_for_update().get(pk=self.get_object().pk)
-        if payment_plan.status not in (PaymentPlan.Status.OPEN, PaymentPlan.Status.IN_REVIEW):
-            raise ValidationError("Exchange rate can be changed only while the payment plan is OPEN or IN_REVIEW")
+        if payment_plan.status != PaymentPlan.Status.OPEN:
+            raise ValidationError("Exchange rate can be changed only while the payment plan is OPEN")
         check_concurrency_version_in_mutation(data.get("version"), payment_plan)
         if payment_plan.background_action_status not in (None, *PaymentPlan.BACKGROUND_ACTION_ERROR_STATES):
             raise ValidationError("Wait for the current payment plan action to finish before changing the rate")

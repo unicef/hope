@@ -63,7 +63,7 @@ export function ExchangeRateUpdateDialog({
         <DialogContent>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
             <InfoOutlinedIcon color="primary" fontSize="large" />
-            <Typography fontWeight={600}>
+            <Typography sx={{ fontWeight: 600 }}>
               {t(
                 'The UN exchange rate changed since the entitlement was applied. The latest rate has been applied automatically.',
               )}
@@ -77,7 +77,7 @@ export function ExchangeRateUpdateDialog({
             }}
           >
             <Box sx={{ p: 2, bgcolor: '#eaf2ff', textAlign: 'center' }}>
-              <Typography fontWeight={600}>{t('Original Rate')}</Typography>
+              <Typography sx={{ fontWeight: 600 }}>{t('Original Rate')}</Typography>
               <Typography variant="h6">
                 {`1 USD = ${formatRate(rateUpdate.originalRate)} ${currencyVisionCode ?? ''}`}
               </Typography>
@@ -90,7 +90,7 @@ export function ExchangeRateUpdateDialog({
               </Typography>
             </Box>
             <Box sx={{ p: 2, bgcolor: '#fff1e5', textAlign: 'center' }}>
-              <Typography fontWeight={600}>{t('Latest UN Rate')}</Typography>
+              <Typography sx={{ fontWeight: 600 }}>{t('Latest UN Rate')}</Typography>
               <Typography variant="h6">
                 {`1 USD = ${formatRate(rateUpdate.latestRate)} ${currencyVisionCode ?? ''}`}
               </Typography>
@@ -101,7 +101,7 @@ export function ExchangeRateUpdateDialog({
             </Box>
           </Box>
           <Box sx={{ p: 2, mt: 2, bgcolor: 'grey.100', textAlign: 'center' }}>
-            <Typography fontWeight={600}>
+            <Typography sx={{ fontWeight: 600 }}>
               {t('Difference in total USD amount')}:{' '}
               <Box
                 component="span"
