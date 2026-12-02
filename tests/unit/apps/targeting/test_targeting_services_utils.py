@@ -184,6 +184,7 @@ def test_check_entered_ids_counts_each_repeat_across_rules_as_duplicate(program,
     result = check_entered_ids(rules, "", program)
 
     assert result["duplicate"] == [household.unicef_id, household.unicef_id]
+    assert result["included"] == [household.unicef_id]
     assert result["included_households"] == [household.unicef_id]
 
 
