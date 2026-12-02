@@ -99,7 +99,7 @@ Follows HDE `apps/biographic/search/index.py` and `schemas.py` on `feature/324-b
 
 ### Behaviour
 
-- HDE creates the index, not HOPE. If any program's index is missing, or it does not map `dataset_id`/`status` as `keyword`, the command stops before writing anything, also when several business areas are given. Writing to a missing index would let ES create it with a dynamic mapping, without HDE's analyzers or similarity script.
+- HDE creates the index, not HOPE. If any program's index is missing, does not map every field the command writes, or maps `dataset_id`/`status` other than as `keyword`, the command stops before writing anything, also when several business areas are given. Writing to a missing index would let ES create it with a dynamic mapping, without HDE's analyzers or similarity script. HDE's mapping is not strict, so a field HDE renamed would be added on write and never read.
 - Population: `Individual.available_objects` (merged, not removed) of `ACTIVE` programs, without withdrawn individuals. Withdrawn individuals can share a `country_workspace_id` with a live one and would overwrite its `_id`. Programs without a population are skipped and their index is not checked.
 
 ### Blockers / open questions

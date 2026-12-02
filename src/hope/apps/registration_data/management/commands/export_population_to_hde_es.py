@@ -25,6 +25,17 @@ PHONE_FIELDS = ("phone_no", "phone_no_alternative")
 # Mirrors HDE `index.KEY_FIELDS`. HDE filters on them as keyword and refuses an index that maps them otherwise, and
 # documents written there would be lost with it when HDE recreates it.
 KEY_FIELDS = ("dataset_id", "status")
+# Every field `to_hde_document` writes. HDE's mapping is not strict, so a field HDE renamed would be added by dynamic
+# mapping and never read.
+DOCUMENT_FIELDS = (
+    "reference_pk",
+    *KEY_FIELDS,
+    "business_area",
+    "program_code",
+    "birth_date",
+    *TEXT_FIELDS,
+    *PHONE_FIELDS,
+)
 
 
 def hde_index_name(prefix: str, program: Program) -> str:
@@ -132,22 +143,24 @@ class Command(BaseCommand):
         index_names = list(index_names)
         if missing := [name for name in index_names if not client.indices.exists(index=name)]:
             raise CommandError(f"HDE has not created these indexes yet, nothing was written: {', '.join(missing)}")
-        if outdated := self._mapping_problems(client, index_names):
+        if mismatches := self._schema_mismatches(client, index_names):
             raise CommandError(
-                f"HDE has to recreate these indexes, they do not map {', '.join(KEY_FIELDS)} as keyword. "
-                f"Nothing was written: {'; '.join(outdated)}"
+                "HDE indexes do not match the documents this command writes. "
+                f"Nothing was written: {'; '.join(mismatches)}"
             )
 
-    def _mapping_problems(self, client: Elasticsearch, index_names: Iterable[str]) -> list[str]:
-        problems = []
+    def _schema_mismatches(self, client: Elasticsearch, index_names: Iterable[str]) -> list[str]:
+        mismatches = []
         for name in index_names:
             response = client.indices.get_mapping(index=name)
             properties = next(iter(response.values()))["mappings"].get("properties", {})
-            for field in KEY_FIELDS:
-                field_type = properties.get(field, {}).get("type")
-                if field_type != "keyword":
-                    problems.append(f"{name} maps {field} as {field_type or 'nothing'}")
-        return problems
+            mismatches.extend(f"{name} does not map {field}" for field in DOCUMENT_FIELDS if field not in properties)
+            mismatches.extend(
+                f"{name} maps {field} as {properties[field].get('type')}"
+                for field in KEY_FIELDS
+                if field in properties and properties[field].get("type") != "keyword"
+            )
+        return mismatches
 
     def _population(self, program: Program) -> QuerySet[Individual]:
         return (

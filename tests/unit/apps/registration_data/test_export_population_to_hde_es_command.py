@@ -10,12 +10,30 @@ from django.core.management.base import CommandError
 import pytest
 
 from extras.test_utils.factories import BusinessAreaFactory, IndividualFactory, ProgramFactory
+from hope.apps.registration_data.management.commands.export_population_to_hde_es import DOCUMENT_FIELDS
 from hope.models import BusinessArea, Individual, MergeStatusModel, Program
 
 pytestmark = pytest.mark.django_db
 
 COMMAND_MODULE = "hope.apps.registration_data.management.commands.export_population_to_hde_es"
 ES_HOST = "https://hde-es.test:9200"
+# The field types of HDE `index.index_mapping()`, without analyzers.
+HDE_PROPERTIES = {
+    "reference_pk": {"type": "keyword"},
+    "dataset_id": {"type": "keyword"},
+    "business_area": {"type": "keyword"},
+    "program_code": {"type": "keyword"},
+    "status": {"type": "keyword"},
+    "given_name": {"type": "text"},
+    "family_name": {"type": "text"},
+    "full_name": {"type": "text"},
+    "middle_name": {"type": "text"},
+    "birth_date": {"type": "date"},
+    "phone_no": {"type": "keyword"},
+    "phone_no_alternative": {"type": "keyword"},
+    "sex": {"type": "keyword"},
+    "relationship": {"type": "keyword"},
+}
 
 
 @pytest.fixture
@@ -24,7 +42,7 @@ def es_client_class(monkeypatch: pytest.MonkeyPatch) -> Generator[mock.MagicMock
     with patch(f"{COMMAND_MODULE}.Elasticsearch") as client_class:
         client_class.return_value.indices.exists.return_value = True
         client_class.return_value.indices.get_mapping.side_effect = lambda index: {
-            index: {"mappings": {"properties": {"dataset_id": {"type": "keyword"}, "status": {"type": "keyword"}}}}
+            index: {"mappings": {"properties": HDE_PROPERTIES}}
         }
         yield client_class
 
@@ -148,6 +166,14 @@ def test_export_writes_individual_as_approved_hde_document(
     es_client.indices.refresh.assert_called_once_with(index="dev_biographic_afghanistan_ab12")
 
 
+def test_export_checks_mapping_of_every_field_it_writes(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
+) -> None:
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+
+    assert set(written_actions[0]["_source"]) == set(DOCUMENT_FIELDS)
+
+
 def test_export_uses_country_workspace_id_as_reference_pk_when_set(
     es_client: mock.MagicMock, written_actions: list[dict], cw_individual: Individual
 ) -> None:
@@ -229,26 +255,29 @@ def test_export_of_several_business_areas_writes_nothing_when_index_of_one_is_mi
 
 
 @pytest.mark.parametrize(
-    ("properties", "problem"),
+    ("properties", "mismatch"),
     [
         # An index HDE created before its set ids became UUIDs.
         (
-            {"dataset_id": {"type": "long"}, "status": {"type": "keyword"}},
+            {**HDE_PROPERTIES, "dataset_id": {"type": "long"}},
             "biographic_afghanistan_ab12 maps dataset_id as long",
         ),
-        # A field missing from the mapping, as in an index Elasticsearch created on its own from a write.
-        ({"dataset_id": {"type": "keyword"}}, "biographic_afghanistan_ab12 maps status as nothing"),
+        # A payload field HDE renamed: writing it would add an unmapped field HDE never reads.
+        (
+            {key: value for key, value in HDE_PROPERTIES.items() if key != "phone_no_alternative"},
+            "biographic_afghanistan_ab12 does not map phone_no_alternative",
+        ),
     ],
 )
-def test_export_stops_before_writing_when_hde_index_has_outdated_mapping(
-    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual, properties: dict, problem: str
+def test_export_stops_before_writing_when_hde_index_does_not_match_document(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual, properties: dict, mismatch: str
 ) -> None:
     es_client.indices.get_mapping.side_effect = lambda index: {index: {"mappings": {"properties": properties}}}
 
     with pytest.raises(CommandError) as error:
         call_command("export_population_to_hde_es", business_areas=["afghanistan"])
 
-    assert str(error.value).endswith(f"Nothing was written: {problem}")
+    assert str(error.value).endswith(f"Nothing was written: {mismatch}")
     assert written_actions == []
 
 
