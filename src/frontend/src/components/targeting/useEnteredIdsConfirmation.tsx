@@ -95,8 +95,15 @@ const EnteredIdsSummary = ({
       )}
       <Box component="span" sx={{ display: 'block' }}>
         {t(
-          'The IDs above will not be included in the targeting. {{count}} valid and active ID(s) will be included. Do you want to proceed?',
-          { count: result.included.length },
+          'The IDs above will not be included in the targeting. {{count}} valid and active ID(s) remain ({{groupCount}} {{groups}}). Other filters and exclusion options still apply. Do you want to proceed?',
+          {
+            count: result.included.length,
+            groupCount: result.includedHouseholds.length,
+            groups:
+              result.includedHouseholds.length === 1
+                ? group?.groupLabel
+                : group?.groupLabelPlural,
+          },
         )}
       </Box>
     </>

@@ -66,7 +66,7 @@ When you save a target population, on creation or after an edit, HOPE checks eve
 | Withdrawn | Household IDs of withdrawn households, and individual IDs of individuals who are withdrawn or whose household is withdrawn |
 | Excluded | IDs whose household is listed in **Excluded Target Population Entries**, by its household ID or by the ID of any of its members |
 
-Each line shows the count and the IDs. The last line gives the number of valid and active IDs that will be included. **PROCEED** saves the target population without the IDs listed; **CANCEL** returns to the form and saves nothing. When every ID will be targeted, the target population saves without the dialog.
+Each line shows the count and the IDs. The last line gives the number of valid and active IDs that remain and, in brackets, the number of households they belong to. A household entered by its own ID and by a member's ID counts as two IDs and one household. The other filters in the same rule and the exclusion options of the target population still apply. **PROCEED** saves the target population without the IDs listed; **CANCEL** returns to the form and saves nothing. When every ID will be targeted, the target population saves without the dialog.
 
 ![The dialog after saving one valid household ID together with a repeated ID, an unknown ID, a withdrawn individual and a household excluded through one of its members](_screenshots/targeting/ids-not-targeted-dialog.png)
 

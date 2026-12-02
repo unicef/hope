@@ -25,13 +25,13 @@ def get_existing_unicef_ids(ids_string: str, model: type[Household] | type[Indiv
     )
 
 
-def split_unicef_ids(ids_string: str | None) -> list[str]:
+def _split_unicef_ids(ids_string: str | None) -> list[str]:
     return [i.strip() for i in (ids_string or "").split(",") if i.strip()]
 
 
 def check_entered_ids(rules: list[dict], excluded_ids: str, program: Program) -> dict[str, list[str]]:
-    entered_hh_ids = [i for rule in rules for i in split_unicef_ids(rule.get("household_ids"))]
-    entered_ind_ids = [i for rule in rules for i in split_unicef_ids(rule.get("individual_ids"))]
+    entered_hh_ids = [i for rule in rules for i in _split_unicef_ids(rule.get("household_ids"))]
+    entered_ind_ids = [i for rule in rules for i in _split_unicef_ids(rule.get("individual_ids"))]
     occurrences = Counter(entered_hh_ids + entered_ind_ids)
 
     household_of: dict[str, str] = {}
@@ -53,6 +53,7 @@ def check_entered_ids(rules: list[dict], excluded_ids: str, program: Program) ->
     excluded_households = set(map_unicef_ids_to_households_unicef_ids(excluded_ids))
 
     result: dict[str, list[str]] = {"duplicate": [], "invalid": [], "withdrawn": [], "excluded": [], "included": []}
+    included_households: set[str] = set()
     for unicef_id, count in occurrences.items():
         result["duplicate"].extend([unicef_id] * (count - 1))
         if unicef_id not in household_of:
@@ -63,6 +64,8 @@ def check_entered_ids(rules: list[dict], excluded_ids: str, program: Program) ->
             result["excluded"].append(unicef_id)
         else:
             result["included"].append(unicef_id)
+            included_households.add(household_of[unicef_id])
+    result["included_households"] = sorted(included_households)
     return result
 
 

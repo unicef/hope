@@ -1927,6 +1927,7 @@ class TargetPopulationCheckIdsResultSerializer(serializers.Serializer):
     withdrawn = serializers.ListField(child=serializers.CharField())
     excluded = serializers.ListField(child=serializers.CharField())
     included = serializers.ListField(child=serializers.CharField())
+    included_households = serializers.ListField(child=serializers.CharField())
 
 
 class TargetPopulationCopySerializer(serializers.Serializer):

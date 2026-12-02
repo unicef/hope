@@ -160,7 +160,7 @@ def other_program_household(business_area):
     return HouseholdFactory(program=ProgramFactory(business_area=business_area))
 
 
-def test_check_entered_ids_includes_active_household_and_individual(program, household) -> None:
+def test_check_entered_ids_counts_household_once_when_entered_by_household_and_member_id(program, household) -> None:
     rules = [{"household_ids": household.unicef_id, "individual_ids": household.head_of_household.unicef_id}]
 
     result = check_entered_ids(rules, "", program)
@@ -171,6 +171,7 @@ def test_check_entered_ids_includes_active_household_and_individual(program, hou
         "withdrawn": [],
         "excluded": [],
         "included": [household.unicef_id, household.head_of_household.unicef_id],
+        "included_households": [household.unicef_id],
     }
 
 
@@ -183,14 +184,14 @@ def test_check_entered_ids_counts_each_repeat_across_rules_as_duplicate(program,
     result = check_entered_ids(rules, "", program)
 
     assert result["duplicate"] == [household.unicef_id, household.unicef_id]
-    assert result["included"] == [household.unicef_id]
+    assert result["included_households"] == [household.unicef_id]
 
 
 def test_check_entered_ids_marks_unknown_id_as_invalid(program) -> None:
     result = check_entered_ids([{"individual_ids": "IND-00-0000.0001"}], "", program)
 
     assert result["invalid"] == ["IND-00-0000.0001"]
-    assert result["included"] == []
+    assert result["included_households"] == []
 
 
 def test_check_entered_ids_marks_id_from_other_programme_as_invalid(program, other_program_household) -> None:
@@ -219,14 +220,14 @@ def test_check_entered_ids_marks_withdrawn_individual_in_active_household_as_wit
     result = check_entered_ids([{"individual_ids": withdrawn_member.unicef_id}], "", program)
 
     assert result["withdrawn"] == [withdrawn_member.unicef_id]
-    assert result["included"] == []
+    assert result["included_households"] == []
 
 
 def test_check_entered_ids_marks_household_id_in_excluded_field_as_excluded(program, household) -> None:
     result = check_entered_ids([{"household_ids": household.unicef_id}], household.unicef_id, program)
 
     assert result["excluded"] == [household.unicef_id]
-    assert result["included"] == []
+    assert result["included_households"] == []
 
 
 def test_check_entered_ids_marks_individual_as_excluded_when_other_member_is_excluded(
@@ -237,4 +238,4 @@ def test_check_entered_ids_marks_individual_as_excluded_when_other_member_is_exc
     result = check_entered_ids([{"individual_ids": head.unicef_id}], second_member.unicef_id, program)
 
     assert result["excluded"] == [head.unicef_id]
-    assert result["included"] == []
+    assert result["included_households"] == []

@@ -403,6 +403,7 @@ def test_check_ids_returns_ids_by_category(
         "withdrawn": [],
         "excluded": [],
         "included": [household.unicef_id],
+        "included_households": [household.unicef_id],
     }
 
 

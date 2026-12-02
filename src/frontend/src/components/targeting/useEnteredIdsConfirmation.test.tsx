@@ -101,6 +101,7 @@ describe('useEnteredIdsConfirmation', () => {
       withdrawn: [],
       excluded: [],
       included: ['HH-1'],
+      includedHouseholds: ['HH-1'],
     } as never);
 
     renderHarness(criteriaWithIds);
@@ -116,6 +117,7 @@ describe('useEnteredIdsConfirmation', () => {
       withdrawn: [],
       excluded: [],
       included: ['HH-1'],
+      includedHouseholds: ['HH-1'],
     } as never);
 
     renderHarness(criteriaWithIds);
@@ -141,6 +143,7 @@ describe('useEnteredIdsConfirmation', () => {
       withdrawn: ['IND-2'],
       excluded: ['IND-3'],
       included: ['HH-1'],
+      includedHouseholds: ['HH-1'],
     } as never);
 
     renderHarness(criteriaWithIds);
@@ -162,7 +165,7 @@ describe('useEnteredIdsConfirmation', () => {
     expect(screen.getByText('IND-3')).toBeTruthy();
     expect(
       screen.getByText(
-        'The IDs above will not be included in the targeting. 1 valid and active ID(s) will be included. Do you want to proceed?',
+        'The IDs above will not be included in the targeting. 1 valid and active ID(s) remain (1 Household). Other filters and exclusion options still apply. Do you want to proceed?',
       ),
     ).toBeTruthy();
   });
@@ -174,6 +177,7 @@ describe('useEnteredIdsConfirmation', () => {
       withdrawn: ['HH-9'],
       excluded: [],
       included: ['HH-1'],
+      includedHouseholds: ['HH-1'],
     } as never);
 
     renderHarness(criteriaWithIds);
@@ -191,6 +195,7 @@ describe('useEnteredIdsConfirmation', () => {
       withdrawn: [],
       excluded: [],
       included: ['HH-1'],
+      includedHouseholds: ['HH-1'],
     } as never);
     renderHarness(criteriaWithIds);
 
@@ -206,6 +211,7 @@ describe('useEnteredIdsConfirmation', () => {
       withdrawn: [],
       excluded: [],
       included: ['HH-1'],
+      includedHouseholds: ['HH-1'],
     } as never);
     renderHarness(criteriaWithIds);
 
