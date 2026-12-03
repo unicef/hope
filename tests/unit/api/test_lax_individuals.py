@@ -1004,10 +1004,10 @@ def test_individual_with_image_flex_field(
     assert response.data["accepted"] == 1
 
     individual = PendingIndividual.objects.get(unicef_id=list(response.data["individual_id_mapping"].values())[0])
-    assert "individual_photo" in individual.flex_fields
-    assert not individual.flex_fields["individual_photo"].startswith(base64_image[:20])
-    assert default_storage.exists(individual.flex_fields["individual_photo"])
-    assert individual.flex_fields["individual_photo"].startswith(
+    assert "individual_photo_i_f" in individual.flex_fields
+    assert not individual.flex_fields["individual_photo_i_f"].startswith(base64_image[:20])
+    assert default_storage.exists(individual.flex_fields["individual_photo_i_f"])
+    assert individual.flex_fields["individual_photo_i_f"].startswith(
         f"{lax_program.start_date.year}/{lax_program.business_area.slug}/{lax_program.code}/"
     )
 
