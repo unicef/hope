@@ -183,21 +183,16 @@ def validate_all_individuals_before_close_needs_adjudication(
     }
     withdrawn_in_all_possible_duplicates = [i for i in all_possible_duplicates if i.withdrawn]
 
-    # Flagging all active individuals as duplicates is allowed only when a withdrawn individual
-    # remains as the original
-    if (
-        not distinct_qs
-        and not withdrawn_in_all_possible_duplicates
-        and duplicates_qs.count() == len(all_possible_duplicates)
-    ):
-        raise ValidationError("Close ticket is not possible when all Individuals are flagged as duplicates")
-
-    if not distinct_qs and (not withdrawn_in_all_possible_duplicates or not duplicates_qs):
-        raise ValidationError(
-            "Close ticket is possible when at least one individual is flagged as distinct or one of the individuals is "
-            "withdrawn or duplicate"
-        )
-
     for individual in all_possible_duplicates:
         if not individual.withdrawn and individual not in duplicates_qs and individual not in distinct_qs:
             raise ValidationError("Close ticket is possible when all active Individuals are flagged")
+
+    # Every active individual is flagged from here on
+    if distinct_qs:
+        return
+    if not withdrawn_in_all_possible_duplicates:
+        raise ValidationError(
+            "Close ticket is not possible when all Individuals are flagged as duplicates. Flag at least one as distinct"
+        )
+    if not duplicates_qs:
+        raise ValidationError("Close ticket is not possible when all Individuals are withdrawn")
