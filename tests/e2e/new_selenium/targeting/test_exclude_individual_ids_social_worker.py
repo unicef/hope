@@ -136,7 +136,14 @@ def test_exclude_individual_id_removes_person_in_social_program(
         browser.wait_for_element_visible('[data-cy="input-excluded-ids"] input')
         browser.type('[data-cy="input-excluded-ids"] input', ind1.unicef_id)
         browser.type('[data-cy="input-exclusion-reason"] textarea', "Regression check for PR #5869")
+        # Typing in the reason scrolls the content pane, leaving Save under the top bar
+        browser.execute_script("document.querySelector('[data-cy=\"button-save\"]').scrollIntoView({block: 'center'})")
         browser.wait_for_element_clickable('[data-cy="button-save"]').click()
+
+        # ind1 is still in the rule's individual IDs, so saving warns it will not be targeted
+        browser.wait_for_text("Some IDs will not be targeted", '[role="dialog"]')
+        browser.assert_text(ind1.unicef_id, '[role="dialog"]')
+        browser.click('[role="dialog"] button[data-cy="button-confirm"]')
 
         # Save redirects to the detail page once the rebuild (celery eager) has run
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
