@@ -586,9 +586,9 @@ def test_household_with_image_flex_field(
     assert response.data["accepted"] == 1
 
     household = PendingHousehold.objects.get(id=response.data["results"][0]["pk"])
-    assert "household_photo" in household.flex_fields
-    assert not household.flex_fields["household_photo"].startswith(base64_image[:20])
-    assert default_storage.exists(household.flex_fields["household_photo"])
+    assert "household_photo_h_f" in household.flex_fields
+    assert not household.flex_fields["household_photo_h_f"].startswith(base64_image[:20])
+    assert default_storage.exists(household.flex_fields["household_photo_h_f"])
 
 
 def test_household_image_flex_field_cleanup_on_failure(
