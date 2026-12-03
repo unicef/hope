@@ -44,12 +44,12 @@ grep -rhE '^\s*def test_' tests/e2e --include='test_*.py' --exclude-dir=new_sele
 | 16 | `payment_module` | 9 | 0 | ⬜ |
 | 17 | `targeting` | 21 | 0 | ⬜ |
 | 18 | `grievance/feedback` | 12 | 0 | ⬜ |
-| 19 | `grievance/grievance_dashboard` | 2 | 0 | ⬜ |
+| 19 | `grievance/grievance_dashboard` | 2 | 2 | ✅ |
 | 20 | `grievance/grievance_tickets` | 25 | 0 | ⬜ |
 | 21 | Old infra cleanup | – | – | ⬜ |
-| | **Total** | **152** | **83** | **55 %** |
+| | **Total** | **152** | **85** | **56 %** |
 
-`[██████████░░░░░░░░░░] 83 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
+`[███████████░░░░░░░░░] 85 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
 
 The new suite already has 46 test files and ~250 test functions. These do not count toward the 152.
 
@@ -245,8 +245,9 @@ Already in new suite: target population, criteria, list, permissions, status flo
 - [ ] test_feedback_identity_verification → NEW
 
 ### 19. `grievance/grievance_dashboard/test_grievance_dashboard.py` (2) → `new_selenium/grievance/test_grievance_dashboard.py`
-- [ ] test_smoke_grievance_dashboard → NEW
-- [ ] test_grievance_dashboard_happy_path → NEW (numbers come from factory tickets)
+- [x] test_smoke_grievance_dashboard → NEW `test_grievance_dashboard_shows_ticket_counts_and_resolution` (7 factory tickets instead of 100, with the same user/system and open/closed split and a non-integer average; dates set with `update()` instead of switching off `auto_now`)
+- [x] test_grievance_dashboard_happy_path → NEW `test_closing_ticket_updates_dashboard` (opens the ticket by its ID instead of the first row, and checks the ticket is closed in the DB)
+- [x] Delete `page_object/grievance/grievance_dashboard.py` and the `page_grievance_dashboard` fixture
 
 ### 20. `grievance/grievance_tickets/test_e2e_grievance_tickets.py` (25) → `new_selenium/grievance/`
 Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`, `test_needs_adjudication_management.py`, `test_household_data_update_admin_area.py`, `test_latin_names_data_change.py`. Split into 3 PRs: list/details, create, process.
