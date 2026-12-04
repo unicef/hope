@@ -22,7 +22,6 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
-from e2e.page_object.admin_panel.admin_panel import AdminPanel
 from e2e.page_object.grievance.details_feedback_page import FeedbackDetailsPage
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
 from e2e.page_object.grievance.feedback import Feedback
@@ -377,11 +376,6 @@ def login(browser: Chrome) -> Chrome:
 @pytest.fixture
 def page_programme_details(request: FixtureRequest, browser: Chrome) -> ProgrammeDetails:
     return ProgrammeDetails(browser)
-
-
-@pytest.fixture
-def page_admin_panel(request: FixtureRequest, browser: Chrome) -> AdminPanel:
-    return AdminPanel(browser)
 
 
 @pytest.fixture
