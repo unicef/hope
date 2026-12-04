@@ -131,7 +131,7 @@ const ALL_PROGRAMMES: Partial<ProgramDetail> = {
 
 export const GlobalProgramSelect = () => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
-  const { businessArea, programId } = useBaseUrl();
+  const { businessArea, programId, isAllPrograms } = useBaseUrl();
   const { selectedProgram, setSelectedProgram } = useProgramContext();
   const navigate = useNavigate();
   const [queryParams, setQueryParams] = useState({});
@@ -180,7 +180,7 @@ export const GlobalProgramSelect = () => {
         throw err;
       }
     },
-    enabled: programId !== 'all' && !!programId,
+    enabled: !isAllPrograms && !!programId,
     retry: false,
   });
 
@@ -197,7 +197,7 @@ export const GlobalProgramSelect = () => {
   // race with navigate(), which react-router runs in a transition: the effect below would
   // see the old programId and restore the previous programme.
   useEffect(() => {
-    if (programId === 'all') {
+    if (isAllPrograms) {
       if (selectedProgram?.id !== 'all') {
         setSelectedProgram(ALL_PROGRAMMES);
       }
@@ -234,10 +234,10 @@ export const GlobalProgramSelect = () => {
         });
       }
     }
-  }, [programId, selectedProgram, setSelectedProgram, program]);
+  }, [programId, isAllPrograms, selectedProgram, setSelectedProgram, program]);
 
   useEffect(() => {
-    if (!programId || programId === 'all' || loadingProgram) return;
+    if (!programId || isAllPrograms || loadingProgram) return;
 
     if (programError && programQueryError instanceof NotFoundError) {
       navigate('/404');
@@ -251,6 +251,7 @@ export const GlobalProgramSelect = () => {
     }
   }, [
     programId,
+    isAllPrograms,
     navigate,
     businessArea,
     loadingProgram,
