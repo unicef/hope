@@ -26,7 +26,6 @@ from e2e.page_object.admin_panel.admin_panel import AdminPanel
 from e2e.page_object.grievance.details_feedback_page import FeedbackDetailsPage
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
 from e2e.page_object.grievance.feedback import Feedback
-from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
 from e2e.page_object.grievance.new_feedback import NewFeedback
 from e2e.page_object.grievance.new_ticket import NewTicket
@@ -447,11 +446,6 @@ def page_grievance_details_page(request: FixtureRequest, browser: Chrome) -> Gri
 @pytest.fixture
 def page_grievance_new_ticket(request: FixtureRequest, browser: Chrome) -> NewTicket:
     return NewTicket(browser)
-
-
-@pytest.fixture
-def page_grievance_dashboard(request: FixtureRequest, browser: Chrome) -> GrievanceDashboard:
-    return GrievanceDashboard(browser)
 
 
 @pytest.fixture
