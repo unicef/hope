@@ -328,7 +328,7 @@ def test_duplicate_tp_with_group_and_purpose(
         browser.assert_text("OPEN", STATUS)
         browser.assert_text(program.name, 'div[data-cy="label-Programme"]')
         # The copy re-runs the same criteria, so it targets what the original does.
-        browser.wait_for_text(
+        browser.wait_for_exact_text(
             str(built_tp.total_households_count), 'div[data-cy="label-Total Number of Households"]', timeout=20
         )
         browser.assert_exact_text(str(built_tp.total_individuals_count), 'div[data-cy="label-Targeted Individuals"]')
@@ -368,7 +368,7 @@ def test_edit_tp_criteria_and_name(
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
         browser.wait_for_text("Edited TP", 'h5[data-cy="page-header-title"]')
         browser.assert_text(f"{HOUSEHOLD_SIZE}: 2 - 4", CRITERIA)
-        browser.wait_for_text("1", HOUSEHOLDS_COUNT, timeout=20)
+        browser.wait_for_exact_text("1", HOUSEHOLDS_COUNT, timeout=20)
         built_tp.refresh_from_db()
         assert built_tp.name == "Edited TP"
         assert targeted_household_ids(built_tp) == {sized_households[1].unicef_id}

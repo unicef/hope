@@ -184,7 +184,7 @@ def test_edit_pdu_rule_retargets(
         open_new_tp_form(browser, targeting_group, TP_NAME)
         add_pdu_rule(browser, label, round_number, fill_value)
         tp = save_new_tp(browser, TP_NAME)
-        browser.wait_for_text("1", HOUSEHOLDS_COUNT)
+        browser.wait_for_exact_text("1", HOUSEHOLDS_COUNT)
 
         browser.click('a[data-cy="button-edit"]')
         browser.click(f'{CRITERIA} button[data-cy="button-edit"]')
@@ -195,7 +195,7 @@ def test_edit_pdu_rule_retargets(
         browser.click('button[data-cy="button-save"]')
 
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        browser.wait_for_text(str(len(household_ids)), HOUSEHOLDS_COUNT, timeout=20)
+        browser.wait_for_exact_text(str(len(household_ids)), HOUSEHOLDS_COUNT, timeout=20)
         browser.assert_exact_text(expected_criteria, CRITERIA)
         assert len(browser.find_elements(HOUSEHOLD_ROWS)) == len(household_ids)
         assert targeted_household_ids(tp) == household_ids

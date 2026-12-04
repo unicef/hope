@@ -51,7 +51,7 @@ def test_create_tp_by_ids(
         accept_missing_fsp_warning(browser)
         tp = save_new_tp(browser, "By IDs")
 
-        browser.wait_for_text("1", 'div[data-cy="label-Total Number of Households"]')
+        browser.wait_for_exact_text("1", 'div[data-cy="label-Total Number of Households"]')
         browser.assert_text("OPEN", 'div[data-cy="label-Status"]')
         tp.refresh_from_db()
         assert tp.status == PaymentPlan.Status.TP_OPEN
