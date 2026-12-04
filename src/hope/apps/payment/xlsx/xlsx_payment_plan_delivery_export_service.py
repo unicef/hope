@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Account columns appended in this order when the first payee's account data does not provide them.
+ACCOUNT_FIXED_HEADERS = ("financial_institution_pk", "financial_institution_name", "number")
+
 
 class XlsxPaymentPlanDeliveryExportService(XlsxExportBaseService):
     @staticmethod
@@ -163,7 +166,9 @@ class XlsxPaymentPlanDeliveryExportService(XlsxExportBaseService):
 
     @staticmethod
     def get_account_fields_headers(payment_plan: PaymentPlan) -> list[str]:
-        # Iterate over eligible payments to find the first with valid account_data.
+        # Payees can hold accounts with different fields, so collect the account_data keys of all of them:
+        # the first payee's keys as they are, then the keys later payees add except the fixed ones, which
+        # go last unless the first payee already placed them.
         # Use values_list to avoid Payment instances with deferred fields (N+1 on parent_id).
         snapshot_data_qs = (
             payment_plan.eligible_payments.filter(
@@ -171,24 +176,22 @@ class XlsxPaymentPlanDeliveryExportService(XlsxExportBaseService):
                 | Q(household_snapshot__snapshot_data__alternate_collector__has_key="account_data")
             )
             .order_by("unicef_id")
-            .values_list("household_snapshot__snapshot_data", flat=True)
+            .values_list("household_snapshot__snapshot_data", "collector_type")
         )
-        for snapshot_data_dict in snapshot_data_qs:
-            snapshot_data = snapshot_data_dict or {}
-            collector_data = (
-                snapshot_data.get("primary_collector", {}) or snapshot_data.get("alternate_collector", {}) or {}
+        # dict keeps the keys unique and in first-seen order
+        headers: dict[str, None] = {}
+        for snapshot_data, collector_type in snapshot_data_qs:
+            collector_data = FinancialServiceProviderXlsxTemplate.get_collector_data(
+                snapshot_data or {}, collector_type
             )
-            account_data = collector_data.get("account_data", {})
-            if account_data:
-                headers = list(account_data.keys())
-                if "financial_institution_pk" not in headers:
-                    headers.append("financial_institution_pk")
-                if "financial_institution_name" not in headers:
-                    headers.append("financial_institution_name")
-                if "number" not in headers:
-                    headers.append("number")
-                return headers
-        return []
+            account_keys = list(collector_data.get("account_data") or {})
+            if headers:
+                account_keys = [key for key in account_keys if key not in ACCOUNT_FIXED_HEADERS]
+            headers.update(dict.fromkeys(account_keys))
+        if not headers:
+            return []
+        headers.update(dict.fromkeys(ACCOUNT_FIXED_HEADERS))
+        return list(headers)
 
     @classmethod
     def get_system_controlled_headers(
@@ -352,9 +355,7 @@ class XlsxPaymentPlanDeliveryExportService(XlsxExportBaseService):
             return ""
 
         snapshot_data = snapshot.snapshot_data
-        primary_collector = snapshot_data.get("primary_collector", {})
-        alternate_collector = snapshot_data.get("alternate_collector", {})
-        collector_data = primary_collector or alternate_collector or {}
+        collector_data = FinancialServiceProviderXlsxTemplate.get_collector_data(snapshot_data, payment.collector_type)
 
         if attribute.associated_with == FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL:
             return collector_data.get("flex_fields", {}).get(name, "")
