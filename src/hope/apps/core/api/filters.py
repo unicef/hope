@@ -1,3 +1,5 @@
+import re
+
 from django.db.models import QuerySet
 from django_filters import BooleanFilter, CharFilter, DateFromToRangeFilter, FilterSet
 
@@ -14,16 +16,21 @@ class BusinessAreaFilter(UpdatedAtFilter):
         fields = ("active",)
 
 
+# IND- and a digit: a whole individual unicef_id or its beginning
+INDIVIDUAL_UNICEF_ID_LIKE_RE = re.compile(r"IND-\d\S*")
+
+
 class OfficeSearchFilterMixin(FilterSet):
     """Mixin for FilterSets that support office_search parameter.
 
     Filters querysets based on UNICEF ID prefixes:
     - HH-XXX: Household
-    - IND-XXX: Individual (also supports phone number and name search)
+    - IND-XXX: Individual by UNICEF ID only, when a digit follows IND- (otherwise searched as without a prefix)
     - PP-XXX: Payment Plan
     - RCPT-XXX: Payment (Receipt)
     - GRV-XXX: Grievance Ticket
     When searching without a prefix, defaults to individual search by phone number or name.
+    A FilterSet without the handler for a prefix treats the value as having no prefix.
 
     Also supports filtering by active programs only.
     """
@@ -36,7 +43,7 @@ class OfficeSearchFilterMixin(FilterSet):
 
         handlers = [
             ("HH-", "filter_by_household_for_office_search"),
-            ("IND-", "filter_by_individual_for_office_search"),
+            ("IND-", "filter_by_individual_unicef_id_for_office_search"),
             ("PP-", "filter_by_payment_plan_for_office_search"),
             ("RCPT-", "filter_by_payment_for_office_search"),
             ("GRV-", "filter_by_grievance_for_office_search"),
@@ -47,6 +54,8 @@ class OfficeSearchFilterMixin(FilterSet):
             if handler is None:
                 continue
             if value.startswith(prefix):
+                if prefix == "IND-" and not INDIVIDUAL_UNICEF_ID_LIKE_RE.fullmatch(value):
+                    break
                 return handler(queryset, value)
 
         # No prefix - treat as individual search (phone number or name)
