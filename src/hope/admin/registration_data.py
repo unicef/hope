@@ -219,10 +219,12 @@ class RegistrationDataImportAdmin(ViewOnUiMixin, AdminAutoCompleteSearchMixin, H
                     self,
                     request,
                     self.delete_rdi,
-                    message="""<h1>DO NOT CONTINUE IF YOU ARE NOT SURE WHAT YOU ARE DOING</h1>
-                    <h3>All households connected to this Registration data import will be deleted</h3>
+                    title="DO NOT CONTINUE IF YOU ARE NOT SURE WHAT YOU ARE DOING",
+                    message="""<p>Deleting this Registration Data Import is permanent and cannot be undone.</p>
+                    <p>All households connected to this Registration Data Import will be deleted.</p>
                     """,
                     success_message="Successfully executed",
+                    pk=pk,
                 )
         except (RegistrationDataImport.DoesNotExist, Error) as e:
             logger.warning(e)
@@ -310,15 +312,20 @@ class RegistrationDataImportAdmin(ViewOnUiMixin, AdminAutoCompleteSearchMixin, H
                 return confirm_action(
                     self,
                     request,
-                    self.delete_rdi,
-                    message=f"""<h1>DO NOT CONTINUE IF YOU ARE NOT SURE WHAT YOU ARE DOING</h1>
-                    <h3>Deleting the RDI will also result in the removal of related households,
-                     individuals, and their associated grievance tickets.</h3>
-                    <h3>Consequently, these households will no longer be part of any Target Population,
-                    if they were included previously.</h3>
-                    <br>
-                    <h4>This action will result in removing: {number_of_households} Households,
-                    {number_of_individuals} Individuals and {number_of_household_selections} Payments</h4>
+                    self.delete_merged_rdi,
+                    title="DO NOT CONTINUE IF YOU ARE NOT SURE WHAT YOU ARE DOING",
+                    pk=pk,
+                    message=f"""
+                    <p>Deleting this Registration Data Import is permanent and cannot be undone.</p>
+                    <p>This will also remove the related households, individuals, and their associated grievance
+                    tickets. Any affected households will no longer be part of any Target Population they were
+                    previously included in.</p>
+                    <p>This action will remove:</p>
+                    <ul>
+                        <li><strong>{number_of_households}</strong> households</li>
+                        <li><strong>{number_of_individuals}</strong> individuals</li>
+                        <li><strong>{number_of_household_selections}</strong> payments</li>
+                    </ul>
                     """,
                     success_message="Successfully executed",
                 )
