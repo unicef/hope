@@ -11,6 +11,7 @@ from rest_framework.reverse import reverse
 
 from extras.test_utils.factories import (
     BusinessAreaFactory,
+    HouseholdFactory,
     PartnerFactory,
     PaymentPlanFactory,
     ProgramFactory,
@@ -334,3 +335,89 @@ def test_list_target_populations_caching(
         assert response.status_code == status.HTTP_200_OK
         assert len(ctx.captured_queries) == 4
         assert etag_call_after_update == etag_call_after_update_second_call
+
+
+@pytest.fixture
+def check_ids_url(business_area, programs):
+    program1, _ = programs
+    return reverse(
+        "api:payments:target-populations-check-ids",
+        kwargs={
+            "business_area_slug": business_area.slug,
+            "program_code": program1.code,
+        },
+    )
+
+
+@pytest.fixture
+def household(programs):
+    program1, _ = programs
+    return HouseholdFactory(program=program1)
+
+
+@pytest.mark.parametrize(
+    ("permissions", "expected_status"),
+    [
+        ([], status.HTTP_403_FORBIDDEN),
+        ([Permissions.TARGETING_CREATE], status.HTTP_200_OK),
+        ([Permissions.TARGETING_UPDATE], status.HTTP_200_OK),
+    ],
+)
+def test_check_ids_permissions(
+    permissions,
+    expected_status,
+    api_client_for_user,
+    user,
+    business_area,
+    programs,
+    check_ids_url,
+    create_user_role_with_permissions,
+):
+    program1, _ = programs
+    create_user_role_with_permissions(user, permissions, business_area, program1)
+
+    response = api_client_for_user.post(check_ids_url, {"rules": []}, format="json")
+
+    assert response.status_code == expected_status
+
+
+def test_check_ids_returns_ids_by_category(
+    api_client_for_user,
+    user,
+    business_area,
+    programs,
+    household,
+    check_ids_url,
+    create_user_role_with_permissions,
+):
+    program1, _ = programs
+    create_user_role_with_permissions(user, [Permissions.TARGETING_CREATE], business_area, program1)
+    payload = {"rules": [{"household_ids": f"{household.unicef_id}, {household.unicef_id}, HH-00-0000.0001"}]}
+
+    response = api_client_for_user.post(check_ids_url, payload, format="json")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {
+        "duplicate": [household.unicef_id],
+        "invalid": ["HH-00-0000.0001"],
+        "withdrawn": [],
+        "excluded": [],
+        "included": [household.unicef_id],
+        "included_households": [household.unicef_id],
+    }
+
+
+def test_check_ids_rejects_payload_without_rules(
+    api_client_for_user,
+    user,
+    business_area,
+    programs,
+    check_ids_url,
+    create_user_role_with_permissions,
+):
+    program1, _ = programs
+    create_user_role_with_permissions(user, [Permissions.TARGETING_CREATE], business_area, program1)
+
+    response = api_client_for_user.post(check_ids_url, {}, format="json")
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST

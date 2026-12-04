@@ -34,6 +34,7 @@ import { PaperContainer } from '../PaperContainer';
 import AddFilterTargetingCriteriaDisplay from '../TargetingCriteriaDisplay/AddFilterTargetingCriteriaDisplay';
 import withErrorBoundary from '@components/core/withErrorBoundary';
 import EditTargetPopulationHeader from './EditTargetPopulationHeader';
+import { useEnteredIdsConfirmation } from '../useEnteredIdsConfirmation';
 import type { TargetPopulationDetail } from '@restgenerated/models/TargetPopulationDetail';
 import type { ProgramDetail } from '@restgenerated/models/ProgramDetail';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -133,6 +134,7 @@ const EditTargetPopulation = ({
     .map((p) => p.id);
 
   const queryClient = useQueryClient();
+  const confirmEnteredIds = useEnteredIdsConfirmation();
   const { mutateAsync: updateTargetPopulation, isPending: loadingUpdate } =
     useMutation({
       mutationFn: ({
@@ -214,6 +216,11 @@ const EditTargetPopulation = ({
 
   const handleSubmit = async (values): Promise<void> => {
     try {
+      if (
+        !(await confirmEnteredIds(values.targetingCriteria, values.excludedIds))
+      ) {
+        return;
+      }
       const requestBody: PatchedTargetPopulationCreate = {
         excludedIds: values.excludedIds,
         exclusionReason: values.exclusionReason,
