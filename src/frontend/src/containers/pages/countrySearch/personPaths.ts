@@ -2,11 +2,9 @@
 // programme context to tell People (social worker) programmes apart. The
 // backend marks each row with `isSocialWorkerProgram` instead.
 
-type MaybeSocialWorkerFlag =
-  { isSocialWorkerProgram?: boolean } | null | undefined;
-
-export const isSocialWorkerProgram = (source: unknown): boolean =>
-  (source as MaybeSocialWorkerFlag)?.isSocialWorkerProgram === true;
+export const isSocialWorkerProgram = (
+  source: { isSocialWorkerProgram?: boolean } | null | undefined,
+): boolean => source?.isSocialWorkerProgram === true;
 
 export const getPersonDetailsPath = (
   businessArea: string,
