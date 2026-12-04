@@ -306,9 +306,12 @@ class RegistrationDataImportAdmin(ViewOnUiMixin, AdminAutoCompleteSearchMixin, H
             else:
                 number_of_households = rdi.households.count()
                 number_of_individuals = rdi.individuals.count()
-                number_of_household_selections = Payment.objects.filter(
-                    household__registration_data_import=rdi,
-                ).count()
+                number_of_grievance_tickets = (
+                    GrievanceTicket.objects.filter(self.generate_query_for_all_grievances_tickets(rdi))
+                    .filter(business_area=rdi.business_area)
+                    .distinct()
+                    .count()
+                )
                 return confirm_action(
                     self,
                     request,
@@ -324,7 +327,7 @@ class RegistrationDataImportAdmin(ViewOnUiMixin, AdminAutoCompleteSearchMixin, H
                     <ul>
                         <li><strong>{number_of_households}</strong> households</li>
                         <li><strong>{number_of_individuals}</strong> individuals</li>
-                        <li><strong>{number_of_household_selections}</strong> payments</li>
+                        <li><strong>{number_of_grievance_tickets}</strong> grievance tickets</li>
                     </ul>
                     """,
                     success_message="Successfully executed",
