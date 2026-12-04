@@ -202,10 +202,10 @@ class PaymentSerializer(ReadOnlyModelSerializer):
             "account_type": account_type,
             "collector_id": collector_data.get("unicef_id", ""),
             "phone_no": collector_data.get("phone_no", ""),
-            "last_name": collector_data.get("family_name", ""),
-            "first_name": collector_data.get("given_name", ""),
-            "full_name": collector_data.get("full_name", ""),
-            "middle_name": collector_data.get("middle_name", ""),
+            "last_name": collector_data.get("family_name_latin") or collector_data.get("family_name", ""),
+            "first_name": collector_data.get("given_name_latin") or collector_data.get("given_name", ""),
+            "full_name": collector_data.get("full_name_latin") or collector_data.get("full_name", ""),
+            "middle_name": collector_data.get("middle_name_latin") or collector_data.get("middle_name", ""),
         }
 
         if account_data:
