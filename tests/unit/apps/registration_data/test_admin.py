@@ -380,8 +380,9 @@ def test_delete_rdi_merged(
     assert response.status_code == 200
     content = response.content.decode()
     assert "DO NOT CONTINUE IF YOU ARE NOT SURE WHAT YOU ARE DOING" in content
-    assert "individuals" in content
-    assert "payments" in content
+    assert "<strong>1</strong> households" in content
+    assert "<strong>2</strong> individuals" in content
+    assert "<strong>2</strong> grievance tickets" in content
 
     with override_config(IS_ELASTICSEARCH_ENABLED=True):
         rebuild_program_indexes(str(program.id))
