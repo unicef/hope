@@ -4,6 +4,8 @@ from typing import NamedTuple
 from dateutil.relativedelta import relativedelta
 import pytest
 
+from extras.test_utils.factories.account import UserFactory
+from extras.test_utils.factories.accountability import FeedbackFactory
 from extras.test_utils.factories.core import BeneficiaryGroupFactory
 from extras.test_utils.factories.grievance import (
     GrievanceTicketFactory,
@@ -18,9 +20,11 @@ from extras.test_utils.factories.program import ProgramFactory
 from hope.apps.grievance.models import GrievanceTicket, TicketNeedsAdjudicationDetails
 from hope.apps.household.const import ROLE_ALTERNATE, ROLE_PRIMARY
 from hope.models import (
+    Area,
     BeneficiaryGroup,
     BusinessArea,
     DataCollectingType,
+    Feedback,
     Household,
     Individual,
     Program,
@@ -438,3 +442,97 @@ def individual_in_other_program(business_area: BusinessArea) -> Individual:
 def me(create_super_user: User) -> User:
     """The user the ``login`` fixture signs in as."""
     return create_super_user
+
+
+# --- Feedback -------------------------------------------------------------------------
+
+FEEDBACK_PROGRAM_NAME = "Feedback Programme"
+DRAFT_FEEDBACK_PROGRAM_NAME = "Draft Feedback Programme"
+FEEDBACK_HEAD_NAME = "Joshua Ronald Alvarez"
+
+
+def _feedback_program(business_area: BusinessArea, name: str, status: str) -> Program:
+    return ProgramFactory(
+        name=name,
+        status=status,
+        business_area=business_area,
+        data_collecting_type=DataCollectingType.objects.get(code="full"),
+        beneficiary_group=BeneficiaryGroup.objects.get(name="Main Menu"),
+    )
+
+
+@pytest.fixture
+def feedback_program(business_area: BusinessArea) -> Program:
+    return _feedback_program(business_area, FEEDBACK_PROGRAM_NAME, Program.ACTIVE)
+
+
+@pytest.fixture
+def draft_feedback_program(business_area: BusinessArea) -> Program:
+    return _feedback_program(business_area, DRAFT_FEEDBACK_PROGRAM_NAME, Program.DRAFT)
+
+
+@pytest.fixture
+def feedback_author() -> User:
+    return UserFactory(first_name="Fiona", last_name="Feedback")
+
+
+@pytest.fixture
+def positive_feedback(business_area: BusinessArea, feedback_author: User) -> Feedback:
+    """Feedback not linked to any programme or beneficiary."""
+    return FeedbackFactory(
+        business_area=business_area,
+        issue_type=Feedback.POSITIVE_FEEDBACK,
+        description="Positive feedback description",
+        created_by=feedback_author,
+    )
+
+
+@pytest.fixture
+def negative_feedback(business_area: BusinessArea, feedback_author: User) -> Feedback:
+    """Feedback not linked to any programme, with every optional detail filled in."""
+    return FeedbackFactory(
+        business_area=business_area,
+        issue_type=Feedback.NEGATIVE_FEEDBACK,
+        description="Negative feedback description",
+        comments="Negative feedback comment",
+        area="Abkamari",
+        language="Dari",
+        admin2=Area.objects.get(p_code="AF0103"),
+        created_by=feedback_author,
+    )
+
+
+@pytest.fixture
+def programme_feedback(feedback_program: Program, feedback_author: User) -> Feedback:
+    return FeedbackFactory(
+        business_area=feedback_program.business_area,
+        program=feedback_program,
+        issue_type=Feedback.NEGATIVE_FEEDBACK,
+        description="Programme feedback description",
+        created_by=feedback_author,
+    )
+
+
+@pytest.fixture
+def feedback_household(feedback_program: Program) -> Household:
+    """A household of three in Kabul / Shakardara, with the counts the identity check asks about."""
+    household = HouseholdFactory(
+        program=feedback_program,
+        business_area=feedback_program.business_area,
+        village="Wroclaw",
+        address="Karta-e-Mamorin",
+        admin1=Area.objects.get(p_code="AF01"),
+        admin2=Area.objects.get(p_code="AF0103"),
+        male_children_count=1,
+        female_children_count=2,
+        head_of_household__full_name=FEEDBACK_HEAD_NAME,
+        head_of_household__relationship="HEAD",
+    )
+    IndividualFactory.create_batch(
+        2,
+        household=household,
+        program=feedback_program,
+        business_area=feedback_program.business_area,
+        registration_data_import=household.registration_data_import,
+    )
+    return household

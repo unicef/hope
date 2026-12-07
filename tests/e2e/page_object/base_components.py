@@ -33,7 +33,6 @@ class BaseComponents(Common):
     nav_payment_verification = 'a[data-cy="nav-Payment Verification"]'
     nav_grievance = 'a[data-cy="nav-Grievance"]'
     nav_grievance_tickets = 'a[data-cy="nav-Grievance Tickets"]'
-    nav_grievance_dashboard = 'a[data-cy="nav-Grievance Dashboard"]'
     nav_feedback = 'a[data-cy="nav-Feedback"]'
     nav_programme_users = 'a[data-cy="nav-Programme Users"]'
     nav_activity_log = 'a[data-cy="nav-Activity Log"]'

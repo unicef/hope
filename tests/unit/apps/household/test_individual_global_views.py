@@ -1,5 +1,7 @@
 from typing import Any, Callable
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 import pytest
 from rest_framework import status
 from rest_framework.reverse import reverse
@@ -10,6 +12,7 @@ from extras.test_utils.factories import (
     AreaTypeFactory,
     BusinessAreaFactory,
     CountryFactory,
+    DataCollectingTypeFactory,
     GrievanceComplaintTicketWithoutExtrasFactory,
     GrievanceTicketFactory,
     HouseholdFactory,
@@ -44,7 +47,7 @@ from hope.apps.household.const import (
     SEVERITY_OF_DISABILITY_CHOICES,
     WORK_STATUS_CHOICE,
 )
-from hope.models import AccountType, BusinessArea, Individual, Program
+from hope.models import AccountType, BusinessArea, DataCollectingType, Individual, Program
 
 pytestmark = pytest.mark.django_db
 
@@ -243,8 +246,62 @@ def test_individual_global_list(global_context: dict, create_user_role_with_perm
             "id": str(individual.program.id),
             "name": individual.program.name,
             "code": individual.program.code,
+            "is_social_worker_program": False,
         }
         assert individual_result["last_registration_date"] == f"{individual.last_registration_date:%Y-%m-%d}"
+
+
+@pytest.fixture
+def social_worker_person(afghanistan: BusinessArea) -> Individual:
+    program = ProgramFactory(
+        business_area=afghanistan,
+        status=Program.ACTIVE,
+        name="social worker programme",
+        data_collecting_type=DataCollectingTypeFactory(type=DataCollectingType.Type.SOCIAL),
+    )
+    return HouseholdFactory(program=program, business_area=afghanistan).head_of_household
+
+
+def test_individual_global_list_flags_person_in_social_worker_program(
+    global_context: dict, social_worker_person: Individual, create_user_role_with_permissions: Callable
+) -> None:
+    ctx = global_context
+    create_user_role_with_permissions(
+        user=ctx["user"],
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=ctx["afghanistan"],
+        whole_business_area_access=True,
+    )
+
+    response = ctx["client"].get(
+        reverse("api:households:individuals-global-list", kwargs={"business_area_slug": ctx["afghanistan"].slug})
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    flags = {result["id"]: result["program"]["is_social_worker_program"] for result in response.data["results"]}
+    assert flags[str(social_worker_person.id)] is True
+    assert flags[str(ctx["ind_af1_1"].id)] is False
+
+
+def test_individual_global_list_reads_program_type_without_extra_queries(
+    global_context: dict, social_worker_person: Individual, create_user_role_with_permissions: Callable
+) -> None:
+    ctx = global_context
+    create_user_role_with_permissions(
+        user=ctx["user"],
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=ctx["afghanistan"],
+        whole_business_area_access=True,
+    )
+
+    with CaptureQueriesContext(connection) as captured:
+        response = ctx["client"].get(
+            reverse("api:households:individuals-global-list", kwargs={"business_area_slug": ctx["afghanistan"].slug})
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    # the data collecting type has to come with the main query, not one lookup per row
+    assert not [query for query in captured.captured_queries if 'FROM "core_datacollectingtype"' in query["sql"]]
 
 
 def test_individual_global_list_with_permissions_in_one_program(

@@ -43,13 +43,13 @@ grep -rhE '^\s*def test_' tests/e2e --include='test_*.py' --exclude-dir=new_sele
 | 15 | `payment_verification` | 10 | 10 | ✅ |
 | 16 | `payment_module` | 9 | 0 | ⬜ |
 | 17 | `targeting` | 21 | 0 | ⬜ |
-| 18 | `grievance/feedback` | 12 | 0 | ⬜ |
+| 18 | `grievance/feedback` | 12 | 12 | ✅ |
 | 19 | `grievance/grievance_dashboard` | 2 | 2 | ✅ |
 | 20 | `grievance/grievance_tickets` | 25 | 0 | ⬜ |
 | 21 | Old infra cleanup | – | – | ⬜ |
-| | **Total** | **152** | **85** | **56 %** |
+| | **Total** | **152** | **97** | **64 %** |
 
-`[███████████░░░░░░░░░] 85 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
+`[████████████░░░░░░░░] 97 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
 
 The new suite already has 46 test files and ~250 test functions. These do not count toward the 152.
 
@@ -150,7 +150,7 @@ Legend: `NEW <new_selenium/...>` · `COVERED <existing new test>` (verify assert
 - [x] test_programme_partners → NEW `test_programme_partners.py::test_only_partners_with_role_in_business_area_can_be_selected` + `test_edit_partner_access`
 - [x] test_edit_programme_with_rdi → NEW `test_edit_program.py::test_edit_programme_with_rdi_locks_time_series_fields` (also checks the new name and the third round are saved)
 - [x] Delete `page_object/programme_management/` and the `page_programme_management` fixture
-- [ ] `page_object/programme_details/` is still used by `filters` and `grievance/feedback`; delete it in module 18.
+- [x] `page_object/programme_details/` was still used by `filters` and `grievance/feedback`; deleted in module 18.
 
 ### 13. `generic_import/test_generic_import.py` (15) → `new_selenium/generic_import/test_generic_import_form.py`
 Already in new suite: `test_generic_import_data.py`.
@@ -231,18 +231,19 @@ Already in new suite: target population, criteria, list, permissions, status flo
 - [ ] Delete `page_object/targeting/`
 
 ### 18. `grievance/feedback/test_feedback.py` (12) → `new_selenium/grievance/test_feedback.py`
-- [ ] test_check_feedback_page → NEW
-- [ ] test_check_feedback_details_page → NEW
-- [ ] test_create_feedback_mandatory_fields → NEW (keep the parametrize)
-- [ ] test_create_feedback_optional_fields → NEW (keep the parametrize)
-- [ ] test_check_feedback_filtering_by_chosen_programme → NEW
-- [ ] test_create_feedback_with_household → NEW, parametrize household / household+individual / individual
-- [ ] test_create_feedback_with_household_and_individual → NEW (param)
-- [ ] test_create_feedback_with_individual → NEW (param)
-- [ ] test_edit_feedback → NEW
-- [ ] test_create_linked_ticket → NEW
-- [ ] test_feedback_errors → NEW
-- [ ] test_feedback_identity_verification → NEW
+- [x] test_check_feedback_page → NEW `test_feedback_list_shows_feedbacks` (also checks the rows of two factory feedbacks)
+- [x] test_check_feedback_details_page → NEW `test_feedback_details_shows_feedback` (asserts every detail of a factory feedback)
+- [x] test_create_feedback_mandatory_fields → NEW `test_create_feedback_without_beneficiary[positive|negative]`
+- [x] test_create_feedback_optional_fields → NEW (same params: it was the same flow as the mandatory-fields test)
+- [x] test_check_feedback_filtering_by_chosen_programme → NEW `test_programme_feedback_list_shows_only_programme_feedback` + `test_feedback_list_of_programme_without_feedback_is_empty` (the feedback gets its programme from the factory; setting it in the UI is covered by `test_edit_feedback`)
+- [x] test_create_feedback_with_household → NEW `test_create_feedback_linked_to_beneficiary[household]`
+- [x] test_create_feedback_with_household_and_individual → NEW `…[household-and-member]`
+- [x] test_create_feedback_with_individual → NEW `…[member]` (picks only the member; the old test picked a household first, the same as the case above)
+- [x] test_edit_feedback → NEW `test_edit_feedback` (sets an active programme instead of a draft one)
+- [x] test_create_linked_ticket → NEW `test_create_linked_ticket_from_feedback`
+- [x] test_feedback_errors → NEW `test_create_feedback_shows_required_errors` (also checks the issue type error)
+- [x] test_feedback_identity_verification → NEW `test_identity_verification_shows_household_and_member_data`
+- [x] Delete `page_object/grievance/feedback.py`, `new_feedback.py`, `details_feedback_page.py`, `page_object/programme_details/` and the `page_feedback` / `page_feedback_details` / `page_new_feedback` / `page_programme_details` fixtures
 
 ### 19. `grievance/grievance_dashboard/test_grievance_dashboard.py` (2) → `new_selenium/grievance/test_grievance_dashboard.py`
 - [x] test_smoke_grievance_dashboard → NEW `test_grievance_dashboard_shows_ticket_counts_and_resolution` (7 factory tickets instead of 100, with the same user/system and open/closed split and a non-integer average; dates set with `update()` instead of switching off `auto_now`)
