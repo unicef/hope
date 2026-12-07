@@ -17,7 +17,9 @@ Both kinds need the same setup and run with the same commands below.
 - [bun](https://bun.sh) for building the frontend
 - Google Chrome (SeleniumBase downloads a matching chromedriver itself)
 - Docker, for Postgres, Redis and Elasticsearch
-- macOS only: the PDF libraries WeasyPrint loads at import time:
+- macOS on Apple Silicon: the PDF libraries WeasyPrint loads when Django starts. Homebrew puts them
+  in `/opt/homebrew/lib`, which the dynamic loader doesn't search by default, so export the path
+  too (e.g. in `.envrc`; tox passes it through):
 
   ```bash
   brew install pango
