@@ -484,7 +484,7 @@ def referral_ticket(referral_program: Program) -> GrievanceTicket:
         priority=PRIORITY_MEDIUM,
         urgency=URGENCY_URGENT,
         household_unicef_id=household.unicef_id,
-        admin2=AreaFactory(name="Shakardara"),
+        admin2=AreaFactory(p_code="AF0103"),
         area="Village 1",
         language="English | English",
         description="Test 4",
@@ -523,7 +523,7 @@ def new_referral(referral_program: Program) -> GrievanceTicket:
 
 
 @pytest.fixture
-def social_worker_referral(social_worker_program: Program, me: User) -> GrievanceTicket:
+def social_worker_referral(social_worker_program: Program) -> GrievanceTicket:
     """A referral about one person in a social worker programme; its Target ID is that person."""
     household = HouseholdFactory(program=social_worker_program, business_area=social_worker_program.business_area)
     household.refresh_from_db()
@@ -533,7 +533,6 @@ def social_worker_referral(social_worker_program: Program, me: User) -> Grievanc
         priority=PRIORITY_HIGH,
         urgency=URGENCY_VERY_URGENT,
         household_unicef_id=household.unicef_id,
-        assigned_to=me,
     )
     TicketReferralDetailsFactory(ticket=ticket, individual=household.head_of_household)
     return ticket

@@ -36,7 +36,6 @@ def assert_labels(browser: HopeTestBrowser, labels: dict[str, str]) -> None:
 def test_referral_details(
     login: HopeTestBrowser,
     referral_ticket: GrievanceTicket,
-    system_generated_ticket: GrievanceTicket,
     programme: str,
     id_labels: dict[str, str],
 ) -> None:

@@ -66,11 +66,17 @@ def test_ticket_list_shows_tickets_and_bulk_actions(
 
 
 @pytest.mark.parametrize(
-    ("button", "option", "shown_text", "field", "saved_value"),
+    ("button", "option", "shown_text", "saved"),
     [
-        pytest.param("Assign", "test@example.com", "Assigned", "status", GrievanceTicket.STATUS_ASSIGNED, id="assign"),
-        pytest.param("Set priority", "Medium", "Medium", "priority", PRIORITY_MEDIUM, id="set-priority"),
-        pytest.param("Set Urgency", "Urgent", "Urgent", "urgency", URGENCY_URGENT, id="set-urgency"),
+        pytest.param(
+            "Assign",
+            "test@example.com",
+            "Assigned",
+            {"status": GrievanceTicket.STATUS_ASSIGNED, "assigned_to__email": "test@example.com"},
+            id="assign",
+        ),
+        pytest.param("Set priority", "Medium", "Medium", {"priority": PRIORITY_MEDIUM}, id="set-priority"),
+        pytest.param("Set Urgency", "Urgent", "Urgent", {"urgency": URGENCY_URGENT}, id="set-urgency"),
     ],
 )
 def test_bulk_action_updates_selected_tickets(
@@ -79,8 +85,7 @@ def test_bulk_action_updates_selected_tickets(
     button: str,
     option: str,
     shown_text: str,
-    field: str,
-    saved_value: int,
+    saved: dict[str, object],
 ) -> None:
     ticket_ids = sorted(ticket.unicef_id for ticket in unassigned_referrals)
 
@@ -96,4 +101,4 @@ def test_bulk_action_updates_selected_tickets(
     login.wait_for_element_absent('button[data-cy="button-save"]')
     login.wait_for_text(shown_text, TICKET_ROW)
     assert [shown_text in row.text.split("\n") for row in login.find_elements(TICKET_ROW)] == [True] * 4
-    assert set(GrievanceTicket.objects.values_list(field, flat=True)) == {saved_value}
+    assert set(GrievanceTicket.objects.values_list(*saved)) == {tuple(saved.values())}
