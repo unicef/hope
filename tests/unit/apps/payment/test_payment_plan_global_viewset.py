@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Callable
 
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -8,11 +8,11 @@ from rest_framework import status
 
 from extras.test_utils.factories.account import PartnerFactory, UserFactory
 from extras.test_utils.factories.core import BusinessAreaFactory
-from extras.test_utils.factories.household import HouseholdFactory, IndividualFactory
+from extras.test_utils.factories.household import HouseholdFactory, IndividualFactory, PendingIndividualFactory
 from extras.test_utils.factories.payment import PaymentFactory, PaymentPlanFactory
 from extras.test_utils.factories.program import ProgramFactory
 from hope.apps.account.permissions import Permissions
-from hope.models import PaymentPlan, Program
+from hope.models import BusinessArea, Individual, PaymentPlan, Program
 
 pytestmark = pytest.mark.django_db
 
@@ -689,3 +689,343 @@ def test_payment_plan_global_list_reads_program_type_without_extra_queries(
     assert response.status_code == status.HTTP_200_OK
     assert len(response.data["results"]) == 2
     assert not [query for query in captured.captured_queries if 'FROM "core_datacollectingtype"' in query["sql"]]
+
+
+def _global_url(afghanistan: BusinessArea) -> str:
+    return reverse("api:payments:payment-plans-global-list", kwargs={"business_area_slug": afghanistan.slug})
+
+
+@pytest.fixture
+def user() -> Any:
+    return UserFactory(partner=PartnerFactory(name="TestPartner"))
+
+
+@pytest.fixture
+def client(api_client: Callable, user: Any) -> Any:
+    return api_client(user)
+
+
+@pytest.fixture
+def id_search_program(afghanistan: BusinessArea) -> Program:
+    return ProgramFactory(business_area=afghanistan, status=Program.ACTIVE)
+
+
+@pytest.fixture
+def searched_hoh(afghanistan: BusinessArea, id_search_program: Program) -> Individual:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    return IndividualFactory(household=household, unicef_id="IND-99-0000.0001")
+
+
+@pytest.fixture
+def plan_with_two_payments_of_searched_hoh(id_search_program: Program, searched_hoh: Individual) -> PaymentPlan:
+    # two payments with one head: the old join returned the plan once per payment
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(
+        parent=payment_plan, household=searched_hoh.household, head_of_household=searched_hoh, collector=searched_hoh
+    )
+    PaymentFactory(parent=payment_plan, head_of_household=searched_hoh, collector=searched_hoh)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_with_searched_id_in_hoh_text_field(request: Any, searched_hoh: Individual) -> PaymentPlan:
+    # IND- narrows the search to unicef_id, so a head whose name or phone contains the ID must not match.
+    program = searched_hoh.program
+    household = HouseholdFactory(program=program, business_area=program.business_area)
+    head = IndividualFactory(household=household, **{request.param: f"x {searched_hoh.unicef_id} x"})
+    payment_plan = PaymentPlanFactory(program_cycle=program.cycles.first(), status=PaymentPlan.Status.ACCEPTED)
+    PaymentFactory(parent=payment_plan, household=household, head_of_household=head, collector=head)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_with_searched_id_in_hoh_name(afghanistan: BusinessArea, id_search_program: Program) -> PaymentPlan:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    head = IndividualFactory(household=household, full_name="x IND-99-0000.0001 x")
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plan, household=household, head_of_household=head, collector=head)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_with_hoh_named_like_id_prefix(afghanistan: BusinessArea, id_search_program: Program) -> PaymentPlan:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    head = IndividualFactory(household=household, full_name="Jan IND-Kowalski")
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plan, household=household, head_of_household=head, collector=head)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_of_searched_hoh_copy_in_finished_program(afghanistan: BusinessArea, searched_hoh: Individual) -> PaymentPlan:
+    program = ProgramFactory(business_area=afghanistan, status=Program.FINISHED)
+    household = HouseholdFactory(program=program, business_area=afghanistan)
+    head = IndividualFactory(household=household, unicef_id=searched_hoh.unicef_id)
+    payment_plan = PaymentPlanFactory(program_cycle=program.cycles.first(), status=PaymentPlan.Status.ACCEPTED)
+    PaymentFactory(parent=payment_plan, household=household, head_of_household=head, collector=head)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_of_removed_hoh(afghanistan: BusinessArea, id_search_program: Program) -> PaymentPlan:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    head = IndividualFactory(household=household, unicef_id="IND-99-0000.0002", is_removed=True)
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plan, household=household, head_of_household=head, collector=head)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_of_pending_hoh(afghanistan: BusinessArea, id_search_program: Program) -> PaymentPlan:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    head = PendingIndividualFactory(household=household, unicef_id="IND-99-0000.0003")
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plan, household=household, head_of_household=head, collector=head)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_with_removed_payment_of_hoh(afghanistan: BusinessArea, id_search_program: Program) -> PaymentPlan:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    head = IndividualFactory(household=household, unicef_id="IND-99-0000.0004")
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plan, household=household, head_of_household=head, collector=head, is_removed=True)
+    return payment_plan
+
+
+@pytest.mark.parametrize(
+    ("permissions", "expected_status"),
+    [
+        ([], status.HTTP_403_FORBIDDEN),
+        ([Permissions.PM_VIEW_LIST], status.HTTP_200_OK),
+    ],
+)
+def test_search_payment_plan_by_individual_unicef_id_permissions(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_hoh: PaymentPlan,
+    searched_hoh: Individual,
+    permissions: list,
+    expected_status: int,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=permissions, business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+
+    assert response.status_code == expected_status
+
+
+def test_search_payment_plan_by_hoh_unicef_id_returns_plan_once(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_hoh: PaymentPlan,
+    searched_hoh: Individual,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_hoh.id)]
+
+
+@pytest.mark.parametrize(
+    "plan_with_searched_id_in_hoh_text_field",
+    ["full_name", "given_name", "family_name_latin", "phone_no"],
+    indirect=True,
+)
+def test_search_payment_plan_by_individual_unicef_id_ignores_id_in_hoh_name_or_phone(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_hoh: PaymentPlan,
+    searched_hoh: Individual,
+    plan_with_searched_id_in_hoh_text_field: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_hoh.id)]
+
+
+@pytest.mark.parametrize("truncated_id", ["IND-9", "IND-99-0000", "IND-99-0000.00"])
+def test_search_payment_plan_by_truncated_individual_unicef_id_returns_nothing(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_searched_id_in_hoh_name: PaymentPlan,
+    truncated_id: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # the head's name contains every truncated id: equality on unicef_id must not fall back to the text search
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": truncated_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+
+
+@pytest.mark.parametrize("value", ["IND-", "IND-Kowal"])
+def test_search_payment_plan_by_id_prefix_without_digit_searches_hoh_names(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_hoh_named_like_id_prefix: PaymentPlan,
+    value: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": value})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_hoh_named_like_id_prefix.id)]
+
+
+def test_search_payment_plan_by_individual_unicef_id_returns_plans_of_copies_in_all_programs(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_hoh: PaymentPlan,
+    searched_hoh: Individual,
+    plan_of_searched_hoh_copy_in_finished_program: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert {r["id"] for r in response.data["results"]} == {
+        str(plan_with_two_payments_of_searched_hoh.id),
+        str(plan_of_searched_hoh_copy_in_finished_program.id),
+    }
+
+
+def test_search_payment_plan_by_individual_unicef_id_with_active_programs_only_returns_active_copy(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_hoh: PaymentPlan,
+    searched_hoh: Individual,
+    plan_of_searched_hoh_copy_in_finished_program: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(
+        _global_url(afghanistan), {"office_search": searched_hoh.unicef_id, "active_programs_only": "true"}
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_hoh.id)]
+
+
+def test_search_payment_plan_by_removed_hoh_unicef_id_returns_plan(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_of_removed_hoh: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # a join over a foreign key ignores the default manager's is_removed filter
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "IND-99-0000.0002"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_of_removed_hoh.id)]
+
+
+def test_search_payment_plan_by_pending_hoh_unicef_id_returns_plan(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_of_pending_hoh: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "IND-99-0000.0003"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_of_pending_hoh.id)]
+
+
+def test_search_payment_plan_by_hoh_unicef_id_returns_plan_with_only_removed_payment_of_hoh(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_removed_payment_of_hoh: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # the payment_items join ignored Payment's is_removed filter; the ID path keeps that
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "IND-99-0000.0004"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_removed_payment_of_hoh.id)]
+
+
+def test_search_payment_plan_by_individual_unicef_id_query_count_and_no_like_or_distinct(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_hoh: PaymentPlan,
+    searched_hoh: Individual,
+    create_user_role_with_permissions: Callable,
+    django_assert_num_queries: Any,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    with django_assert_num_queries(13) as captured:
+        response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "LIKE" not in " ".join(q["sql"] for q in captured.captured_queries)
+    page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
+    assert len(page_queries) == 1
+    assert "DISTINCT" not in page_queries[0]
