@@ -144,9 +144,6 @@ class BaseComponents(Common):
     def get_nav_grievance_tickets(self) -> WebElement:
         return self.wait_for(self.nav_grievance_tickets)
 
-    def get_nav_grievance_dashboard(self) -> WebElement:
-        return self.wait_for(self.nav_grievance_dashboard)
-
     def get_nav_feedback(self) -> WebElement:
         return self.wait_for(self.nav_feedback)
 

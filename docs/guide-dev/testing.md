@@ -118,6 +118,8 @@ e2e).
 ### E2E selectors
 
 - Don't use xpath.
+- Assert displayed values with `assert_exact_text` on a selector that holds only the value (not a container that also
+  holds a label). Use `assert_text` (substring) only for long prose, and `wait_for_text` only to wait.
 - Don't use `sleep` in tests.
 - Remove constants, move selectors directly to the tests.
 - Don't search twice for the object. Save it somewhere instead.
