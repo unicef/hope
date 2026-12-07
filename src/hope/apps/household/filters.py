@@ -527,11 +527,15 @@ class HouseholdOfficeSearchFilter(OfficeSearchFilterMixin, HouseholdFilter):
     def filter_by_household_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(unicef_id=unicef_id)
 
+    def filter_by_individual_unicef_id_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+        return queryset.filter(
+            pk__in=Individual.all_objects.filter(unicef_id=unicef_id).values_list("household_id", flat=True)
+        )
+
     def filter_by_individual_for_office_search(self, queryset: QuerySet, value: str) -> QuerySet:
-        """Filter households by individual UNICEF ID, phone number or name."""
+        """Filter households by individual phone number or name."""
         q_filters = (
-            Q(individuals__unicef_id=value)
-            | Q(individuals__phone_no__icontains=value)
+            Q(individuals__phone_no__icontains=value)
             | Q(individuals__phone_no_alternative__icontains=value)
             | Q(individuals__full_name__icontains=value)
             | Q(individuals__given_name__icontains=value)
