@@ -195,24 +195,12 @@ def test_feature_scenario(login: HopeTestBrowser) -> None:
 
 ## Running Tests
 
+Setup and run commands are in `README.md` (section 5). To watch a test, drop `--headless`; add
+SeleniumBase's `--demo` to slow it down and highlight each action:
+
 ```bash
-# Run SeleniumBase tests
-tox -e tests -- tests/e2e/new_selenium/
-
-# Single test file
-tox -e tests -- tests/e2e/new_selenium/program_details/test_create_program.py
-
-# Single test
-tox -e tests -- tests/e2e/new_selenium/program_details/test_create_program.py::test_name
-
-# Visible browser
-tox -e tests -- tests/e2e/new_selenium/ --headed
-
-# Slow mode (demo)
-tox -e tests -- tests/e2e/new_selenium/ --headed --demo
+tox -e tests -- pytest tests/e2e/new_selenium/program_details/test_create_program.py --demo --no-migrations --create-db
 
 # Lint after changes
 tox -e lint
 ```
-
-tox runs: `pytest -q --create-db --no-migrations --dist=loadgroup {posargs:tests}`

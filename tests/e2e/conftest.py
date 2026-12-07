@@ -22,19 +22,15 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
-from e2e.page_object.grievance.details_feedback_page import FeedbackDetailsPage
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
-from e2e.page_object.grievance.feedback import Feedback
 from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
-from e2e.page_object.grievance.new_feedback import NewFeedback
 from e2e.page_object.grievance.new_ticket import NewTicket
 from e2e.page_object.payment_module.new_payment_plan import NewPaymentPlan
 from e2e.page_object.payment_module.payment_module import PaymentModule
 from e2e.page_object.payment_module.payment_module_details import PaymentModuleDetails
 from e2e.page_object.payment_module.program_cycle import ProgramCyclePage
 from e2e.page_object.payment_module.program_cycle_details import ProgramCycleDetailsPage
-from e2e.page_object.programme_details.programme_details import ProgrammeDetails
 from e2e.page_object.programme_population.households import Households
 from e2e.page_object.programme_population.households_details import HouseholdsDetails
 from e2e.page_object.programme_population.individuals import Individuals
@@ -374,28 +370,8 @@ def login(browser: Chrome) -> Chrome:
 
 
 @pytest.fixture
-def page_programme_details(request: FixtureRequest, browser: Chrome) -> ProgrammeDetails:
-    return ProgrammeDetails(browser)
-
-
-@pytest.fixture
-def page_feedback(request: FixtureRequest, browser: Chrome) -> Feedback:
-    return Feedback(browser)
-
-
-@pytest.fixture
 def page_grievance_tickets(request: FixtureRequest, browser: Chrome) -> GrievanceTickets:
     return GrievanceTickets(browser)
-
-
-@pytest.fixture
-def page_feedback_details(request: FixtureRequest, browser: Chrome) -> FeedbackDetailsPage:
-    return FeedbackDetailsPage(browser)
-
-
-@pytest.fixture
-def page_new_feedback(request: FixtureRequest, browser: Chrome) -> NewFeedback:
-    return NewFeedback(browser)
 
 
 @pytest.fixture
