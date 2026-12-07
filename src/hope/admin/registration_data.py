@@ -103,6 +103,9 @@ class RegistrationDataImportAdmin(ViewOnUiMixin, AdminAutoCompleteSearchMixin, H
     def get_queryset(self, request: HttpRequest) -> QuerySet:
         return super().get_queryset(request).select_related("business_area", "program", "imported_by")
 
+    def has_delete_permission(self, request: HttpRequest, obj: RegistrationDataImport | None = None) -> bool:
+        return False
+
     def frontend_url(self, obj: RegistrationDataImport) -> str | None:
         return f"/{obj.business_area.slug}/programs/{obj.program.code}/registration-data-import/{obj.id}"
 
