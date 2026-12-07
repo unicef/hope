@@ -35268,6 +35268,10 @@
                         "address": {
                             "type": "string"
                         },
+                        "zip_code": {
+                            "type": "string",
+                            "nullable": true
+                        },
                         "female_age_group_0_5_count": {
                             "type": "integer"
                         },
@@ -36869,6 +36873,11 @@
                         },
                         "address": {
                             "type": "string",
+                            "description": "People update"
+                        },
+                        "zip_code": {
+                            "type": "string",
+                            "nullable": true,
                             "description": "People update"
                         },
                         "village": {

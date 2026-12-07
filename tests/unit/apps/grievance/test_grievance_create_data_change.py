@@ -1000,6 +1000,15 @@ def test_people_update_fields_offered_in_the_picker_are_accepted_by_the_serializ
     assert offered - set(IndividualUpdateDataSerializer().fields) == set()
 
 
+@pytest.mark.parametrize("serializer_class", [HouseholdUpdateDataSerializer, IndividualUpdateDataSerializer])
+def test_data_change_serializer_accepts_zip_code(serializer_class: Any, django_assert_num_queries: Any) -> None:
+    serializer = serializer_class(data={"zip_code": "NEW456"})
+
+    with django_assert_num_queries(0):
+        assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data["zip_code"] == "NEW456"
+
+
 @pytest.mark.parametrize(
     ("field", "value", "expected_error"),
     [

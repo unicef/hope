@@ -260,7 +260,7 @@ CORE_FIELDS_ATTRIBUTES = [
         "choices": [],
         "associated_with": _HOUSEHOLD,
         "xlsx_field": "zip_code_h_c",
-        "scope": [Scope.XLSX, Scope.XLSX_PEOPLE],
+        "scope": [Scope.XLSX, Scope.XLSX_PEOPLE, Scope.HOUSEHOLD_UPDATE, Scope.PEOPLE_UPDATE],
     },
     {
         "id": "c53ea58b-e7cf-4bf3-82d0-dec41f66ef3a",

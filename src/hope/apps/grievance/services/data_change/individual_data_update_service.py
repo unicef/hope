@@ -59,6 +59,24 @@ from hope.models import Account, Country, Document, Household, Individual, Indiv
 # core field names picked in the UI that differ from the model attribute they update
 INDIVIDUAL_FIELD_NAME_MAP = {"ind_identification_key": "identification_key"}
 HOUSEHOLD_FIELD_NAME_MAP = {"hh_identification_key": "identification_key"}
+PEOPLE_UPDATE_HOUSEHOLD_FIELDS = (
+    "consent",
+    "residence_status",
+    "country_origin",
+    "country",
+    "address",
+    "zip_code",
+    "village",
+    "currency",
+    "unhcr_id",
+    "name_enumerator",
+    "org_enumerator",
+    "org_name_enumerator",
+    "registration_method",
+    *ADMIN_AREA_FIELDS,
+    "consent_sign",
+    "hh_identification_key",
+)
 
 
 def _validate_identification_key(model: type[Household] | type[Individual], obj: Any, key: str | None) -> None:
@@ -67,9 +85,19 @@ def _validate_identification_key(model: type[Household] | type[Individual], obj:
 
 
 def _get_previous_value(individual: Individual, field: str) -> Any:
-    if field in ADMIN_AREA_FIELDS:
-        return get_admin_area_p_code(individual.household, field) if individual.household else None
-    current_value = getattr(individual, INDIVIDUAL_FIELD_NAME_MAP.get(field, field), None)
+    if field in PEOPLE_UPDATE_HOUSEHOLD_FIELDS:
+        household = individual.household
+        if household is None:
+            return None
+        if field in ADMIN_AREA_FIELDS:
+            return get_admin_area_p_code(household, field)
+        current_value = getattr(household, HOUSEHOLD_FIELD_NAME_MAP.get(field, field))
+        if field in ("country", "country_origin"):
+            current_value = current_value.iso_code3 if current_value else None
+        elif field == "currency":
+            current_value = current_value.code if current_value else None
+    else:
+        current_value = getattr(individual, INDIVIDUAL_FIELD_NAME_MAP.get(field, field), None)
     if isinstance(current_value, datetime | date):
         return current_value.isoformat()
     if field in ("phone_no", "phone_no_alternative", "payment_delivery_phone_no"):
@@ -258,26 +286,9 @@ class IndividualDataUpdateService(DataChangeService):
         Account.validate_uniqueness(accounts_to_create)
 
     def _update_household_fields(self, household: Household | None, only_approved_data: dict) -> None:
-        hh_fields = [
-            "consent",
-            "residence_status",
-            "country_origin",
-            "country",
-            "address",
-            "village",
-            "currency",
-            "unhcr_id",
-            "name_enumerator",
-            "org_enumerator",
-            "org_name_enumerator",
-            "registration_method",
-            *ADMIN_AREA_FIELDS,
-            "consent_sign",
-            "hh_identification_key",
-        ]
         hh_approved_data = {
             HOUSEHOLD_FIELD_NAME_MAP.get(hh_f, hh_f): only_approved_data.pop(hh_f)
-            for hh_f in hh_fields
+            for hh_f in PEOPLE_UPDATE_HOUSEHOLD_FIELDS
             if hh_f in only_approved_data
         }
         if hh_approved_data:

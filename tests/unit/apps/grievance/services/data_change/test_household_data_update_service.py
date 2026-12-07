@@ -1197,3 +1197,58 @@ def test_close_household_update_applies_admin_level_change(
     assert household_with_admin_areas.admin2 == admin_area_hierarchy["new_admin2"]
     assert household_with_admin_areas.admin3 is None
     assert household_with_admin_areas.admin4 is None
+
+
+@pytest.fixture
+def household_with_zip_code(program: Program) -> Household:
+    return HouseholdFactory(
+        program=program,
+        business_area=program.business_area,
+        create_role=False,
+        zip_code="OLD123",
+    )
+
+
+@pytest.fixture
+def approved_household_zip_code_ticket(
+    data_change_ticket: GrievanceTicket, household_with_zip_code: Household
+) -> GrievanceTicket:
+    TicketHouseholdDataUpdateDetailsFactory(
+        ticket=data_change_ticket,
+        household=household_with_zip_code,
+        household_data={"zip_code": {"value": "NEW456", "approve_status": True}},
+    )
+    return data_change_ticket
+
+
+def test_save_household_zip_code_records_previous_value(
+    household_with_zip_code: Household, data_change_ticket: GrievanceTicket
+) -> None:
+    service = HouseholdDataUpdateService(
+        data_change_ticket,
+        {
+            "issue_type": {
+                "household_data_update_issue_type_extras": {
+                    "household": household_with_zip_code,
+                    "household_data": {"zip_code": "NEW456"},
+                }
+            }
+        },
+    )
+
+    ticket = service.save()[0]
+
+    assert ticket.ticket_details.household_data["zip_code"] == {
+        "value": "NEW456",
+        "approve_status": False,
+        "previous_value": "OLD123",
+    }
+
+
+def test_close_household_update_applies_zip_code(
+    approved_household_zip_code_ticket: GrievanceTicket, household_with_zip_code: Household, user: User
+) -> None:
+    HouseholdDataUpdateService(approved_household_zip_code_ticket, {}).close(user)
+
+    household_with_zip_code.refresh_from_db()
+    assert household_with_zip_code.zip_code == "NEW456"

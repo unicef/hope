@@ -26,9 +26,12 @@ from extras.test_utils.factories import (
     UserFactory,
 )
 from hope.apps.grievance.models import GrievanceTicket
-from hope.apps.grievance.services.data_change.individual_data_update_service import IndividualDataUpdateService
+from hope.apps.grievance.services.data_change.individual_data_update_service import (
+    IndividualDataUpdateService,
+    _get_previous_value,
+)
 from hope.apps.household.api.caches import get_household_list_program_key, get_individual_list_program_key
-from hope.models import Currency, Document
+from hope.models import Currency, Document, Individual
 
 pytestmark = [
     pytest.mark.usefixtures("mock_elasticsearch"),
@@ -576,6 +579,7 @@ def test_update_people_individual_hh_plain_fields(
         "consent",
         "residence_status",
         "address",
+        "zip_code",
         "village",
         "unhcr_id",
         "name_enumerator",
@@ -587,6 +591,7 @@ def test_update_people_individual_hh_plain_fields(
         "consent": None,
         "residence_status": "HOST",
         "address": "Test Address ABC",
+        "zip_code": "NEW456",
         "village": "El Paso",
         "unhcr_id": "random_unhcr_id_123",
         "name_enumerator": "test_name",
@@ -902,3 +907,74 @@ def test_close_people_update_applies_admin_level_change(
     household.refresh_from_db()
     assert household.admin1 == people_admin_areas["admin1"]
     assert household.admin2 == people_admin_areas["new_admin2"]
+
+
+@pytest.fixture
+def update_context_with_zip_code(update_context: dict[str, Any]) -> dict[str, Any]:
+    household = update_context["household"]
+    household.zip_code = "OLD123"
+    household.save(update_fields=["zip_code"])
+    return update_context
+
+
+def test_update_people_zip_code_records_household_previous_value(update_context_with_zip_code: dict[str, Any]) -> None:
+    service = IndividualDataUpdateService(
+        update_context_with_zip_code["ticket"],
+        {"individual_data_update_issue_type_extras": {"individual_data": {"zip_code": "NEW456"}}},
+    )
+
+    ticket = service.update()
+
+    assert ticket.individual_data_update_ticket_details.individual_data["zip_code"] == {
+        "value": "NEW456",
+        "approve_status": False,
+        "previous_value": "OLD123",
+    }
+
+
+@pytest.fixture
+def update_context_with_household_previous_values(
+    update_context_with_zip_code: dict[str, Any], hh_field_reference_data: None
+) -> dict[str, Any]:
+    household = update_context_with_zip_code["household"]
+    household.address = "Old address"
+    household.identification_key = "HH-OLD-KEY"
+    household.consent_sign = "consent/old-signature.jpg"
+    household.save(update_fields=["address", "identification_key", "consent_sign"])
+    return update_context_with_zip_code
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("address", "Old address"),
+        ("zip_code", "OLD123"),
+        ("hh_identification_key", "HH-OLD-KEY"),
+        ("country", "ICO"),
+        ("country_origin", "ICO"),
+        ("currency", "USD"),
+        ("consent_sign", "consent/old-signature.jpg"),
+    ],
+)
+def test_people_update_previous_value_comes_from_household(
+    update_context_with_household_previous_values: dict[str, Any],
+    field: str,
+    expected: str,
+    django_assert_num_queries: Any,
+) -> None:
+    individual = Individual.objects.select_related(
+        "household__country", "household__country_origin", "household__currency"
+    ).get(pk=update_context_with_household_previous_values["individual"].pk)
+
+    with django_assert_num_queries(0):
+        assert _get_previous_value(individual, field) == expected
+
+
+def test_people_update_household_previous_value_is_none_without_household(
+    update_context: dict[str, Any], django_assert_num_queries: Any
+) -> None:
+    individual = update_context["individual"]
+    individual.household = None
+
+    with django_assert_num_queries(0):
+        assert _get_previous_value(individual, "zip_code") is None

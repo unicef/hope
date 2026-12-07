@@ -14,7 +14,7 @@ import {
   ResponsiveGridContainer,
   responsiveValue,
 } from 'src/responsive';
-import { isAdminLevel } from '../utils/helpers';
+import { isPeopleUpdateHouseholdField } from '../utils/helpers';
 
 export interface EditPeopleDataChangeFieldRowProps {
   fields: any[];
@@ -37,7 +37,7 @@ export const EditPeopleDataChangeFieldRow = ({
   const location = useLocation();
   const isEditTicket = location.pathname.indexOf('edit-ticket') !== -1;
   const field = fields.find((item) => item.name === itemValue.fieldName);
-  const isAdminAreaField = isAdminLevel(itemValue.fieldName);
+  const isHouseholdField = isPeopleUpdateHouseholdField(itemValue.fieldName);
   const [, , helpers] = useField(
     `individualDataUpdateFields[${index}].isFlexField`,
   );
@@ -78,8 +78,8 @@ export const EditPeopleDataChangeFieldRow = ({
         <CurrentValue
           field={field}
           value={
-            isAdminAreaField
-              ? individual.household?.[itemValue.fieldName]
+            isHouseholdField
+              ? individual.household?.[camelCase(itemValue.fieldName)]
               : !field?.isFlexField
                 ? individual[camelCase(itemValue.fieldName)]
                 : individual.flexFields[itemValue.fieldName]

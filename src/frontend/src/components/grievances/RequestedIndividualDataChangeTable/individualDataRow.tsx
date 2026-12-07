@@ -8,7 +8,7 @@ import { CurrentValue } from './CurrentValue';
 import { NewValue } from './NewValue';
 import type { ReactElement } from 'react';
 import { snakeCase } from 'lodash';
-import { isAdminLevel } from '../utils/helpers';
+import { isPeopleUpdateHouseholdField } from '../utils/helpers';
 
 const GreenIcon = styled.div`
   color: #28cb15;
@@ -49,8 +49,8 @@ export const individualDataRow = (
 
   const individualValue = field?.isFlexField
     ? individual?.flexFields[row[0]]
-    : isAdminLevel(row[0])
-      ? individual?.household?.[row[0]]
+    : isPeopleUpdateHouseholdField(snakeCase(row[0]))
+      ? individual?.household?.[camelCase(row[0])]
       : isCountryFieldName
         ? countriesDict[individual?.[camelCase(fieldName)]]
         : individual?.[camelCase(fieldName)];

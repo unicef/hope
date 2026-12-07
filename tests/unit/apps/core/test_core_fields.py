@@ -165,3 +165,12 @@ def test_admin_level_labels_match_rdi(change_scope: Scope, rdi_scope: Scope, sub
 
     assert data_change_fields[field_name]["label"]["English(EN)"] == expected_label
     assert rdi_fields[field_name]["label"]["English(EN)"] == expected_label
+
+
+@pytest.mark.parametrize("change_scope", [Scope.HOUSEHOLD_UPDATE, Scope.PEOPLE_UPDATE])
+def test_zip_code_data_change_label_matches_rdi(change_scope: Scope) -> None:
+    rdi_field = next(field for field in FieldFactory.from_scope(Scope.XLSX_PEOPLE) if field["name"] == "zip_code")
+    change_field = next(field for field in FieldFactory.from_scope(change_scope) if field["name"] == "zip_code")
+
+    assert change_field["associated_with"] == "Household"
+    assert change_field["label"]["English(EN)"] == rdi_field["label"]["English(EN)"] == "Zip code"

@@ -30,8 +30,16 @@ export const getIndexForId = (array, id?: string): number => {
   return index !== -1 ? index : 0;
 };
 
-export const isAdminLevel = (fieldName?: string): boolean =>
-  ['admin1', 'admin2', 'admin3', 'admin4'].includes(fieldName || '');
+const PEOPLE_UPDATE_HOUSEHOLD_FIELDS = [
+  'admin1',
+  'admin2',
+  'admin3',
+  'admin4',
+  'zip_code',
+];
+
+export const isPeopleUpdateHouseholdField = (fieldName?: string): boolean =>
+  PEOPLE_UPDATE_HOUSEHOLD_FIELDS.includes(fieldName || '');
 
 export const getSelectOneDisplayValue = (
   value,

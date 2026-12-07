@@ -394,6 +394,7 @@ class HouseholdUpdateDataSerializer(serializers.Serializer):
     country = serializers.CharField(required=False)
     size = serializers.IntegerField(required=False, min_value=0)
     address = serializers.CharField(required=False, max_length=1024)
+    zip_code = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=12)
     female_age_group_0_5_count = serializers.IntegerField(required=False, min_value=0)
     female_age_group_6_11_count = serializers.IntegerField(required=False, min_value=0)
     female_age_group_12_17_count = serializers.IntegerField(required=False, min_value=0)
@@ -568,6 +569,9 @@ class IndividualUpdateDataSerializer(serializers.Serializer):
     country_origin = serializers.CharField(required=False, help_text="People update")
     country = serializers.CharField(required=False, help_text="People update")
     address = serializers.CharField(required=False, max_length=1024, help_text="People update")
+    zip_code = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=12, help_text="People update"
+    )
     village = serializers.CharField(required=False, max_length=250, help_text="People update")
     currency = serializers.CharField(required=False, help_text="People update")
     unhcr_id = serializers.CharField(required=False, max_length=250, help_text="People update")
