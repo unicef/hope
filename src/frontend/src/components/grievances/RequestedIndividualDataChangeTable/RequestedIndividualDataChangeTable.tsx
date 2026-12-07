@@ -12,11 +12,14 @@ import { AccountToEditTable } from './AccountToEditTable';
 import { AccountTable } from './AccountTable';
 import type { GrievanceTicketDetail } from '@restgenerated/models/GrievanceTicketDetail';
 import type { FieldAttribute } from '@restgenerated/models/FieldAttribute';
+import type { ProgramDetail } from '@restgenerated/models/ProgramDetail';
+import { DataCollectingTypeTypeEnum } from '@restgenerated/models/DataCollectingTypeTypeEnum';
 import { useQuery } from '@tanstack/react-query';
 import { RestService } from '@restgenerated/services/RestService';
 import { restQueryKey } from '@utils/queryKeys';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { useDocumentTypeChoices } from '@hooks/useDocumentTypeChoices';
+import { useProgramContext } from 'src/programContext';
 
 interface RequestedIndividualDataChangeTableProps {
   ticket: GrievanceTicketDetail;
@@ -32,6 +35,29 @@ export function RequestedIndividualDataChangeTable({
   isEdit,
 }: RequestedIndividualDataChangeTableProps): ReactElement {
   const { businessAreaSlug } = useBaseUrl();
+  const { selectedProgram } = useProgramContext();
+  const ticketProgramCode = ticket.individual?.programCode;
+  const selectedProgramMatchesTicket = Boolean(
+    ticketProgramCode &&
+    selectedProgram?.code === ticketProgramCode &&
+    selectedProgram?.dataCollectingType?.type,
+  );
+  const { data: ticketProgram, isLoading: ticketProgramLoading } =
+    useQuery<ProgramDetail>({
+      queryKey: restQueryKey(RestService.restBusinessAreasProgramsRetrieve, {
+        businessAreaSlug,
+        code: ticketProgramCode || '',
+      }),
+      queryFn: () =>
+        RestService.restBusinessAreasProgramsRetrieve({
+          businessAreaSlug,
+          code: ticketProgramCode || '',
+        }),
+      enabled: Boolean(ticketProgramCode && !selectedProgramMatchesTicket),
+    });
+  const isSocialDctType =
+    (selectedProgramMatchesTicket ? selectedProgram : ticketProgram)
+      ?.dataCollectingType?.type === DataCollectingTypeTypeEnum.SOCIAL;
 
   const { data: addIndividualFieldsData, isLoading: loading } = useQuery({
     queryKey: restQueryKey(
@@ -133,7 +159,9 @@ export function RequestedIndividualDataChangeTable({
     'name',
     '*',
   );
-  const fieldsDict = { ...peopleFieldsDict, ...individualFieldsDict };
+  const fieldsDict = isSocialDctType
+    ? { ...individualFieldsDict, ...peopleFieldsDict }
+    : { ...peopleFieldsDict, ...individualFieldsDict };
   const countriesDict = useArrayToDict(countriesData, 'value', 'name');
   const documentTypeDict = useArrayToDict(documentTypeChoices, 'value', 'name');
   const identityTypeDict = useArrayToDict(
@@ -153,6 +181,7 @@ export function RequestedIndividualDataChangeTable({
     individualChoicesLoading ||
     countriesLoading ||
     financialInstitutionChoicesLoading ||
+    ticketProgramLoading ||
     !fieldsDict ||
     !countriesDict ||
     !documentTypeDict ||
