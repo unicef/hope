@@ -8,7 +8,6 @@ import { CurrentValue } from './CurrentValue';
 import { NewValue } from './NewValue';
 import type { ReactElement } from 'react';
 import type { HouseholdDetail } from '@restgenerated/models/HouseholdDetail';
-import { isAdminLevel } from '../utils/helpers';
 
 const GreenIcon = styled.div`
   color: #28cb15;
@@ -77,11 +76,11 @@ export const householdDataRow = (
         )}
       </TableCell>
       <TableCell id={labelId} scope="row" align="left">
-        <Capitalize>
-          {isAdminLevel(fieldName)
-            ? field?.labelEn
-            : snakeCase(row[0]).replaceAll('_h_f', '').replaceAll('_', ' ')}
-        </Capitalize>
+        {field?.labelEn || (
+          <Capitalize>
+            {snakeCase(row[0]).replaceAll('_h_f', '').replaceAll('_', ' ')}
+          </Capitalize>
+        )}
       </TableCell>
       <TableCell align="left">
         <CurrentValue field={field} value={currentValue} />

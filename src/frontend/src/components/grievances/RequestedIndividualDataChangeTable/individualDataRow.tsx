@@ -13,7 +13,6 @@ import { isAdminLevel } from '../utils/helpers';
 const GreenIcon = styled.div`
   color: #28cb15;
 `;
-
 const Capitalize = styled.span`
   text-transform: capitalize;
 `;
@@ -88,13 +87,13 @@ export const individualDataRow = (
         )}
       </TableCell>
       <TableCell id={labelId} scope="row" align="left">
-        <Capitalize>
-          {isAdminLevel(row[0])
-            ? field?.labelEn
-            : row[0] === 'sex'
+        {field?.labelEn || (
+          <Capitalize>
+            {row[0] === 'sex'
               ? 'gender'
               : snakeCase(row[0]).replaceAll('_i_f', '').replaceAll('_', ' ')}
-        </Capitalize>
+          </Capitalize>
+        )}
       </TableCell>
       <TableCell align="left" data-cy="current-value">
         <CurrentValue
