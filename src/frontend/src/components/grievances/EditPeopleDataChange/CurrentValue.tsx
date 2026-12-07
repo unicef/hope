@@ -5,6 +5,7 @@ import { GrievanceFlexFieldPhotoModal } from '../GrievancesPhotoModals/Grievance
 import { GrievanceFlexFieldPhotoModalNewIndividual } from '../GrievancesPhotoModals/GrievanceFlexFieldPhotoModalNewIndividual';
 import type { ReactElement } from 'react';
 import { ResponsiveGrid } from 'src/responsive';
+import { getSelectOneDisplayValue } from '../utils/helpers';
 
 export interface CurrentValueProps {
   field: {
@@ -31,8 +32,7 @@ export function CurrentValue({
   let displayValue;
   switch (field?.type) {
     case 'SELECT_ONE':
-      displayValue =
-        field.choices?.find((item) => item.value === value)?.labelEn || '-';
+      displayValue = getSelectOneDisplayValue(value, field.choices);
       break;
     case 'SELECT_MANY':
       displayValue =

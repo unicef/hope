@@ -841,7 +841,7 @@ def test_all_edit_household_fields_attributes(
 
     data = response.json()
     assert isinstance(data, list)
-    assert len(data) == 41
+    assert len(data) == 45
 
     first_field = data[0]
     assert "id" in first_field
@@ -858,6 +858,7 @@ def test_all_edit_household_fields_attributes(
     assert "size" in field_names
     assert "residence_status" in field_names
     assert "country" in field_names
+    assert {"admin1", "admin2", "admin3", "admin4"}.issubset(field_names)
 
     assert all(field["associated_with"] == "Household" for field in data)
 
@@ -885,7 +886,7 @@ def test_all_edit_people_fields_attributes(
 
     data = response.json()
     assert isinstance(data, list)
-    assert len(data) == 45
+    assert len(data) == 49
 
     first_field = data[0]
     assert "id" in first_field
@@ -903,6 +904,7 @@ def test_all_edit_people_fields_attributes(
     assert "birth_date" in field_names
     assert "sex" in field_names
     assert "relationship" in field_names
+    assert {"admin1", "admin2", "admin3", "admin4"}.issubset(field_names)
 
 
 def test_all_add_individuals_fields_attributes(

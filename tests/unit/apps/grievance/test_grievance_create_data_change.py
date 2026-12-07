@@ -707,7 +707,7 @@ def test_grievance_create_household_data_change_with_admin_area(
                 "household_data_update_issue_type_extras": {
                     "household": str(grievance_context["household"].id),
                     "household_data": {
-                        "admin_area_title": grievance_context["area"].p_code,
+                        "admin1": grievance_context["area"].p_code,
                         "flexFields": {},
                     },
                 }

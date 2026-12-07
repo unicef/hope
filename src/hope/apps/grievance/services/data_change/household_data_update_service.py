@@ -15,7 +15,10 @@ from hope.apps.grievance.services.data_change.data_change_service import (
     DataChangeService,
 )
 from hope.apps.grievance.services.data_change.utils import (
+    ADMIN_AREA_FIELDS,
+    apply_admin_area_changes,
     cast_flex_fields,
+    get_admin_area_p_code,
     handle_image_field,
     handle_role,
     is_approved,
@@ -27,7 +30,7 @@ from hope.apps.household.api.caches import invalidate_household_list_cache
 from hope.apps.household.services.household_recalculate_data import (
     recalculate_data,
 )
-from hope.models import Area, Facility, Household, Individual, country as geo_models, log_create
+from hope.models import Facility, Household, Individual, country as geo_models, log_create
 from hope.models.currency import Currency
 
 
@@ -81,7 +84,11 @@ class HouseholdDataUpdateService(DataChangeService):
             to_snake_case(field): {"value": value, "approve_status": False} for field, value in household_data.items()
         }
         for field, field_dict in household_data_with_approve_status.items():
-            current_value = getattr(household, field, None)
+            current_value = (
+                get_admin_area_p_code(household, field)
+                if field in ADMIN_AREA_FIELDS
+                else getattr(household, field, None)
+            )
             if isinstance(current_value, datetime | date):
                 current_value = current_value.isoformat()
             if isinstance(current_value, Country):
@@ -95,15 +102,6 @@ class HouseholdDataUpdateService(DataChangeService):
             if isinstance(current_value, FieldFile):
                 current_value = current_value.name
             field_dict["previous_value"] = current_value
-
-        if admin_area_title := household_data_with_approve_status.get("admin_area_title"):
-            area = getattr(household, "admin_area", None)
-            current_value = getattr(area, "p_code", None)
-
-            if value := admin_area_title.get("value", None):
-                admin_area_title["value"] = value
-            admin_area_title["previous_value"] = current_value
-            household_data_with_approve_status["admin_area_title"] = admin_area_title
 
         if facility_admin_area := household_data_with_approve_status.get("facility_admin_area"):
             facility_admin_area["previous_value"] = _facility_admin_area_p_code(household)
@@ -151,7 +149,11 @@ class HouseholdDataUpdateService(DataChangeService):
             for field, value in new_household_data.items()
         }
         for field, field_dict in household_data_with_approve_status.items():
-            current_value = getattr(household, field, None)
+            current_value = (
+                get_admin_area_p_code(household, field)
+                if field in ADMIN_AREA_FIELDS
+                else getattr(household, field, None)
+            )
             if isinstance(current_value, datetime | date):
                 current_value = current_value.isoformat()
             if isinstance(current_value, Country):
@@ -165,15 +167,6 @@ class HouseholdDataUpdateService(DataChangeService):
             if isinstance(current_value, FieldFile):
                 current_value = current_value.name
             field_dict["previous_value"] = current_value
-
-        if admin_area_title := household_data_with_approve_status.get("admin_area_title"):
-            area = getattr(household, "admin_area", None)
-            current_value = getattr(area, "p_code", None)
-
-            if value := admin_area_title.get("value", None):
-                admin_area_title["value"] = value.split("-")[1].strip()
-            admin_area_title["previous_value"] = current_value
-            household_data_with_approve_status["admin_area_title"] = admin_area_title
 
         if facility_admin_area := household_data_with_approve_status.get("facility_admin_area"):
             facility_admin_area["previous_value"] = _facility_admin_area_p_code(household)
@@ -204,7 +197,9 @@ class HouseholdDataUpdateService(DataChangeService):
         household_data = details.household_data
         country_origin = household_data.get("country_origin", {})
         country = household_data.get("country", {})
-        admin_area_title = household_data.pop("admin_area_title", {})
+        admin_area_changes = {
+            field: household_data.pop(field) for field in ADMIN_AREA_FIELDS if field in household_data
+        }
         flex_fields_with_additional_data = household_data.pop("flex_fields", {})
         roles_data = sorted(household_data.pop("roles", []), key=lambda x: x["value"] != "PRIMARY")
         flex_fields = {
@@ -255,9 +250,14 @@ class HouseholdDataUpdateService(DataChangeService):
         invalidate_household_list_cache(household.program_id)
         updated_household = Household.objects.get(id=household.id)
 
-        if admin_area_title.get("value") is not None and is_approved(admin_area_title):
-            area = Area.objects.filter(p_code=admin_area_title.get("value")).first()
-            updated_household.set_admin_areas(area)
+        apply_admin_area_changes(
+            updated_household,
+            {
+                field: change["value"]
+                for field, change in admin_area_changes.items()
+                if is_approved(change) and change.get("value")
+            },
+        )
         # update Roles
         for role in roles_data:
             # update only approved roles

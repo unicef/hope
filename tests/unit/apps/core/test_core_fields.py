@@ -147,3 +147,21 @@ def test_currency_field_attribute_choices_returns_db_currencies(django_assert_nu
     assert len(choices) == 2
     assert choices[0] == {"label": {"English(EN)": "Polish Zloty"}, "value": "PLN"}
     assert choices[1] == {"label": {"English(EN)": "United States Dollar"}, "value": "USD"}
+
+
+@pytest.mark.parametrize("level", [1, 2, 3, 4])
+@pytest.mark.parametrize(
+    ("change_scope", "rdi_scope", "subject"),
+    [
+        (Scope.HOUSEHOLD_UPDATE, Scope.GLOBAL, "Household"),
+        (Scope.PEOPLE_UPDATE, Scope.XLSX_PEOPLE, "Social Worker"),
+    ],
+)
+def test_admin_level_labels_match_rdi(change_scope: Scope, rdi_scope: Scope, subject: str, level: int) -> None:
+    field_name = f"admin{level}"
+    expected_label = f"{subject} resides in which Admin {level}?"
+    data_change_fields = FieldFactory.from_scope(change_scope).to_dict_by("name")
+    rdi_fields = FieldFactory.from_scope(rdi_scope).to_dict_by("name")
+
+    assert data_change_fields[field_name]["label"]["English(EN)"] == expected_label
+    assert rdi_fields[field_name]["label"]["English(EN)"] == expected_label

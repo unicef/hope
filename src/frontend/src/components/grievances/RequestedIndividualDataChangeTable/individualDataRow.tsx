@@ -8,6 +8,7 @@ import { CurrentValue } from './CurrentValue';
 import { NewValue } from './NewValue';
 import type { ReactElement } from 'react';
 import { snakeCase } from 'lodash';
+import { isAdminLevel } from '../utils/helpers';
 
 const GreenIcon = styled.div`
   color: #28cb15;
@@ -49,9 +50,11 @@ export const individualDataRow = (
 
   const individualValue = field?.isFlexField
     ? individual?.flexFields[row[0]]
-    : isCountryFieldName
-      ? countriesDict[individual?.[camelCase(fieldName)]]
-      : individual?.[camelCase(fieldName)];
+    : isAdminLevel(row[0])
+      ? individual?.household?.[row[0]]
+      : isCountryFieldName
+        ? countriesDict[individual?.[camelCase(fieldName)]]
+        : individual?.[camelCase(fieldName)];
 
   const currentValue =
     ticket.status === GRIEVANCE_TICKET_STATES.CLOSED
@@ -86,9 +89,11 @@ export const individualDataRow = (
       </TableCell>
       <TableCell id={labelId} scope="row" align="left">
         <Capitalize>
-          {row[0] === 'sex'
-            ? 'gender'
-            : snakeCase(row[0]).replaceAll('_i_f', '').replaceAll('_', ' ')}
+          {isAdminLevel(row[0])
+            ? field?.labelEn
+            : row[0] === 'sex'
+              ? 'gender'
+              : snakeCase(row[0]).replaceAll('_i_f', '').replaceAll('_', ' ')}
         </Capitalize>
       </TableCell>
       <TableCell align="left" data-cy="current-value">

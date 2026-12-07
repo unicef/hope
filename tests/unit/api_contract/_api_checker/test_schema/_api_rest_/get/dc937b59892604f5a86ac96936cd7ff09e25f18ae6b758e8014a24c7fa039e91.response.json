@@ -35228,7 +35228,16 @@
                 "HouseholdUpdateData": {
                     "type": "object",
                     "properties": {
-                        "admin_area_title": {
+                        "admin1": {
+                            "type": "string"
+                        },
+                        "admin2": {
+                            "type": "string"
+                        },
+                        "admin3": {
+                            "type": "string"
+                        },
+                        "admin4": {
                             "type": "string"
                         },
                         "status": {
@@ -36890,7 +36899,19 @@
                             "type": "string",
                             "description": "People update"
                         },
-                        "admin_area_title": {
+                        "admin1": {
+                            "type": "string",
+                            "description": "People update"
+                        },
+                        "admin2": {
+                            "type": "string",
+                            "description": "People update"
+                        },
+                        "admin3": {
+                            "type": "string",
+                            "description": "People update"
+                        },
+                        "admin4": {
                             "type": "string",
                             "description": "People update"
                         }

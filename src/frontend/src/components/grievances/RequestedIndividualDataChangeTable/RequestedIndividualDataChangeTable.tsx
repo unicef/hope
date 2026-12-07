@@ -11,6 +11,7 @@ import { IdentitiesToRemoveTable } from './IdentitiesToRemoveTable';
 import { AccountToEditTable } from './AccountToEditTable';
 import { AccountTable } from './AccountTable';
 import type { GrievanceTicketDetail } from '@restgenerated/models/GrievanceTicketDetail';
+import type { FieldAttribute } from '@restgenerated/models/FieldAttribute';
 import { useQuery } from '@tanstack/react-query';
 import { RestService } from '@restgenerated/services/RestService';
 import { restQueryKey } from '@utils/queryKeys';
@@ -44,6 +45,18 @@ export function RequestedIndividualDataChangeTable({
         },
       ),
   });
+
+  const { data: editPeopleFieldsData, isLoading: peopleFieldsLoading } =
+    useQuery({
+      queryKey: restQueryKey(
+        RestService.restBusinessAreasGrievanceTicketsAllEditPeopleFieldsAttributesList,
+        { businessAreaSlug },
+      ),
+      queryFn: () =>
+        RestService.restBusinessAreasGrievanceTicketsAllEditPeopleFieldsAttributesList(
+          { businessAreaSlug },
+        ),
+    });
 
   const { data: individualChoicesData, isLoading: individualChoicesLoading } =
     useQuery({
@@ -110,7 +123,17 @@ export function RequestedIndividualDataChangeTable({
   const entries = restIndividualData && Object.entries(restIndividualData);
   const entriesFlexFields = flexFields && Object.entries(flexFields);
   //@ts-ignore
-  const fieldsDict = useArrayToDict(addIndividualFieldsData, 'name', '*');
+  const individualFieldsDict = useArrayToDict(
+    addIndividualFieldsData,
+    'name',
+    '*',
+  );
+  const peopleFieldsDict = useArrayToDict(
+    editPeopleFieldsData as unknown as FieldAttribute[],
+    'name',
+    '*',
+  );
+  const fieldsDict = { ...peopleFieldsDict, ...individualFieldsDict };
   const countriesDict = useArrayToDict(countriesData, 'value', 'name');
   const documentTypeDict = useArrayToDict(documentTypeChoices, 'value', 'name');
   const identityTypeDict = useArrayToDict(
@@ -126,6 +149,7 @@ export function RequestedIndividualDataChangeTable({
 
   if (
     loading ||
+    peopleFieldsLoading ||
     individualChoicesLoading ||
     countriesLoading ||
     financialInstitutionChoicesLoading ||

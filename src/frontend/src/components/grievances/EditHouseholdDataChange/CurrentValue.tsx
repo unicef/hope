@@ -3,6 +3,7 @@ import { LabelizedField } from '@core/LabelizedField';
 import { GrievanceFlexFieldPhotoModalNewHousehold } from '../GrievancesPhotoModals/GrievanceFlexFieldPhotoModalNewHousehold';
 import type { ReactElement } from 'react';
 import { ResponsiveGrid } from 'src/responsive';
+import { getSelectOneDisplayValue } from '../utils/helpers';
 
 export interface CurrentValueProps {
   field: {
@@ -24,17 +25,12 @@ export function CurrentValue({
 }: CurrentValueProps): ReactElement {
   const { t } = useTranslation();
   let displayValue;
-  if (
-    field?.name === 'country' ||
-    field?.name === 'country_origin' ||
-    field?.name === 'admin_area_title'
-  ) {
+  if (field?.name === 'country' || field?.name === 'country_origin') {
     displayValue = value || '-';
   } else {
     switch (field?.type) {
       case 'SELECT_ONE':
-        displayValue =
-          field.choices?.find((item) => item.value === value)?.labelEn || '-';
+        displayValue = getSelectOneDisplayValue(value, field.choices);
         break;
       case 'SELECT_MANY':
         displayValue =

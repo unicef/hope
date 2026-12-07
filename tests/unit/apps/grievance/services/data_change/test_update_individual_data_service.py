@@ -694,28 +694,6 @@ def test_update_people_individual_hh_currency_field_clears_a_code_without_an_act
     assert hh.currency is None
 
 
-def test_update_people_individual_hh_admin_area(
-    update_context: dict[str, Any], hh_field_reference_data: None, django_assert_num_queries
-) -> None:
-    hh = update_context["household"]
-    ind_data = {
-        "admin_area_title": {
-            "value": "PL22M33",
-            "approve_status": True,
-            "previous_value": None,
-        },
-    }
-    with django_assert_num_queries(33):
-        _close_ticket_and_refresh(update_context, ind_data, hh)
-    assert hh.admin_area.p_code == "PL22M33"
-    assert hh.admin_area.name == "Test Area M"
-    assert hh.admin2.p_code == "PL22M33"
-    assert hh.admin2.name == "Test Area M"
-    assert hh.admin3 is None
-    assert hh.admin1 is not None
-    assert hh.admin2.parent == hh.admin1
-
-
 def test_close_individual_update_applies_approved_identification_key(update_context: dict[str, Any]) -> None:
     ticket_details = update_context["ticket"].individual_data_update_ticket_details
     ticket_details.individual_data = {
@@ -876,3 +854,51 @@ def test_close_individual_update_with_hh_fields_invalidates_household_cache(upda
         service.close(update_context["user"])
 
     assert get_household_list_program_key(program_id) > hh_cache_before
+
+
+@pytest.fixture
+def people_admin_areas(update_context: dict[str, Any]) -> dict[str, Any]:
+    country = CountryFactory()
+    update_context["business_area"].countries.add(country)
+    area_type_1 = AreaTypeFactory(country=country, area_level=1)
+    area_type_2 = AreaTypeFactory(country=country, area_level=2, parent=area_type_1)
+    admin1 = AreaFactory(area_type=area_type_1, p_code="T353366-P1")
+    admin2 = AreaFactory(area_type=area_type_2, p_code="T353366-P2", parent=admin1)
+    new_admin2 = AreaFactory(area_type=area_type_2, p_code="T353366-P2N", parent=admin1)
+    household = update_context["household"]
+    household.admin1 = admin1
+    household.admin2 = admin2
+    household.save(update_fields=["admin1", "admin2"])
+    return {"admin1": admin1, "admin2": admin2, "new_admin2": new_admin2}
+
+
+def test_update_people_admin_level_records_previous_p_code(
+    update_context: dict[str, Any], people_admin_areas: dict[str, Any]
+) -> None:
+    service = IndividualDataUpdateService(
+        update_context["ticket"],
+        {"individual_data_update_issue_type_extras": {"individual_data": {"admin2": "T353366-P2N"}}},
+    )
+
+    ticket = service.update()
+
+    assert ticket.individual_data_update_ticket_details.individual_data["admin2"] == {
+        "value": "T353366-P2N",
+        "approve_status": False,
+        "previous_value": people_admin_areas["admin2"].p_code,
+    }
+
+
+def test_close_people_update_applies_admin_level_change(
+    update_context: dict[str, Any], people_admin_areas: dict[str, Any]
+) -> None:
+    details = update_context["ticket"].individual_data_update_ticket_details
+    details.individual_data = {"admin2": {"value": "T353366-P2N", "approve_status": True}}
+    details.save(update_fields=["individual_data"])
+
+    IndividualDataUpdateService(update_context["ticket"], {}).close(update_context["user"])
+
+    household = update_context["household"]
+    household.refresh_from_db()
+    assert household.admin1 == people_admin_areas["admin1"]
+    assert household.admin2 == people_admin_areas["new_admin2"]

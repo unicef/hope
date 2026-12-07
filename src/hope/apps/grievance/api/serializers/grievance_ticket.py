@@ -381,7 +381,10 @@ class EditIndividualIdentitySerializer(serializers.Serializer):
 
 
 class HouseholdUpdateDataSerializer(serializers.Serializer):
-    admin_area_title = serializers.CharField(required=False)
+    admin1 = serializers.CharField(required=False)
+    admin2 = serializers.CharField(required=False)
+    admin3 = serializers.CharField(required=False)
+    admin4 = serializers.CharField(required=False)
     status = serializers.CharField(required=False)
     consent = serializers.BooleanField(required=False, allow_null=True)
     consent_sign = serializers.ImageField(required=False, allow_null=True)
@@ -572,7 +575,10 @@ class IndividualUpdateDataSerializer(serializers.Serializer):
     org_enumerator = serializers.CharField(required=False, help_text="People update")
     org_name_enumerator = serializers.CharField(required=False, max_length=250, help_text="People update")
     registration_method = serializers.CharField(required=False, help_text="People update")
-    admin_area_title = serializers.CharField(required=False, help_text="People update")
+    admin1 = serializers.CharField(required=False, help_text="People update")
+    admin2 = serializers.CharField(required=False, help_text="People update")
+    admin3 = serializers.CharField(required=False, help_text="People update")
+    admin4 = serializers.CharField(required=False, help_text="People update")
     consent_sign = serializers.ImageField(required=False, allow_null=True, help_text="People update")
     hh_identification_key = serializers.CharField(
         required=False, allow_blank=True, max_length=255, help_text="People update"
