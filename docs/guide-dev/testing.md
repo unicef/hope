@@ -15,24 +15,23 @@ tests/
 ## Running tests
 
 All tests run through the `tests` tox env — unit and e2e are the same env with
-different paths.
+different paths. Plain `tox -e tests` runs the whole suite with the default flags. Anything after
+`--` replaces the env's entire command, so it must start with `pytest` and repeat the flags you
+need (`--no-migrations --create-db`):
 
 ```bash
 # All unit tests
-tox -e tests -- tests/unit
-
-# All e2e (Selenium) tests
-tox -e tests -- tests/e2e
+tox -e tests -- pytest tests/unit --no-migrations --create-db
 
 # A specific file, class, or method (pytest node-id syntax)
-tox -e tests -- tests/unit/apps/household/test_models.py::TestHousehold::test_create
+tox -e tests -- pytest tests/unit/apps/household/test_models.py::TestHousehold::test_create --no-migrations --create-db
 
 # Filter by name pattern
-tox -e tests -- tests/unit -k "test_create"
+tox -e tests -- pytest tests/unit -k "test_create" --no-migrations --create-db
 ```
 
-E2E tests require Postgres, Redis, and Elasticsearch to be running locally — see
-`development_tools/compose.yml`.
+E2E (Selenium) tests also need Postgres, Redis and Elasticsearch running and a built frontend
+bundle (`tox -e frontend`). Setup and run commands: `tests/e2e/README.md`.
 
 ### Test sharding in CI
 
