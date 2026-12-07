@@ -6,15 +6,29 @@ import pytest
 
 from extras.test_utils.factories import (
     BusinessAreaFactory,
+    CountryFactory,
+    DocumentFactory,
+    DocumentTypeFactory,
     FlexibleAttributeFactory,
     HouseholdFactory,
     IndividualFactory,
+    IndividualRoleInHouseholdFactory,
     ProgramFactory,
     UserFactory,
 )
 from hope.apps.grievance.models import GrievanceTicket
-from hope.models import BusinessArea, FlexibleAttribute, Household, Individual, Program, User
-from hope.one_time_scripts.bulk_add_individuals import bulk_add_individuals
+from hope.models import (
+    BusinessArea,
+    Country,
+    Document,
+    DocumentType,
+    FlexibleAttribute,
+    Household,
+    Individual,
+    Program,
+    User,
+)
+from hope.one_time_scripts.bulk_add_individuals import bulk_add_individuals, rollback_individuals
 
 pytestmark = [
     pytest.mark.usefixtures("mock_elasticsearch"),
@@ -22,6 +36,21 @@ pytestmark = [
 ]
 
 DEFAULT_HEADER = ("programme_name", "unicef_id", "full_name_i_c", "gender_i_c", "birth_date_i_c", "relationship_i_c")
+EGYPT_HEADER = (
+    "hh_unicef_id",
+    "unicef_id",
+    "national_id_no_i_c",
+    "national_id_issuer_i_c",
+    "full_name_i_c",
+    "gender_i_c",
+    "birth_date_i_c",
+)
+EGYPT_OPTIONS: dict[str, Any] = {
+    "program_name": "MCCT",
+    "column_aliases": {"hh_unicef_id": "unicef_id", "unicef_id": "individual_unicef_id"},
+    "defaults": {"relationship": "SON_DAUGHTER"},
+    "member_relationships": ("HEAD", "WIFE_HUSBAND"),
+}
 
 
 @pytest.fixture
@@ -61,6 +90,42 @@ def pending_household(program: Program) -> Household:
 @pytest.fixture
 def mother(household: Household) -> Individual:
     return IndividualFactory(household=household)
+
+
+@pytest.fixture
+def head(household: Household) -> Individual:
+    return IndividualFactory(household=household, relationship="HEAD")
+
+
+@pytest.fixture
+def spouse(household: Household) -> Individual:
+    return IndividualFactory(household=household, relationship="WIFE_HUSBAND")
+
+
+@pytest.fixture
+def sibling(household: Household) -> Individual:
+    return IndividualFactory(household=household, relationship="BROTHER_SISTER")
+
+
+@pytest.fixture
+def egypt() -> Country:
+    return CountryFactory(name="Egypt", short_name="Egypt", iso_code2="EG", iso_code3="EGY")
+
+
+@pytest.fixture
+def national_id_type() -> DocumentType:
+    return DocumentTypeFactory(key="national_id", label="National ID")
+
+
+@pytest.fixture
+def existing_national_id(household: Household, egypt: Country, national_id_type: DocumentType) -> Document:
+    return DocumentFactory(
+        individual=household.head_of_household,
+        type=national_id_type,
+        country=egypt,
+        document_number="P1234567",
+        status=Document.STATUS_VALID,
+    )
 
 
 @pytest.fixture
@@ -631,3 +696,379 @@ def test_unknown_sheet_name_raises(household: Household, user: User, write_workb
 
     with pytest.raises(KeyError, match="Worksheet Wrong does not exist"):
         bulk_add_individuals(path, "myanmar", "loader@unicef.org", sheet_name="Wrong")
+
+
+def test_egypt_layout_creates_son_daughter_with_national_id(
+    household: Household,
+    head: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, "P1234567", "EGY", "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)
+
+    individual = Individual.objects.get(household=household, full_name="Baby Aye")
+    document = individual.documents.get()
+    assert result["created"] == [2]
+    assert individual.relationship == "SON_DAUGHTER"
+    assert document.type == national_id_type
+    assert document.country == egypt
+    assert document.document_number == "P1234567"
+
+
+def test_egypt_layout_without_number_creates_individual_without_document(
+    household: Household,
+    head: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, None, None, "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)
+
+    individual = Individual.objects.get(household=household, full_name="Baby Aye")
+    assert result["created"] == [2]
+    assert not individual.documents.exists()
+
+
+def test_spouse_of_the_head_passes_the_member_check(
+    household: Household,
+    spouse: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, spouse.unicef_id, None, None, "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", **EGYPT_OPTIONS)
+
+    assert result["created"] == [2]
+    assert result["failed"] == []
+
+
+def test_member_with_other_relationship_fails_the_row(
+    household: Household,
+    sibling: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, sibling.unicef_id, None, None, "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", **EGYPT_OPTIONS)
+
+    assert result["failed"] == [
+        (
+            2,
+            (
+                f"individual {sibling.unicef_id} is BROTHER_SISTER in {household.unicef_id}, "
+                "expected one of ['HEAD', 'WIFE_HUSBAND']"
+            ),
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("issuer", "number"),
+    [
+        pytest.param("eg", "5551234", id="iso2_lowercase"),
+        pytest.param("Egypt", 5551234, id="name_and_number_cell"),
+        pytest.param("EGY", 5551234.0, id="iso3_and_float_cell"),
+    ],
+)
+def test_document_issuer_and_number_are_normalised(
+    household: Household,
+    head: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+    issuer: str,
+    number: Any,
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, number, issuer, "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)
+
+    document = Document.objects.get(individual__full_name="Baby Aye")
+    assert document.country == egypt
+    assert document.document_number == "5551234"
+
+
+def test_blank_issuer_falls_back_to_the_default_issuer(
+    household: Household,
+    head: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, "P1234567", None, "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    bulk_add_individuals(
+        path, "myanmar", "loader@unicef.org", apply=True, default_document_issuer="EGY", **EGYPT_OPTIONS
+    )
+
+    document = Document.objects.get(individual__full_name="Baby Aye")
+    assert document.country == egypt
+
+
+@pytest.mark.parametrize(
+    ("issuer", "expected_error"),
+    [
+        pytest.param(None, "missing national_id_issuer_i_c for document P1234567", id="no_issuer"),
+        pytest.param("Atlantis", "unknown country 'Atlantis' for national_id_issuer_i_c", id="unknown_issuer"),
+    ],
+)
+def test_unusable_issuer_fails_the_row(
+    household: Household,
+    head: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+    issuer: str | None,
+    expected_error: str,
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, "P1234567", issuer, "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)
+
+    assert result["failed"] == [(2, expected_error)]
+    assert not Individual.objects.filter(full_name="Baby Aye").exists()
+
+
+def test_unknown_document_type_fails_the_row(
+    household: Household, head: Individual, egypt: Country, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, "P1234567", "EGY", "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", **EGYPT_OPTIONS)
+
+    assert result["failed"] == [(2, "document type 'national_id' does not exist")]
+
+
+def test_document_number_already_in_the_programme_fails_the_row(
+    household: Household,
+    head: Individual,
+    existing_national_id: Document,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, "P1234567", "EGY", "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)
+
+    assert result["failed"] == [(2, "national_id P1234567 already exists in programme MCCT")]
+    assert not Individual.objects.filter(full_name="Baby Aye").exists()
+
+
+def test_document_number_repeated_in_the_file_fails_the_second_row(
+    household: Household,
+    head: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [
+            (household.unicef_id, head.unicef_id, "P1234567", "EGY", "Baby One", "MALE", date(2026, 5, 12)),
+            (household.unicef_id, head.unicef_id, "P1234567", "EGY", "Baby Two", "FEMALE", date(2026, 5, 12)),
+        ],
+        header=EGYPT_HEADER,
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)
+
+    assert result["created"] == [2]
+    assert result["failed"] == [(3, "national_id P1234567 repeated in the file")]
+
+
+def test_repeated_egypt_run_skips_the_created_newborn(
+    household: Household,
+    head: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, "P1234567", "EGY", "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)
+
+    assert result["created"] == []
+    assert result["failed"] == []
+    assert Document.objects.filter(document_number="P1234567").count() == 1
+
+
+def test_programme_column_in_the_row_wins_over_program_name(
+    household: Household, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook([("MCCT", household.unicef_id, "Baby Aye", "MALE", date(2026, 5, 12), "SON_DAUGHTER")])
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", program_name="Nutrition")
+
+    assert result["created"] == [2]
+
+
+def test_aliases_mapping_two_columns_onto_one_name_raise(
+    household: Household, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [(household.unicef_id, "IND-00-0000.0000", None, None, "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+
+    with pytest.raises(ValueError, match=r"several columns map onto \['unicef_id'\]"):
+        bulk_add_individuals(
+            path, "myanmar", "loader@unicef.org", program_name="MCCT", column_aliases={"hh_unicef_id": "unicef_id"}
+        )
+
+
+def test_ids_of_created_individuals_are_returned(
+    household: Household, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [
+            ("MCCT", household.unicef_id, "Baby One", "MALE", date(2026, 5, 12), "SON_DAUGHTER"),
+            ("MCCT", household.unicef_id, "Baby Two", "FEMALE", date(2026, 6, 1), "SON_DAUGHTER"),
+        ]
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True)
+
+    baby_one = Individual.objects.get(household=household, full_name="Baby One")
+    baby_two = Individual.objects.get(household=household, full_name="Baby Two")
+    assert result["created_ids"] == [baby_one.unicef_id, baby_two.unicef_id]
+
+
+def test_validate_only_run_returns_no_ids(household: Household, user: User, write_workbook: Callable[..., str]) -> None:
+    path = write_workbook([("MCCT", household.unicef_id, "Baby Aye", "MALE", date(2026, 5, 12), "SON_DAUGHTER")])
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org")
+
+    assert result["created_ids"] == []
+
+
+@pytest.fixture
+def newborn_ids(
+    household: Household,
+    head: Individual,
+    egypt: Country,
+    national_id_type: DocumentType,
+    user: User,
+    write_workbook: Callable[..., str],
+) -> list[str]:
+    path = write_workbook(
+        [(household.unicef_id, head.unicef_id, "P1234567", "EGY", "Baby Aye", "MALE", date(2026, 5, 12))],
+        header=EGYPT_HEADER,
+    )
+    return bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, **EGYPT_OPTIONS)["created_ids"]
+
+
+@pytest.fixture
+def newborn_with_role(newborn_ids: list[str], household: Household) -> Individual:
+    newborn = Individual.objects.get(unicef_id=newborn_ids[0])
+    IndividualRoleInHouseholdFactory(household=household, individual=newborn, role="ALTERNATE")
+    return newborn
+
+
+def test_rollback_validate_only_deletes_nothing(newborn_ids: list[str]) -> None:
+    result = rollback_individuals("myanmar", newborn_ids)
+
+    assert result == newborn_ids
+    assert Individual.all_objects.filter(unicef_id__in=newborn_ids).exists()
+
+
+def test_rollback_hard_deletes_the_individual(newborn_ids: list[str]) -> None:
+    rollback_individuals("myanmar", newborn_ids, apply=True)
+
+    assert not Individual.all_objects.filter(unicef_id__in=newborn_ids).exists()
+
+
+def test_rollback_deletes_the_individual_document(newborn_ids: list[str]) -> None:
+    rollback_individuals("myanmar", newborn_ids, apply=True)
+
+    assert not Document.all_objects.filter(document_number="P1234567").exists()
+
+
+def test_rollback_deletes_the_add_individual_ticket(newborn_ids: list[str], household: Household) -> None:
+    rollback_individuals("myanmar", newborn_ids, apply=True)
+
+    assert not GrievanceTicket.objects.filter(household_unicef_id=household.unicef_id).exists()
+
+
+def test_rollback_restores_the_household_size(newborn_ids: list[str], household: Household) -> None:
+    rollback_individuals("myanmar", newborn_ids, apply=True)
+
+    household.refresh_from_db()
+    assert household.size == 1
+
+
+def test_rollback_of_unknown_id_raises_and_deletes_nothing(newborn_ids: list[str]) -> None:
+    with pytest.raises(ValueError, match="nothing deleted, IND-00-0000.0000: not found"):
+        rollback_individuals("myanmar", [*newborn_ids, "IND-00-0000.0000"], apply=True)
+
+    assert Individual.all_objects.filter(unicef_id__in=newborn_ids).exists()
+
+
+def test_rollback_of_head_of_household_raises(newborn_ids: list[str], household: Household) -> None:
+    head_id = household.head_of_household.unicef_id
+
+    with pytest.raises(ValueError, match=f"nothing deleted, {head_id}: head of household"):
+        rollback_individuals("myanmar", [head_id], apply=True)
+
+    assert Individual.objects.filter(unicef_id=head_id).exists()
+
+
+def test_rollback_of_individual_without_add_ticket_raises(newborn_ids: list[str], head: Individual) -> None:
+    with pytest.raises(ValueError, match=f"nothing deleted, {head.unicef_id}: no closed Add Individual ticket"):
+        rollback_individuals("myanmar", [head.unicef_id], apply=True)
+
+    assert Individual.objects.filter(unicef_id=head.unicef_id).exists()
+
+
+def test_rollback_of_individual_used_elsewhere_raises(newborn_with_role: Individual) -> None:
+    with pytest.raises(ValueError, match=f"{newborn_with_role.unicef_id}: would also delete IndividualRoleInHousehold"):
+        rollback_individuals("myanmar", [newborn_with_role.unicef_id], apply=True)
+
+    assert Individual.objects.filter(pk=newborn_with_role.pk).exists()
