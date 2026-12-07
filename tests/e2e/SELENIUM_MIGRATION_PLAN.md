@@ -166,7 +166,7 @@ Already in new suite: `test_generic_import_data.py`.
 - [x] test_autoselect_single_business_area → NEW `test_single_option_is_preselected[business-area]`
 - [x] test_autoselect_single_program → NEW `test_single_option_is_preselected[program]`
 - [x] test_no_permission_access_denied → NEW `test_user_without_generic_import_permission_is_denied`
-- [x] test_import_with_validation_errors → NEW `test_import_with_missing_columns_imports_nothing` (the RDI ends as IN_REVIEW: the parser errors are not reported)
+- [x] test_import_with_validation_errors → NEW `test_import_with_missing_columns_fails_import`
 - [x] test_file_size_display → NEW `test_file_size_is_displayed`
 - [x] test_submit_button_state_during_upload → NEW `test_submit_button_state_during_upload` (holds the request to check the uploading state)
 - [x] Delete `page_object/generic_import/` and the `page_generic_import` fixture
