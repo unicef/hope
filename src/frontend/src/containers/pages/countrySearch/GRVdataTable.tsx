@@ -19,6 +19,7 @@ import {
 import { getGrievanceDetailsPath } from '@components/grievances/utils/createGrievanceUtils';
 import type { PaginatedGrievanceTicketListList } from '@restgenerated/models/PaginatedGrievanceTicketListList';
 import type { GrievanceTicketList } from '@restgenerated/models/GrievanceTicketList';
+import { getPersonDetailsPath, isSocialWorkerProgram } from './personPaths';
 
 interface GRVDataTableProps {
   grvData: PaginatedGrievanceTicketListList;
@@ -49,7 +50,15 @@ const GRVDataTable: React.FC<GRVDataTableProps> = ({ grvData }) => {
                 grv.category,
                 baseUrl,
               );
-              const individualDetailsPath = `/${businessArea}/programs/${grv.programs?.[0]?.code}/population/individuals/${grv.individualId}`;
+              const socialWorkerProgram = isSocialWorkerProgram(
+                grv.programs?.[0],
+              );
+              const individualDetailsPath = getPersonDetailsPath(
+                businessArea,
+                grv.programs?.[0]?.code,
+                grv.individualId,
+                socialWorkerProgram,
+              );
               const householdDetailsPath = `/${businessArea}/programs/${grv.programs?.[0]?.code}/population/household/${grv.householdId}`;
               const programDetailsPath = `/${baseUrl}/details/${grv.programs?.[0]?.code}`;
               return (
@@ -72,7 +81,7 @@ const GRVDataTable: React.FC<GRVDataTableProps> = ({ grvData }) => {
                     </BlackLink>
                   </TableCell>
                   <TableCell>
-                    {grv?.householdUnicefId ? (
+                    {!socialWorkerProgram && grv?.householdUnicefId ? (
                       <BlackLink to={householdDetailsPath}>
                         {grv?.householdUnicefId}
                       </BlackLink>
