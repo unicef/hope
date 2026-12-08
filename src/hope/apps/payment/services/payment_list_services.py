@@ -212,6 +212,11 @@ class PaymentListService:
             raise ValidationError("This Payment List can be changed only while its Payment Plan is Open.")
         if payment_plan.background_action_status == PaymentPlan.BackgroundActionStatus.RECALCULATING:
             raise ValidationError("Wait for the Payment Plan exchange rate recalculation to finish.")
+        if payment_plan.background_action_status == PaymentPlan.BackgroundActionStatus.RECALCULATING_ERROR:
+            raise ValidationError(
+                "USD recalculation failed for this Payment Plan. Reapply the exchange rate or ask an administrator "
+                "to retry recalculation before changing Payment Lists."
+            )
 
     def validate_action(self) -> None:
         actions = list(self.actions_map.keys())

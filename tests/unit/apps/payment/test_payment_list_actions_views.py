@@ -878,11 +878,29 @@ def test_list_changes_are_refused_once_payment_plan_is_locked(
         (Permissions.PM_APPLY_RULE_ENGINE_FORMULA_WITH_ENTITLEMENTS, "url_import_entitlement_flat_amount"),
     ],
 )
-def test_entitlement_actions_wait_for_group_exchange_rate_recalculation(
+@pytest.mark.parametrize(
+    ("background_action_status", "expected_error"),
+    [
+        (
+            PaymentPlan.BackgroundActionStatus.RECALCULATING,
+            "Wait for the Payment Plan exchange rate recalculation to finish.",
+        ),
+        (
+            PaymentPlan.BackgroundActionStatus.RECALCULATING_ERROR,
+            (
+                "USD recalculation failed for this Payment Plan. Reapply the exchange rate or ask an administrator "
+                "to retry recalculation before changing Payment Lists."
+            ),
+        ),
+    ],
+)
+def test_entitlement_actions_reject_unsettled_group_exchange_rate_recalculation(
     payment_list_actions_context: dict[str, Any],
     create_user_role_with_permissions: Any,
     permission: Permissions,
     url_key: str,
+    background_action_status: PaymentPlan.BackgroundActionStatus,
+    expected_error: str,
 ) -> None:
     context = payment_list_actions_context
     create_user_role_with_permissions(
@@ -892,14 +910,14 @@ def test_entitlement_actions_wait_for_group_exchange_rate_recalculation(
     payment_list.status = PaymentList.Status.LOCKED
     payment_list.save(update_fields=["status"])
     PaymentPlan.objects.filter(pk=payment_list.payment_plan_id).update(
-        background_action_status=PaymentPlan.BackgroundActionStatus.RECALCULATING
+        background_action_status=background_action_status
     )
 
     response = context["client"].post(context[url_key], {}, format="json")
 
     payment_list.refresh_from_db()
     assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert "Wait for the Payment Plan exchange rate recalculation to finish." in response.data
+    assert expected_error in response.data
     assert payment_list.background_action_status is None
 
 
