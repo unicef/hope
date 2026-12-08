@@ -12,7 +12,7 @@ from extras.test_utils.factories.household import HouseholdFactory, IndividualFa
 from extras.test_utils.factories.payment import PaymentFactory, PaymentPlanFactory
 from extras.test_utils.factories.program import ProgramFactory
 from hope.apps.account.permissions import Permissions
-from hope.models import BusinessArea, Individual, PaymentPlan, Program
+from hope.models import BusinessArea, Household, Individual, Payment, PaymentPlan, Program
 
 pytestmark = pytest.mark.django_db
 
@@ -1026,6 +1026,355 @@ def test_search_payment_plan_by_individual_unicef_id_query_count_and_no_like_or_
 
     assert response.status_code == status.HTTP_200_OK
     assert "LIKE" not in " ".join(q["sql"] for q in captured.captured_queries)
+    page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
+    assert len(page_queries) == 1
+    assert "DISTINCT" not in page_queries[0]
+
+
+def _global_count_url(afghanistan: BusinessArea) -> str:
+    return reverse("api:payments:payment-plans-global-count", kwargs={"business_area_slug": afghanistan.slug})
+
+
+@pytest.fixture
+def searched_household(afghanistan: BusinessArea, id_search_program: Program) -> Household:
+    return HouseholdFactory(program=id_search_program, business_area=afghanistan, unicef_id="HH-99-0000.0001")
+
+
+@pytest.fixture
+def plan_with_two_payments_of_searched_household(
+    id_search_program: Program, searched_household: Household
+) -> PaymentPlan:
+    # the constraint allows one non-removed payment of a household per plan; the removed one is the second row
+    # the old join returned the plan for
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plan, household=searched_household)
+    PaymentFactory(parent=payment_plan, household=searched_household, is_removed=True)
+    return payment_plan
+
+
+@pytest.fixture
+def two_plans_with_payment_of_searched_household(
+    id_search_program: Program, searched_household: Household
+) -> list[PaymentPlan]:
+    payment_plans = PaymentPlanFactory.create_batch(
+        2, program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plans[0], household=searched_household)
+    PaymentFactory(parent=payment_plans[1], household=searched_household)
+    return payment_plans
+
+
+@pytest.fixture
+def plan_with_only_removed_payment_of_searched_household(
+    id_search_program: Program, searched_household: Household
+) -> PaymentPlan:
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plan, household=searched_household, is_removed=True)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_of_removed_household(afghanistan: BusinessArea, id_search_program: Program) -> PaymentPlan:
+    household = HouseholdFactory(
+        program=id_search_program, business_area=afghanistan, unicef_id="HH-99-0000.0002", is_removed=True
+    )
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_plan, household=household)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_of_searched_household_copy_in_finished_program(
+    afghanistan: BusinessArea, searched_household: Household
+) -> PaymentPlan:
+    program = ProgramFactory(business_area=afghanistan, status=Program.FINISHED)
+    household = HouseholdFactory(program=program, business_area=afghanistan, unicef_id=searched_household.unicef_id)
+    payment_plan = PaymentPlanFactory(program_cycle=program.cycles.first(), status=PaymentPlan.Status.ACCEPTED)
+    PaymentFactory(parent=payment_plan, household=household)
+    return payment_plan
+
+
+@pytest.fixture
+def plan_with_searched_payment(id_search_program: Program) -> PaymentPlan:
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    payment = PaymentFactory(parent=payment_plan)
+    # the insert trigger overwrites unicef_id, so the fixed value is set afterwards
+    Payment.all_objects.filter(pk=payment.pk).update(unicef_id="RCPT-9999-99-0.000.001")
+    return payment_plan
+
+
+@pytest.fixture
+def plan_with_removed_searched_payment(id_search_program: Program) -> PaymentPlan:
+    payment_plan = PaymentPlanFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
+    )
+    payment = PaymentFactory(parent=payment_plan, is_removed=True)
+    Payment.all_objects.filter(pk=payment.pk).update(unicef_id="RCPT-9999-99-0.000.001")
+    return payment_plan
+
+
+@pytest.mark.parametrize(
+    ("permissions", "expected_status"),
+    [
+        ([], status.HTTP_403_FORBIDDEN),
+        ([Permissions.PM_VIEW_LIST], status.HTTP_200_OK),
+    ],
+)
+def test_search_payment_plan_by_household_unicef_id_permissions(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_household: PaymentPlan,
+    permissions: list,
+    expected_status: int,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=permissions, business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == expected_status
+
+
+def test_search_payment_plan_by_household_unicef_id_returns_plan_once(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_household: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_household.id)]
+
+
+def test_count_payment_plans_by_household_unicef_id_counts_plan_once(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_household: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_count_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["count"] == 1
+
+
+def test_search_payment_plan_by_household_unicef_id_returns_each_plan_of_household_once(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    two_plans_with_payment_of_searched_household: list[PaymentPlan],
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert sorted(r["id"] for r in response.data["results"]) == sorted(
+        str(payment_plan.id) for payment_plan in two_plans_with_payment_of_searched_household
+    )
+
+
+def test_search_payment_plan_by_household_unicef_id_returns_plan_with_only_removed_payment_of_household(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_only_removed_payment_of_searched_household: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # the payment_items join ignored Payment's is_removed filter; the ID path keeps that
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_only_removed_payment_of_searched_household.id)]
+
+
+def test_search_payment_plan_by_removed_household_unicef_id_returns_plan(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_of_removed_household: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # a join over a foreign key ignores the default manager's is_removed filter
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0002"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_of_removed_household.id)]
+
+
+def test_search_payment_plan_by_household_unicef_id_with_active_programs_only_returns_active_copy(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    two_plans_with_payment_of_searched_household: list[PaymentPlan],
+    plan_of_searched_household_copy_in_finished_program: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(
+        _global_url(afghanistan), {"office_search": "HH-99-0000.0001", "active_programs_only": "true"}
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert sorted(r["id"] for r in response.data["results"]) == sorted(
+        str(payment_plan.id) for payment_plan in two_plans_with_payment_of_searched_household
+    )
+
+
+@pytest.mark.parametrize("truncated_id", ["HH-99-0000", "HH-99-0000.000"])
+def test_search_payment_plan_by_truncated_household_unicef_id_returns_nothing(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_household: PaymentPlan,
+    truncated_id: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": truncated_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+
+
+def test_search_payment_plan_by_household_unicef_id_query_count_and_no_distinct(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_household: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+    django_assert_num_queries: Any,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    with django_assert_num_queries(13) as captured:
+        response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
+    assert len(page_queries) == 1
+    assert "DISTINCT" not in page_queries[0]
+
+
+@pytest.mark.parametrize(
+    ("permissions", "expected_status"),
+    [
+        ([], status.HTTP_403_FORBIDDEN),
+        ([Permissions.PM_VIEW_LIST], status.HTTP_200_OK),
+    ],
+)
+def test_search_payment_plan_by_payment_unicef_id_permissions(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_searched_payment: PaymentPlan,
+    permissions: list,
+    expected_status: int,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=permissions, business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "RCPT-9999-99-0.000.001"})
+
+    assert response.status_code == expected_status
+
+
+def test_search_payment_plan_by_removed_payment_unicef_id_returns_plan(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_removed_searched_payment: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # the payment_items join ignored Payment's is_removed filter; the ID path keeps that
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": "RCPT-9999-99-0.000.001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_removed_searched_payment.id)]
+
+
+@pytest.mark.parametrize("truncated_id", ["RCPT-9999-99-0.000", "RCPT-9999-99-0.000.00"])
+def test_search_payment_plan_by_truncated_payment_unicef_id_returns_nothing(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_searched_payment: PaymentPlan,
+    truncated_id: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": truncated_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+
+
+def test_search_payment_plan_by_payment_unicef_id_query_count_and_no_distinct(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_searched_payment: PaymentPlan,
+    create_user_role_with_permissions: Callable,
+    django_assert_num_queries: Any,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    with django_assert_num_queries(13) as captured:
+        response = client.get(_global_url(afghanistan), {"office_search": "RCPT-9999-99-0.000.001"})
+
+    assert response.status_code == status.HTTP_200_OK
     page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
     assert len(page_queries) == 1
     assert "DISTINCT" not in page_queries[0]

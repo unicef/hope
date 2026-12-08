@@ -128,7 +128,9 @@ class PaymentPlanOfficeSearchFilter(OfficeSearchFilterMixin, PaymentPlanFilter):
         return queryset.filter(unicef_id=unicef_id)
 
     def filter_by_household_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
-        return queryset.filter(payment_items__household__unicef_id=unicef_id).distinct()
+        return queryset.filter(
+            pk__in=Payment.all_objects.filter(household__unicef_id=unicef_id).values_list("parent_id", flat=True)
+        )
 
     def filter_by_individual_unicef_id_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(
@@ -154,7 +156,9 @@ class PaymentPlanOfficeSearchFilter(OfficeSearchFilterMixin, PaymentPlanFilter):
         return queryset.filter(q_filters).distinct()
 
     def filter_by_payment_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
-        return queryset.filter(payment_items__unicef_id=unicef_id).distinct()
+        return queryset.filter(
+            pk__in=Payment.all_objects.filter(unicef_id=unicef_id).values_list("parent_id", flat=True)
+        )
 
     def filter_active_programs_only(self, queryset: QuerySet, name: str, value: bool) -> QuerySet:
         if value:
