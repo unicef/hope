@@ -3,10 +3,13 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.db import connection
+from django.db.models import Q
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 import pytest
+from rest_framework import status
 from rest_framework.exceptions import ValidationError
+from rest_framework.reverse import reverse
 
 from extras.test_utils.factories import (
     PaymentFactory,
@@ -16,6 +19,7 @@ from extras.test_utils.factories import (
     UserFactory,
 )
 from extras.test_utils.factories.core import CurrencyFactory
+from hope.apps.account.permissions import Permissions
 from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.apps.payment.utils import get_entitlement_exchange_rate
 from hope.models import Approval, ApprovalProcess, LogEntry, PaymentList, PaymentPlan
@@ -59,6 +63,44 @@ def first_authorizer():
 @pytest.fixture
 def second_authorizer():
     return UserFactory()
+
+
+@pytest.fixture
+def authorized_plan_client(authorization_plan, first_authorizer, api_client, create_user_role_with_permissions):
+    plan, _, _ = authorization_plan
+    create_user_role_with_permissions(
+        first_authorizer,
+        [Permissions.PM_ACCEPTANCE_PROCESS_AUTHORIZE, Permissions.PAYMENT_VIEW_LIST_MANAGERIAL],
+        plan.business_area,
+        plan.program,
+    )
+    return api_client(first_authorizer)
+
+
+@pytest.fixture(params=["detail", "bulk"])
+def authorization_request(request, authorization_plan):
+    plan, _, _ = authorization_plan
+    if request.param == "detail":
+        return (
+            reverse(
+                "api:payments:payment-plans-authorize",
+                kwargs={
+                    "business_area_slug": plan.business_area.slug,
+                    "program_code": plan.program.code,
+                    "pk": plan.pk,
+                },
+            ),
+            {"comment": "approved"},
+            status.HTTP_200_OK,
+        )
+    return (
+        reverse(
+            "api:payments:payment-plans-managerial-bulk-action",
+            kwargs={"business_area_slug": plan.business_area.slug},
+        ),
+        {"ids": [str(plan.pk)], "action": PaymentList.Action.AUTHORIZE.value, "comment": "approved"},
+        status.HTTP_204_NO_CONTENT,
+    )
 
 
 @pytest.fixture
@@ -135,10 +177,9 @@ def test_authorization_error_names_actual_background_status(
     mock_unore_rate.assert_not_called()
 
 
-@pytest.mark.enable_activity_log
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
 def test_first_authorizer_applies_changed_rate_to_eligible_payments(
-    mock_unore_rate, authorization_plan, first_authorizer, django_assert_num_queries
+    mock_unore_rate, authorization_plan, first_authorizer
 ) -> None:
     plan, payment_list, payment = authorization_plan
     original_last_changed_on = plan.exchange_rate_last_changed_on
@@ -150,8 +191,6 @@ def test_first_authorizer_applies_changed_rate_to_eligible_payments(
     plan.refresh_from_db()
     payment_list.refresh_from_db()
     payment.refresh_from_db()
-    with django_assert_num_queries(1):
-        rate_log = LogEntry.objects.get(object_id=plan.pk, changes__has_key="Latest UN exchange rate applied")
     assert plan.status == PaymentPlan.Status.IN_AUTHORIZATION
     assert plan.exchange_rate == Decimal(72)
     assert payment.entitlement_quantity_usd == Decimal("9722.22")
@@ -165,8 +204,34 @@ def test_first_authorizer_applies_changed_rate_to_eligible_payments(
     assert service.authorization_rate_update["last_changed_on"] == original_last_changed_on.isoformat()
     assert service.authorization_rate_update["difference_usd"] == "-277.78"
     assert not hasattr(result, "authorization_rate_update")
-    assert rate_log.changes["Latest UN exchange rate applied"] == {"from": "70.00000000", "to": "72.00000000"}
-    assert rate_log.user == first_authorizer
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
+def test_authorization_logs_rate_change_once(
+    mock_unore_rate,
+    authorization_plan,
+    authorized_plan_client,
+    authorization_request,
+    first_authorizer,
+    django_assert_num_queries,
+) -> None:
+    plan, _, _ = authorization_plan
+    url, payload, expected_status = authorization_request
+
+    response = authorized_plan_client.post(url, payload, format="json")
+
+    with django_assert_num_queries(1):
+        rate_logs = list(
+            LogEntry.objects.filter(object_id=plan.pk).filter(
+                Q(changes__has_key="exchange_rate") | Q(changes__has_key="Latest UN exchange rate applied")
+            )
+        )
+    assert response.status_code == expected_status
+    assert len(rate_logs) == 1
+    assert Decimal(rate_logs[0].changes["exchange_rate"]["from"]) == Decimal(70)
+    assert Decimal(rate_logs[0].changes["exchange_rate"]["to"]) == Decimal(72)
+    assert rate_logs[0].user == first_authorizer
     mock_unore_rate.assert_called_once()
 
 
@@ -185,7 +250,6 @@ def test_legacy_authorization_has_no_original_rate_date(
     mock_unore_rate.assert_called_once()
 
 
-@pytest.mark.enable_activity_log
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=70.0)
 def test_authorizer_keeps_usd_amount_when_rate_is_unchanged(
     mock_unore_rate, authorization_plan, first_authorizer
@@ -203,7 +267,6 @@ def test_authorizer_keeps_usd_amount_when_rate_is_unchanged(
     assert payment_list.total_entitled_quantity_usd == Decimal("10000.00")
     assert plan.exchange_rate_last_changed_on == original_last_changed_on
     assert service.authorization_rate_update is None
-    assert not LogEntry.objects.filter(object_id=plan.pk, changes__has_key="Latest UN exchange rate applied").exists()
     mock_unore_rate.assert_called_once()
 
 
@@ -222,7 +285,6 @@ def test_rate_change_does_not_update_excluded_payments(
     mock_unore_rate.assert_called_once()
 
 
-@pytest.mark.enable_activity_log
 @patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", side_effect=[72.0, 74.0])
 def test_each_authorizer_checks_for_a_new_rate(
@@ -240,20 +302,6 @@ def test_each_authorizer_checks_for_a_new_rate(
     assert plan.exchange_rate == Decimal(74)
     assert payment.entitlement_quantity_usd == Decimal("9459.46")
     assert len(approvals) == 2
-    rate_logs = list(
-        LogEntry.objects.filter(object_id=plan.pk, changes__has_key="Latest UN exchange rate applied").order_by(
-            "timestamp"
-        )
-    )
-    assert len(rate_logs) == 2
-    assert rate_logs[0].changes["Latest UN exchange rate applied"] == {
-        "from": "70.00000000",
-        "to": "72.00000000",
-    }
-    assert rate_logs[1].changes["Latest UN exchange rate applied"] == {
-        "from": "72.00000000",
-        "to": "74.00000000",
-    }
     assert mock_unore_rate.call_count == 2
     mock_notification.assert_called_once()
 

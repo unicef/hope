@@ -457,9 +457,6 @@ def update_owner_rate_for_authorization(
     owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
     recalculate_owner_eligible_payment_usd_amounts(owner, payment_lists, latest_rate, checked_on)
     latest_total = owner.total_entitled_quantity_usd
-    log_payment_list_event(
-        owner, user, {"Latest UN exchange rate applied": {"from": str(original_rate), "to": str(latest_rate)}}
-    )
     return {
         "original_rate": str(original_rate),
         "latest_rate": str(latest_rate),

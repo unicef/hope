@@ -1414,6 +1414,7 @@ class FollowUpInstructionViewSet(
     @transaction.atomic
     def authorize(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         instruction = self.get_object()
+        old_instruction = cast("FollowUpInstruction", copy_model_object(instruction))
         user = self._request_user(request)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -1423,6 +1424,7 @@ class FollowUpInstructionViewSet(
             user,
             serializer.validated_data.get("comment"),
         )
+        log_follow_up_instruction_change(instruction, old_instruction, str(user.pk))
         return self._detail_response(
             instruction,
             authorization_rate_update=service.authorization_rate_update,

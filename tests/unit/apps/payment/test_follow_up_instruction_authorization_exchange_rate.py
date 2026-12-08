@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.db.models import Q
 from django.utils import timezone
 import pytest
 from requests import RequestException
@@ -75,9 +76,21 @@ def authorized_client(authorization_instruction, authorizer, api_client, create_
     return api_client(authorizer)
 
 
-@pytest.mark.enable_activity_log
+@pytest.fixture
+def authorize_instruction_url(authorization_instruction):
+    instruction, _, _ = authorization_instruction
+    return reverse(
+        "api:payments:follow-up-instructions-authorize",
+        kwargs={
+            "business_area_slug": instruction.business_area.slug,
+            "program_code": instruction.program.code,
+            "pk": instruction.pk,
+        },
+    )
+
+
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
-def test_authorizer_applies_latest_rate_and_logs_change(mock_unore_rate, authorization_instruction, authorizer):
+def test_authorizer_applies_latest_rate(mock_unore_rate, authorization_instruction, authorizer):
     instruction, payment_list, payment = authorization_instruction
     original_date = instruction.exchange_rate_last_changed_on
     original_signature = payment.signature_hash
@@ -98,28 +111,23 @@ def test_authorizer_applies_latest_rate_and_logs_change(mock_unore_rate, authori
     assert saved_signature != original_signature
     assert service.authorization_rate_update["last_changed_on"] == original_date.isoformat()
     assert service.authorization_rate_update["difference_usd"] == "-277.78"
-    assert LogEntry.objects.filter(
-        object_id=instruction.pk, changes__has_key="Latest UN exchange rate applied"
-    ).exists()
     mock_unore_rate.assert_called_once()
 
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
 def test_authorize_response_includes_changed_rate_details(
-    mock_unore_rate, authorization_instruction, authorized_client
+    mock_unore_rate, authorization_instruction, authorized_client, authorize_instruction_url, django_assert_num_queries
 ):
     instruction, _, _ = authorization_instruction
-    url = reverse(
-        "api:payments:follow-up-instructions-authorize",
-        kwargs={
-            "business_area_slug": instruction.business_area.slug,
-            "program_code": instruction.program.code,
-            "pk": instruction.pk,
-        },
-    )
 
-    response = authorized_client.post(url, {"comment": "approved"}, format="json")
+    response = authorized_client.post(authorize_instruction_url, {"comment": "approved"}, format="json")
 
+    with django_assert_num_queries(1):
+        rate_logs = list(
+            LogEntry.objects.filter(object_id=instruction.pk).filter(
+                Q(changes__has_key="exchange_rate") | Q(changes__has_key="Latest UN exchange rate applied")
+            )
+        )
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["authorization_rate_update"] == {
         "original_rate": "70.00000000",
@@ -129,7 +137,24 @@ def test_authorize_response_includes_changed_rate_details(
         "latest_total_usd": "9722.22",
         "difference_usd": "-277.78",
     }
+    assert len(rate_logs) == 1
+    assert Decimal(rate_logs[0].changes["exchange_rate"]["from"]) == Decimal(70)
+    assert Decimal(rate_logs[0].changes["exchange_rate"]["to"]) == Decimal(72)
     assert mock_unore_rate.called
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=70.0)
+def test_authorize_view_skips_unchanged_rate_log(
+    mock_unore_rate, authorization_instruction, authorized_client, authorize_instruction_url, django_assert_num_queries
+) -> None:
+    instruction, _, _ = authorization_instruction
+
+    response = authorized_client.post(authorize_instruction_url, {"comment": "approved"}, format="json")
+
+    assert response.status_code == status.HTTP_200_OK
+    with django_assert_num_queries(1):
+        assert not LogEntry.objects.filter(object_id=instruction.pk, changes__has_key="exchange_rate").exists()
+    mock_unore_rate.assert_called_once()
 
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=70.0)
