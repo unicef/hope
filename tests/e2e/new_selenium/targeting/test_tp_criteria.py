@@ -77,7 +77,7 @@ def test_household_size_rule_targets_only_matching_households(
         browser.assert_text(f"{HOUSEHOLD_SIZE}: 2 - 4", CRITERIA)
         tp = save_new_tp(browser, "Size 2 to 4")
 
-        browser.wait_for_text("1", HOUSEHOLDS_COUNT)
+        browser.wait_for_exact_text("1", HOUSEHOLDS_COUNT)
         browser.assert_text(sized_households[1].unicef_id, "table")
         assert targeted_household_ids(tp) == {sized_households[1].unicef_id}
 
@@ -100,7 +100,7 @@ def test_or_criteria_target_households_matching_either_rule(
         browser.wait_for_element_absent('[role="dialog"]')
         tp = save_new_tp(browser, "Smallest or largest")
 
-        browser.wait_for_text("2", HOUSEHOLDS_COUNT)
+        browser.wait_for_exact_text("2", HOUSEHOLDS_COUNT)
         browser.assert_text_not_visible(middle.unicef_id, "table")
         assert targeted_household_ids(tp) == {smallest.unicef_id, largest.unicef_id}
 
@@ -121,7 +121,7 @@ def test_exclude_active_adjudication_ticket_flag_drops_household(
         browser.click('[data-cy="input-flagExcludeIfActiveAdjudicationTicket"]')
         tp = save_new_tp(browser, "Without adjudication")
 
-        browser.wait_for_text("2", HOUSEHOLDS_COUNT)
+        browser.wait_for_exact_text("2", HOUSEHOLDS_COUNT)
         browser.assert_text_not_visible(smallest_household_in_adjudication.unicef_id, "table")
         assert targeted_household_ids(tp) == {household.unicef_id for household in sized_households[1:]}
 
@@ -151,7 +151,7 @@ def test_exclude_household_id_in_standard_programme(
         browser.click('[data-cy="button-save"]')
 
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        browser.wait_for_text("2", HOUSEHOLDS_COUNT, timeout=20)
+        browser.wait_for_exact_text("2", HOUSEHOLDS_COUNT, timeout=20)
         browser.assert_text_not_visible(excluded.unicef_id, "table")
         built_tp.refresh_from_db()
         assert built_tp.excluded_ids == excluded.unicef_id

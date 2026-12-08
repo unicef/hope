@@ -56,5 +56,6 @@ def test_create_tp_by_ids(
         tp.refresh_from_db()
         assert tp.status == PaymentPlan.Status.TP_OPEN
         assert tp.total_households_count == 1
-        browser.assert_exact_text(str(tp.total_individuals_count), 'div[data-cy="label-Targeted Individuals"]')
+        assert tp.total_individuals_count == 1
+        browser.assert_exact_text("1", 'div[data-cy="label-Targeted Individuals"]')
         assert targeted_household_ids(tp) == {household.unicef_id}
