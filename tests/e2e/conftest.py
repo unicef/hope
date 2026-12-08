@@ -25,15 +25,11 @@ from selenium.webdriver.chrome.options import Options
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
 from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
-from e2e.page_object.grievance.new_ticket import NewTicket
 from e2e.page_object.payment_module.new_payment_plan import NewPaymentPlan
 from e2e.page_object.payment_module.payment_module import PaymentModule
 from e2e.page_object.payment_module.payment_module_details import PaymentModuleDetails
 from e2e.page_object.payment_module.program_cycle import ProgramCyclePage
 from e2e.page_object.payment_module.program_cycle_details import ProgramCycleDetailsPage
-from e2e.page_object.programme_population.households import Households
-from e2e.page_object.programme_population.households_details import HouseholdsDetails
-from e2e.page_object.programme_population.individuals import Individuals
 from e2e.page_object.targeting.targeting import Targeting
 from e2e.page_object.targeting.targeting_create import TargetingCreate
 from e2e.page_object.targeting.targeting_details import TargetingDetails
@@ -375,21 +371,6 @@ def page_grievance_tickets(request: FixtureRequest, browser: Chrome) -> Grievanc
 
 
 @pytest.fixture
-def page_households(request: FixtureRequest, browser: Chrome) -> Households:
-    return Households(browser)
-
-
-@pytest.fixture
-def page_households_details(request: FixtureRequest, browser: Chrome) -> HouseholdsDetails:
-    return HouseholdsDetails(browser)
-
-
-@pytest.fixture
-def page_individuals(request: FixtureRequest, browser: Chrome) -> Individuals:
-    return Individuals(browser)
-
-
-@pytest.fixture
 def page_targeting(request: FixtureRequest, browser: Chrome) -> Targeting:
     return Targeting(browser)
 
@@ -412,11 +393,6 @@ def page_targeting_create(request: FixtureRequest, browser: Chrome) -> Targeting
 @pytest.fixture
 def page_grievance_details_page(request: FixtureRequest, browser: Chrome) -> GrievanceDetailsPage:
     return GrievanceDetailsPage(browser)
-
-
-@pytest.fixture
-def page_grievance_new_ticket(request: FixtureRequest, browser: Chrome) -> NewTicket:
-    return NewTicket(browser)
 
 
 @pytest.fixture
