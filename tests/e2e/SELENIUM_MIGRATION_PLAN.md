@@ -42,14 +42,14 @@ grep -rhE '^\s*def test_' tests/e2e --include='test_*.py' --exclude-dir=new_sele
 | 14 | `filters` | 4 | 4 | ✅ |
 | 15 | `payment_verification` | 10 | 10 | ✅ |
 | 16 | `payment_module` | 9 | 9 | ✅ |
-| 17 | `targeting` | 21 | 0 | ⬜ |
+| 17 | `targeting` | 21 | 21 | ✅ |
 | 18 | `grievance/feedback` | 12 | 12 | ✅ |
 | 19 | `grievance/grievance_dashboard` | 2 | 0 | ⬜ |
 | 20 | `grievance/grievance_tickets` | 25 | 9 | 🟡 |
 | 21 | Old infra cleanup | – | – | ⬜ |
-| | **Total** | **152** | **113** | **74 %** |
+| | **Total** | **152** | **134** | **88 %** |
 
-`[███████████████░░░░░] 113 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
+`[██████████████████░░] 134 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
 
 The new suite already has 46 test files and ~250 test functions. These do not count toward the 152.
 
@@ -207,28 +207,28 @@ Already in new suite: lifecycle, entitlement, top-up, group, details, close, fol
 
 ### 17. `targeting/test_targeting.py` (21) → `new_selenium/targeting/`
 Already in new suite: target population, criteria, list, permissions, status flow, vulnerability score, social-worker exclusions.
-- [ ] test_smoke_targeting_page → COVERED `test_tp_list.py` / `test_tp_list_shows_group_header_row`
-- [ ] test_smoke_targeting_create_use_filters → COVERED `test_tp_criteria.py`
-- [ ] test_smoke_targeting_create_use_ids → NEW `test_tp_by_ids.py`
-- [ ] test_smoke_targeting_details_page → COVERED `test_tp_details_shows_group_and_purpose`
-- [ ] test_create_targeting_for_people → NEW `test_tp_criteria.py` (social worker programme)
-- [ ] test_create_targeting_for_normal_program → COVERED `test_household_size_rule_targets_only_matching_households`
-- [ ] test_create_targeting_with_pdu_string_criteria → NEW `test_tp_pdu_criteria.py`, parametrize string / bool / decimal / date / null
-- [ ] test_create_targeting_with_pdu_bool_criteria → NEW (param)
-- [ ] test_create_targeting_with_pdu_decimal_criteria → NEW (param)
-- [ ] test_create_targeting_with_pdu_date_criteria → NEW (param)
-- [ ] test_create_targeting_with_pdu_null_criteria → NEW (param)
-- [ ] test_create_targeting_for_people_with_pdu → NEW `test_tp_pdu_criteria.py`
-- [ ] test_targeting_create_use_ids_hh → NEW `test_tp_by_ids.py`, parametrize household / individual
-- [ ] test_targeting_create_use_ids_individual → NEW (param)
-- [ ] test_copy_targeting → COVERED `test_duplicate_tp_with_group_and_purpose` / `test_duplicate_locked_tp_creates_open_copy`
-- [ ] test_edit_targeting → COVERED `test_edit_tp_shows_group_and_purpose`
-- [ ] test_exclude_households_with_sanction_screen_flag → NEW `test_tp_criteria.py` (next to the adjudication flag test)
-- [ ] test_targeting_info_button → NEW `test_target_population.py`
-- [ ] test_targeting_and_labels → NEW `test_tp_criteria.py`
-- [ ] test_targeting_parametrized_rules_filters → NEW `test_tp_criteria.py` (keep the parametrize)
-- [ ] test_targeting_parametrized_rules_filters_and_or → COVERED `test_or_criteria_target_households_matching_either_rule` (add missing cases)
-- [ ] Delete `page_object/targeting/`
+- [x] test_smoke_targeting_page → COVERED `test_target_population.py::test_tp_list_shows_group_header_row` (extended with the page title, the CREATE NEW button, the column labels in order and the row count)
+- [x] test_smoke_targeting_create_use_filters → COVERED `test_tp_criteria.py::test_household_size_rule_targets_only_matching_households` (extended with the page title, the SAVE button and the household / individual rule buttons)
+- [x] test_smoke_targeting_create_use_ids → COVERED `test_tp_by_ids.py::test_create_tp_by_ids` (asserts both ID inputs)
+- [x] test_smoke_targeting_details_page → NEW `test_target_population.py::test_tp_details_shows_summary` (counts come from factory households of known sex and age)
+- [x] test_create_targeting_for_people → NEW `test_tp_criteria.py::test_disability_rule_targets_matching_people`
+- [x] test_create_targeting_for_normal_program → NEW `test_tp_criteria.py::test_residence_status_rule_targets_refugee_households` (single-choice rule, not covered by the household-size test)
+- [x] test_create_targeting_with_pdu_string_criteria → NEW `test_tp_pdu_criteria.py::test_pdu_rule_targets_matching_household[string]`
+- [x] test_create_targeting_with_pdu_bool_criteria → NEW `…[bool]` + `test_edit_pdu_rule_retargets[bool]`
+- [x] test_create_targeting_with_pdu_decimal_criteria → NEW `…[decimal]` + `test_edit_pdu_rule_retargets[decimal]`
+- [x] test_create_targeting_with_pdu_date_criteria → NEW `…[date]`
+- [x] test_create_targeting_with_pdu_null_criteria → NEW `…[null]`
+- [x] test_create_targeting_for_people_with_pdu → NEW `test_tp_pdu_criteria.py::test_people_pdu_rule_targets_matching_person`
+- [x] test_targeting_create_use_ids_hh → NEW `test_tp_by_ids.py::test_create_tp_by_ids[household]`
+- [x] test_targeting_create_use_ids_individual → NEW `…[individual]`
+- [x] test_copy_targeting → COVERED `test_target_population.py::test_duplicate_tp_with_group_and_purpose` (now duplicates a built target population and checks the status, programme and counts of the copy)
+- [x] test_edit_targeting → NEW `test_target_population.py::test_edit_tp_criteria_and_name` (the added rule narrows the targeted households; the old one only checked the text)
+- [x] test_exclude_households_with_sanction_screen_flag → NEW `test_tp_criteria.py::test_exclude_sanction_list_flag_is_saved[programme-population|people]`
+- [x] test_targeting_info_button → NEW `test_target_population.py::test_targeting_info_dialog_shows_tabs`
+- [x] test_targeting_and_labels → NEW `test_tp_list.py::test_tp_list_sorting[<column>]` (ascending and descending for each of the 6 columns)
+- [x] test_targeting_parametrized_rules_filters → COVERED by `test_exclude_active_adjudication_ticket_flag_drops_household` (adjudication flag) and `test_criteria_combines_and_or_rules` ("Females Age 0 - 5" range). The old "0 - 11" came from typing "1" twice and is not kept
+- [x] test_targeting_parametrized_rules_filters_and_or → NEW `test_tp_criteria.py::test_criteria_combines_and_or_rules` (the existing OR test only has two household-size criteria)
+- [x] Delete `page_object/targeting/` and the `page_targeting` / `page_targeting_create` / `page_targeting_details` fixtures
 
 ### 18. `grievance/feedback/test_feedback.py` (12) → `new_selenium/grievance/test_feedback.py`
 - [x] test_check_feedback_page → NEW `test_feedback_list_shows_feedbacks` (also checks the rows of two factory feedbacks)
