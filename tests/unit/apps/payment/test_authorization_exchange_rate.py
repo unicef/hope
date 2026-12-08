@@ -2,6 +2,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 import pytest
 from rest_framework.exceptions import ValidationError
@@ -286,12 +288,54 @@ def test_first_entitlement_uses_existing_custom_rate(mock_unore_rate, custom_ent
     plan, payment_list = custom_entitlement_plan
     original_last_changed_on = plan.exchange_rate_last_changed_on
 
+    with CaptureQueriesContext(connection) as queries:
+        rate = get_entitlement_exchange_rate(payment_list, date.today())
+
+    plan.refresh_from_db()
+    assert rate == Decimal(65)
+    assert len(queries) == 1
+    assert "FOR UPDATE" not in queries[0]["sql"]
+    assert plan.exchange_rate_last_changed_on == original_last_changed_on
+    mock_unore_rate.assert_not_called()
+
+
+@patch("hope.apps.payment.utils.ExchangeRates.get_exchange_rate_for_currency_code")
+def test_concurrent_custom_rate_wins_over_fetched_rate(mock_unore_rate, first_entitlement_plan) -> None:
+    plan, payment_list = first_entitlement_plan
+
+    def set_custom_rate(*_args: object) -> float:
+        PaymentPlan.objects.filter(pk=plan.pk).update(exchange_rate=Decimal(65), custom_exchange_rate=True)
+        return 70.0
+
+    mock_unore_rate.side_effect = set_custom_rate
+
     rate = get_entitlement_exchange_rate(payment_list, date.today())
 
     plan.refresh_from_db()
     assert rate == Decimal(65)
-    assert plan.exchange_rate_last_changed_on == original_last_changed_on
-    mock_unore_rate.assert_not_called()
+    assert plan.exchange_rate == Decimal(65)
+    assert plan.exchange_rate_last_changed_on is None
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.ExchangeRates.get_exchange_rate_for_currency_code")
+def test_recalculation_started_during_rate_lookup_blocks_entitlement(mock_unore_rate, first_entitlement_plan) -> None:
+    plan, payment_list = first_entitlement_plan
+
+    def start_recalculation(*_args: object) -> float:
+        PaymentPlan.objects.filter(pk=plan.pk).update(
+            background_action_status=PaymentPlan.BackgroundActionStatus.RECALCULATING
+        )
+        return 70.0
+
+    mock_unore_rate.side_effect = start_recalculation
+
+    with pytest.raises(ValidationError, match="Wait for the Payment Plan exchange rate recalculation"):
+        get_entitlement_exchange_rate(payment_list, date.today())
+
+    plan.refresh_from_db()
+    assert plan.exchange_rate is None
+    mock_unore_rate.assert_called_once()
 
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", side_effect=[None, 70.0])

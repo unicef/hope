@@ -357,26 +357,33 @@ def apply_new_follow_up_un_rate(owner: PaymentPlan | FollowUpInstruction, applie
     owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
 
 
-@transaction.atomic
 def get_entitlement_exchange_rate(payment_list: PaymentList, applied_on: dt.date) -> Decimal:
-    payment_plan = (
-        PaymentPlan.objects.select_for_update(of=("self",))
-        .select_related("currency")
-        .get(pk=payment_list.payment_plan_id)
-    )
+    payment_plan = PaymentPlan.objects.select_related("currency").get(pk=payment_list.payment_plan_id)
     if payment_plan.background_action_status in (
         PaymentPlan.BackgroundActionStatus.RECALCULATING,
         PaymentPlan.BackgroundActionStatus.RECALCULATING_ERROR,
     ):
         raise ValidationError("Wait for the Payment Plan exchange rate recalculation before applying entitlement.")
-    if payment_plan.exchange_rate is None:
-        unore_rate = get_owner_unore_exchange_rate(payment_plan, applied_on)
-        if unore_rate is None:
-            raise ValidationError("A positive UN exchange rate is required before entitlement can be applied.")
+    if payment_plan.exchange_rate is not None:
+        return payment_plan.exchange_rate
+
+    unore_rate = get_owner_unore_exchange_rate(payment_plan, applied_on)
+    if unore_rate is None:
+        raise ValidationError("A positive UN exchange rate is required before entitlement can be applied.")
+
+    with transaction.atomic():
+        payment_plan = PaymentPlan.objects.select_for_update(of=("self",)).get(pk=payment_plan.pk)
+        if payment_plan.background_action_status in (
+            PaymentPlan.BackgroundActionStatus.RECALCULATING,
+            PaymentPlan.BackgroundActionStatus.RECALCULATING_ERROR,
+        ):
+            raise ValidationError("Wait for the Payment Plan exchange rate recalculation before applying entitlement.")
+        if payment_plan.exchange_rate is not None:
+            return payment_plan.exchange_rate
         payment_plan.exchange_rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
         payment_plan.exchange_rate_last_changed_on = applied_on
         payment_plan.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
-    return cast("Decimal", payment_plan.exchange_rate)
+        return payment_plan.exchange_rate
 
 
 def recalculate_owner_eligible_payment_usd_amounts(

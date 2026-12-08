@@ -1436,10 +1436,23 @@ def test_payment_list_apply_engine_rule_action_sets_error_status_on_exception(
         payment_list_apply_engine_rule_async_task_action(job)
 
     payment_list.refresh_from_db(fields=["background_action_status"])
+    payment_list.payment_plan.refresh_from_db(fields=["exchange_rate"])
     assert payment_list.background_action_status == PaymentList.BackgroundActionStatus.RULE_ENGINE_ERROR
+    assert payment_list.payment_plan.exchange_rate == Decimal("1.00000000")
     mock_execute.assert_called_once()
     mock_unore_rate.assert_called_once()
     mock_logger.exception.assert_called_once_with("PaymentList Run Engine Rule Error")
+
+
+@pytest.fixture
+def xlsx_import_payment_list_with_rate() -> PaymentList:
+    payment_plan = PaymentPlanFactory(exchange_rate=Decimal("1.00000000"))
+    return PaymentListFactory(
+        payment_plan=payment_plan,
+        program_cycle=payment_plan.cycle,
+        status=PaymentList.Status.LOCKED,
+        background_action_status=PaymentList.BackgroundActionStatus.XLSX_IMPORTING_ENTITLEMENTS,
+    )
 
 
 @patch("hope.apps.payment.xlsx.xlsx_payment_list_import_service.XlsxPaymentListImportService")
@@ -1450,11 +1463,9 @@ def test_import_payment_list_from_xlsx(
     mock_update_money_fields: Mock,
     mock_service_cls: Mock,
     user,
+    xlsx_import_payment_list_with_rate: PaymentList,
 ) -> None:
-    payment_list = PaymentListFactory(
-        status=PaymentList.Status.LOCKED,
-        background_action_status=PaymentList.BackgroundActionStatus.XLSX_IMPORTING_ENTITLEMENTS,
-    )
+    payment_list = xlsx_import_payment_list_with_rate
     file_temp = FileTempFactory(
         object_id=payment_list.pk,
         content_type=get_content_type_for_model(payment_list),
@@ -1474,6 +1485,7 @@ def test_import_payment_list_from_xlsx(
     assert mock_service_cls.call_args[0][0].id == payment_list.id
     assert mock_service_cls.call_args[0][1].name == payment_list.imported_file.file.name
     mock_service.open_workbook.assert_called_once()
+    assert mock_service.entitlement_exchange_rate == Decimal("1.00000000")
     mock_service.import_payment_list.assert_called_once()
     mock_remove_export_files.assert_called_once()
     mock_update_money_fields.assert_called_once()
@@ -1512,11 +1524,9 @@ def test_import_payment_list_from_xlsx_import_error_retries(
     mock_retry: Mock,
     mock_logger: Mock,
     user,
+    xlsx_import_payment_list_with_rate: PaymentList,
 ) -> None:
-    payment_list = PaymentListFactory(
-        status=PaymentList.Status.LOCKED,
-        background_action_status=PaymentList.BackgroundActionStatus.XLSX_IMPORTING_ENTITLEMENTS,
-    )
+    payment_list = xlsx_import_payment_list_with_rate
     file_temp = FileTempFactory(
         object_id=payment_list.pk,
         content_type=get_content_type_for_model(payment_list),

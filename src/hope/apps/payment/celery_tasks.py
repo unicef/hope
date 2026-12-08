@@ -376,6 +376,7 @@ def import_payment_list_from_xlsx_async_task_action(job: AsyncRetryJob) -> None:
     service = XlsxPaymentListImportService(payment_list, payment_list.imported_file.file)
     service.open_workbook()
     try:
+        service.entitlement_exchange_rate = get_entitlement_exchange_rate(payment_list, timezone.now().date())
         with transaction.atomic():
             service.import_payment_list(job.config.get("user_id"))
             payment_list.imported_file_date = timezone.now()
@@ -416,9 +417,9 @@ def payment_list_set_entitlement_flat_amount_async_task_action(job: AsyncRetryJo
     set_sentry_business_area_tag(payment_list.business_area.name)
 
     try:
+        applied_at = timezone.now()
+        exchange_rate = get_entitlement_exchange_rate(payment_list, applied_at.date())
         with transaction.atomic():
-            applied_at = timezone.now()
-            exchange_rate = get_entitlement_exchange_rate(payment_list, applied_at.date())
             flat_amount_value = payment_list.flat_amount_value
             entitlement_quantity_usd = get_quantity_in_usd(
                 amount=flat_amount_value,
@@ -754,12 +755,11 @@ def payment_list_apply_engine_rule_async_task_action(job: AsyncRetryJob) -> None
         updates_buffer = []
         log_pairs_buffer: list = []
         pp_exchange_rate = None
+        if qs.exists():
+            pp_exchange_rate = get_entitlement_exchange_rate(payment_list, now.date())
+            payment_list.refresh_from_db(fields=["payment_plan", "follow_up_instruction"])
         with transaction.atomic():
             for payment in qs.iterator(chunk_size=bulk_size):
-                if pp_exchange_rate is None:
-                    pp_exchange_rate = get_entitlement_exchange_rate(payment_list, now.date())
-                    # Rules can read payment_list.exchange_rate, so refresh its cached rate owner.
-                    payment_list.refresh_from_db(fields=["payment_plan", "follow_up_instruction"])
                 old_payment = cast("Payment", copy_model_object(payment))
                 result = rule.execute({"household": payment.household, "payment_list": payment_list})
 
