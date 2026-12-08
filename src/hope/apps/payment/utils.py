@@ -421,7 +421,9 @@ def update_owner_rate_for_authorization(
     owner: PaymentPlan | FollowUpInstruction, payment_lists: list[PaymentList], user: User
 ) -> tuple[dict[str, str | None] | None, bool]:
     if owner.background_action_status is not None:
-        raise ValidationError("Wait for the exchange rate recalculation to finish before authorizing.")
+        raise ValidationError(
+            f"Cannot authorize while the background status is {owner.get_background_action_status_display()}."
+        )
     original_rate = cast("Decimal", owner.exchange_rate)
     checked_on = timezone.now().date()
     try:

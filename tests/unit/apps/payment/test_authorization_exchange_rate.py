@@ -114,6 +114,27 @@ def legacy_authorization_plan(authorization_plan):
     return plan, payment_list, payment
 
 
+@pytest.fixture
+def authorization_plan_with_export_error(authorization_plan):
+    plan, _, _ = authorization_plan
+    plan.background_action_status = PaymentPlan.BackgroundActionStatus.XLSX_EXPORT_ERROR
+    plan.save(update_fields=["background_action_status"])
+    return plan
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate")
+def test_authorization_error_names_actual_background_status(
+    mock_unore_rate, authorization_plan_with_export_error, first_authorizer
+) -> None:
+    plan = authorization_plan_with_export_error
+
+    with pytest.raises(ValidationError, match="Cannot authorize while the background status is Export XLSX file Error"):
+        PaymentPlanService(plan).acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+
+    assert not Approval.objects.filter(approval_process__payment_plan=plan).exists()
+    mock_unore_rate.assert_not_called()
+
+
 @pytest.mark.enable_activity_log
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
 def test_first_authorizer_applies_changed_rate_to_eligible_payments(
