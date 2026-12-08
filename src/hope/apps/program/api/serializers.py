@@ -395,9 +395,11 @@ class ProgramListSerializer(serializers.ModelSerializer):
 
 
 class ProgramOnlyNameSerializer(serializers.ModelSerializer):
+    is_social_worker_program = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Program
-        fields = ("id", "name", "code")
+        fields = ("id", "name", "code", "is_social_worker_program")
 
 
 class ProgramDetailSerializer(AdminUrlSerializerMixin, ProgramListSerializer):
@@ -903,6 +905,7 @@ class ProgramChoicesSerializer(serializers.Serializer):
 
 class ProgramSmallSerializer(serializers.ModelSerializer):
     screen_beneficiary = serializers.BooleanField(read_only=True)
+    is_social_worker_program = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Program
@@ -912,6 +915,7 @@ class ProgramSmallSerializer(serializers.ModelSerializer):
             "name",
             "status",
             "screen_beneficiary",
+            "is_social_worker_program",
         )
 
 
