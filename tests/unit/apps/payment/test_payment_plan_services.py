@@ -390,7 +390,7 @@ def group_with_unore_rate_and_open_plan(open_group, cycle):
     return open_group
 
 
-def test_changing_group_dates_keeps_previous_unore_rate_until_refresh(group_with_unore_rate_and_open_plan):
+def test_changing_group_dates_keeps_previous_unore_rate(group_with_unore_rate_and_open_plan):
     PaymentPlanService(group_with_unore_rate_and_open_plan).assign_dispersion_dates(date(2099, 2, 1), date(2099, 2, 28))
 
     assert group_with_unore_rate_and_open_plan.exchange_rate == Decimal("1.25000000")
@@ -405,11 +405,11 @@ def group_with_unore_rate_without_plan(open_group):
     return open_group
 
 
-def test_changing_group_dates_without_lists_clears_previous_unore_rate(group_with_unore_rate_without_plan):
+def test_changing_group_dates_without_lists_keeps_previous_unore_rate(group_with_unore_rate_without_plan):
     PaymentPlanService(group_with_unore_rate_without_plan).assign_dispersion_dates(date(2099, 2, 1), date(2099, 2, 28))
 
-    assert group_with_unore_rate_without_plan.exchange_rate is None
-    assert group_with_unore_rate_without_plan.exchange_rate_last_changed_on is None
+    assert group_with_unore_rate_without_plan.exchange_rate == Decimal("1.25000000")
+    assert group_with_unore_rate_without_plan.exchange_rate_last_changed_on == date(2020, 1, 1)
 
 
 def test_assign_currency_usdc_rejected_with_non_digital_delivery_mechanism(cycle, delivery_mechanism):

@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import logging
-from typing import TYPE_CHECKING, Any, Iterable, Sequence, T, TypeVar
+from typing import TYPE_CHECKING, Any, Iterable, Sequence, T, TypeVar, cast
 
 from concurrency.fields import IntegerVersionField
 from django import forms
@@ -26,6 +26,8 @@ from hope.apps.core.utils import nested_getattr
 if TYPE_CHECKING:
     from django.db.models import QuerySet
 
+    from hope.models import FollowUpInstruction, PaymentPlan
+
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +35,22 @@ logger = logging.getLogger(__name__)
 class ExchangeRateOwnerMixin:
     exchange_rate: Decimal | None
     exchange_rate_last_changed_on: date | None
+
+    @property
+    def currency_exchange_date(self) -> date:
+        from hope.models.approval import Approval
+
+        owner = cast("PaymentPlan | FollowUpInstruction", self)
+        if owner.status in (
+            owner.Status.ACCEPTED,
+            owner.Status.FINISHED,
+            owner.Status.READY_FOR_CLOSURE,
+            owner.Status.CLOSED,
+        ):
+            process = owner.approval_process.first()
+            if process and (approval := process.approvals.filter(type=Approval.FINANCE_RELEASE).first()):
+                return approval.created_at.date()
+        return timezone.now().date()
 
     def apply_exchange_rate(self, rate: Decimal | float, applied_on: date) -> Decimal:
         value = Decimal(str(rate))

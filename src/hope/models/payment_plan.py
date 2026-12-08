@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from functools import cached_property
 from typing import TYPE_CHECKING, cast
@@ -15,7 +15,7 @@ from flags.state import flag_state
 
 from hope.apps.activity_log.utils import create_mapping_dict
 from hope.contrib.vision.choices import VisionStatus
-from hope.models.approval import COMMENT_MAX_LENGTH, Approval
+from hope.models.approval import COMMENT_MAX_LENGTH
 from hope.models.payment import Payment
 from hope.models.payment_list import PaymentList, last_approval_step
 from hope.models.utils import (
@@ -408,20 +408,6 @@ class PaymentPlan(
                 household_id=OuterRef("household_id"),
             )
         return payments.exclude(Exists(existing_children)).exists()
-
-    @property
-    def currency_exchange_date(self) -> date:
-        if self.status in (
-            self.Status.ACCEPTED,
-            self.Status.FINISHED,
-            self.Status.READY_FOR_CLOSURE,
-            self.Status.CLOSED,
-        ):
-            process = self.approval_process.first()
-            if process and (approval := process.approvals.filter(type=Approval.FINANCE_RELEASE).first()):
-                return approval.created_at.date()
-        today = timezone.now().date()
-        return min(today, self.dispersion_end_date) if self.dispersion_end_date else today
 
     @property
     def last_approval_process_date(self) -> "datetime | None":

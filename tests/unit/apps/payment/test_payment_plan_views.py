@@ -1340,7 +1340,17 @@ def group_with_rate_and_open_plan(cycle):
     group.currency = CurrencyFactory(code="PLN", name="Polish Zloty")
     group.exchange_rate = Decimal("1.25000000")
     group.exchange_rate_last_changed_on = date(2020, 1, 1)
-    group.save(update_fields=["currency", "exchange_rate", "exchange_rate_last_changed_on"])
+    group.dispersion_start_date = date(1999, 1, 1)
+    group.dispersion_end_date = date(2000, 11, 11)
+    group.save(
+        update_fields=[
+            "currency",
+            "exchange_rate",
+            "exchange_rate_last_changed_on",
+            "dispersion_start_date",
+            "dispersion_end_date",
+        ]
+    )
     PaymentListFactory(program_cycle=cycle, payment_plan=group, status=PaymentList.Status.OPEN)
     return group
 
@@ -1412,7 +1422,7 @@ def test_update_group_currency_clears_rate_without_refresh(
 
 
 @patch("hope.models.async_job.AsyncRetryJob.queue")
-def test_update_group_dates_queues_one_owner_rate_refresh(
+def test_update_group_start_date_after_end_date_keeps_rate_without_refresh(
     mock_queue,
     group_with_rate_and_open_plan,
     client,
@@ -1424,18 +1434,19 @@ def test_update_group_dates_queues_one_owner_rate_refresh(
     create_user_role_with_permissions(user, [Permissions.PM_PAYMENT_PLAN_UPDATE], business_area, program=program)
     group = group_with_rate_and_open_plan
 
-    with TestCase.captureOnCommitCallbacks(execute=True):
-        response = client.put(
-            _detail_url(business_area.slug, program.code, group.id),
-            {"name": group.name, "dispersion_start_date": "2099-02-01", "dispersion_end_date": "2099-02-28"},
-        )
+    response = client.put(
+        _detail_url(business_area.slug, program.code, group.id),
+        {"name": group.name, "dispersion_start_date": "2000-02-01"},
+    )
 
     group.refresh_from_db()
     assert response.status_code == status.HTTP_200_OK
+    assert group.dispersion_start_date == date(2000, 2, 1)
+    assert group.dispersion_end_date == date(2000, 11, 11)
     assert group.exchange_rate == Decimal("1.25000000")
     assert group.exchange_rate_last_changed_on == date(2020, 1, 1)
-    assert group.background_action_status == PaymentPlan.BackgroundActionStatus.RECALCULATING
-    mock_queue.assert_called_once()
+    assert group.background_action_status is None
+    mock_queue.assert_not_called()
 
 
 @patch("hope.models.async_job.AsyncRetryJob.queue")

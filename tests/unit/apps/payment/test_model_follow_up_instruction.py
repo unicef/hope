@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
+from django.utils import timezone
 import pytest
 
 from extras.test_utils.factories import (
@@ -92,6 +93,53 @@ def test_instruction_currency_exchange_date_uses_finance_release(released_instru
 
     assert instruction_exchange_date == approval.created_at.date()
     assert plan_exchange_date == instruction_exchange_date
+
+
+@pytest.fixture
+def ready_for_closure_instruction(released_instruction):
+    instruction, plan, approval = released_instruction
+    plan.status = PaymentList.Status.READY_FOR_CLOSURE
+    plan.save(update_fields=["status"])
+    return instruction, approval
+
+
+def test_instruction_currency_exchange_date_uses_finance_release_when_ready_for_closure(
+    ready_for_closure_instruction, django_assert_num_queries
+):
+    instruction, approval = ready_for_closure_instruction
+
+    with django_assert_num_queries(3):
+        exchange_date = instruction.currency_exchange_date
+
+    assert exchange_date == approval.created_at.date()
+
+
+@pytest.fixture
+def open_instruction_with_past_end_date(user, business_area, program, cycle):
+    instruction = FollowUpInstructionFactory(
+        created_by=user,
+        business_area=business_area,
+        program=program,
+        dispersion_end_date=date(2000, 11, 11),
+    )
+    PaymentListFactory(
+        program_cycle=cycle,
+        business_area=business_area,
+        follow_up_instruction=instruction,
+        payment_plan=None,
+        plan_type=PaymentList.PlanType.FOLLOW_UP,
+        status=PaymentList.Status.OPEN,
+    )
+    return instruction
+
+
+def test_instruction_currency_exchange_date_uses_today_after_end_date(
+    open_instruction_with_past_end_date, django_assert_num_queries
+):
+    with django_assert_num_queries(1):
+        exchange_date = open_instruction_with_past_end_date.currency_exchange_date
+
+    assert exchange_date == timezone.now().date()
 
 
 def test_follow_up_instruction_status_uses_child_payment_list_precedence(

@@ -40,7 +40,6 @@ from hope.apps.household.const import (
     STATUS_ACTIVE,
     STATUS_INACTIVE,
 )
-from hope.apps.payment.celery_tasks import recalculate_owner_exchange_rate_async_task
 from hope.apps.payment.services.payment_list_services import PaymentListService
 from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.apps.payment.services.top_up_amount_service import parse_top_up_amount_file
@@ -2177,15 +2176,6 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
 
     def update(self, instance: PaymentPlan, validated_data: dict) -> PaymentPlan:
         check_concurrency_version_in_mutation(validated_data.pop("version", None), instance)
-        had_exchange_rate = instance.exchange_rate is not None
-        currency_changed = "currency" in validated_data and validated_data["currency"] != instance.currency
-        dates_changed = (
-            "dispersion_start_date" in validated_data
-            and validated_data["dispersion_start_date"] != instance.dispersion_start_date
-        ) or (
-            "dispersion_end_date" in validated_data
-            and validated_data["dispersion_end_date"] != instance.dispersion_end_date
-        )
         service = PaymentPlanService(instance)
         if "financial_service_provider" in validated_data:
             service.assign_financial_service_provider(validated_data.pop("financial_service_provider"))
@@ -2196,21 +2186,7 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
                 validated_data.pop("dispersion_start_date", instance.dispersion_start_date),
                 validated_data.pop("dispersion_end_date", instance.dispersion_end_date),
             )
-        payment_plan = super().update(instance, validated_data)
-        if (
-            had_exchange_rate
-            and not currency_changed
-            and payment_plan.currency_id
-            and dates_changed
-            and not payment_plan.custom_exchange_rate
-            and payment_plan.payment_lists.exists()
-        ):
-            if not payment_plan.can_start_background_action:
-                raise serializers.ValidationError(
-                    "Wait for the current payment plan action to finish before changing the rate"
-                )
-            payment_plan = cast("PaymentPlan", recalculate_owner_exchange_rate_async_task(payment_plan))
-        return payment_plan
+        return super().update(instance, validated_data)
 
 
 class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSerializerMixin, PaymentPlanListSerializer):

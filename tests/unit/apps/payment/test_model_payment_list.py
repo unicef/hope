@@ -191,7 +191,7 @@ def test_currency_exchange_date():
         dispersion_end_date=datetime(2000, 11, 11).date(),
     )
     payment_list.refresh_from_db()
-    assert str(payment_list.currency_exchange_date) == "2000-11-11"
+    assert payment_list.currency_exchange_date == timezone.now().date()
 
     payment_list.status = PaymentList.Status.ACCEPTED
     payment_list.save()

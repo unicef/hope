@@ -231,11 +231,6 @@ class PaymentPlanService:
         )
         payment_plan.dispersion_start_date = dispersion_start_date
         payment_plan.dispersion_end_date = dispersion_end_date
-        if not payment_plan.custom_exchange_rate and (
-            payment_plan.exchange_rate is None or not payment_plan.payment_lists.exists()
-        ):
-            payment_plan.exchange_rate = None
-            payment_plan.exchange_rate_last_changed_on = None
 
     @staticmethod
     def validate_dispersion_dates(
