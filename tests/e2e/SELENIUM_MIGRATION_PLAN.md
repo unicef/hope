@@ -41,15 +41,15 @@ grep -rhE '^\s*def test_' tests/e2e --include='test_*.py' --exclude-dir=new_sele
 | 13 | `generic_import` | 15 | 15 | ✅ |
 | 14 | `filters` | 4 | 4 | ✅ |
 | 15 | `payment_verification` | 10 | 10 | ✅ |
-| 16 | `payment_module` | 9 | 0 | ⬜ |
+| 16 | `payment_module` | 9 | 9 | ✅ |
 | 17 | `targeting` | 21 | 0 | ⬜ |
 | 18 | `grievance/feedback` | 12 | 12 | ✅ |
 | 19 | `grievance/grievance_dashboard` | 2 | 2 | ✅ |
-| 20 | `grievance/grievance_tickets` | 25 | 0 | ⬜ |
+| 20 | `grievance/grievance_tickets` | 25 | 9 | 🟡 |
 | 21 | Old infra cleanup | – | – | ⬜ |
-| | **Total** | **152** | **97** | **64 %** |
+| | **Total** | **152** | **115** | **76 %** |
 
-`[████████████░░░░░░░░] 97 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
+`[███████████████░░░░░] 115 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
 
 The new suite already has 46 test files and ~250 test functions. These do not count toward the 152.
 
@@ -69,7 +69,7 @@ Legend: `NEW <new_selenium/...>` · `COVERED <existing new test>` (verify assert
 - [x] test_login_with_invalid_username_and_invalid_password → NEW `…[invalid-username-and-password]`
 - [x] test_not_logged_main_page → NEW `test_anonymous_user_sees_login_page`
 - [x] test_log_out_via_admin_panel → NEW `test_log_out_via_admin_panel`
-- [ ] `page_object/admin_panel/` and the `page_admin_panel` fixture are still used by `grievance_tickets/test_e2e_grievance_tickets.py::test_grievance_tickets_go_to_admin_panel_button`. Delete them in module 20.
+- [x] Delete `page_object/admin_panel/` and the `page_admin_panel` fixture (done in module 20, part 1, together with `test_grievance_tickets_go_to_admin_panel_button`)
 
 ### 2. `error_page/` (2) + `access_denied/` (1) → `new_selenium/error_page/test_error_pages.py`
 - [x] test_page_not_found_for_missing_program → NEW `test_page_not_found[missing-program]`
@@ -166,7 +166,7 @@ Already in new suite: `test_generic_import_data.py`.
 - [x] test_autoselect_single_business_area → NEW `test_single_option_is_preselected[business-area]`
 - [x] test_autoselect_single_program → NEW `test_single_option_is_preselected[program]`
 - [x] test_no_permission_access_denied → NEW `test_user_without_generic_import_permission_is_denied`
-- [x] test_import_with_validation_errors → NEW `test_import_with_missing_columns_imports_nothing` (the RDI ends as IN_REVIEW: the parser errors are not reported)
+- [x] test_import_with_validation_errors → NEW `test_import_with_missing_columns_fails_import`
 - [x] test_file_size_display → NEW `test_file_size_is_displayed`
 - [x] test_submit_button_state_during_upload → NEW `test_submit_button_state_during_upload` (holds the request to check the uploading state)
 - [x] Delete `page_object/generic_import/` and the `page_generic_import` fixture
@@ -194,16 +194,16 @@ Already in new suite: `test_activate_verification_plan.py`.
 
 ### 16. `payment_module/test_e2e_payment_plans.py` (9) → `new_selenium/payment_module/`
 Already in new suite: lifecycle, entitlement, top-up, group, details, close, follow-up, cycles.
-- [ ] test_smoke_payment_plan → NEW `test_payment_plan_list.py`
-- [ ] test_smoke_new_payment_plan → NEW `test_create_payment_plan.py`
-- [ ] test_smoke_details_payment_plan → NEW `test_payment_plan_details.py`, unless `test_payment_details.py` already asserts the same sections
-- [ ] test_payment_plan_happy_path → NEW `test_create_payment_plan.py` (create → lock → entitlement → approve → authorize → release)
-- [ ] test_payment_plan_exclude_not_lock_error → NEW `test_payment_plan_exclusions.py`
-- [ ] test_payment_plan_save_exclude_people → NEW `test_payment_plan_exclusions.py`, parametrize people / households
-- [ ] test_payment_plan_save_exclude → NEW (param)
-- [ ] test_payment_plan_creation_error → NEW `test_create_payment_plan.py`
-- [ ] test_payment_plan_supporting_documents → NEW `test_supporting_documents.py`
-- [ ] Delete `page_object/payment_module/`
+- [x] test_smoke_payment_plan → NEW `test_payment_plan_list.py::test_payment_plan_list_shows_payment_plan`
+- [x] test_smoke_new_payment_plan → NEW `test_create_payment_plan.py::test_new_payment_plan_form_shows_fields`
+- [x] test_smoke_details_payment_plan → NEW `test_payment_plan_list.py::test_payment_plan_details_shows_summary` (`test_payment_details.py` covers the payment page, not the plan page)
+- [x] test_payment_plan_happy_path → NEW `test_create_payment_plan.py::test_create_payment_plan_and_take_it_to_accepted`
+- [x] test_payment_plan_exclude_not_lock_error → NEW `test_payment_plan_exclusions.py::test_exclusions_cannot_be_created_for_accepted_payment_plan` (asserts the disabled button and its tooltip instead of a click error)
+- [x] test_payment_plan_save_exclude_people → NEW `test_payment_plan_exclusions.py::test_save_exclusion_updates_payment_plan_summary[people]`
+- [x] test_payment_plan_save_exclude → NEW `…[households]`
+- [x] test_payment_plan_creation_error → NEW `test_create_payment_plan.py::test_saving_empty_payment_plan_form_shows_required_errors`
+- [x] test_payment_plan_supporting_documents → NEW `test_supporting_documents.py::test_upload_supporting_document`
+- [x] Delete `page_object/payment_module/` and its 5 fixtures in `tests/e2e/conftest.py`
 
 ### 17. `targeting/test_targeting.py` (21) → `new_selenium/targeting/`
 Already in new suite: target population, criteria, list, permissions, status flow, vulnerability score, social-worker exclusions.
@@ -251,12 +251,12 @@ Already in new suite: target population, criteria, list, permissions, status flo
 - [x] Delete `page_object/grievance/grievance_dashboard.py` and the `page_grievance_dashboard` fixture
 
 ### 20. `grievance/grievance_tickets/test_e2e_grievance_tickets.py` (25) → `new_selenium/grievance/`
-Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`, `test_needs_adjudication_management.py`, `test_household_data_update_admin_area.py`, `test_latin_names_data_change.py`. Split into 3 PRs: list/details, create, process.
-- [ ] test_check_grievance_tickets_user_generated_page → NEW `test_ticket_list.py`, parametrize user / system generated
-- [ ] test_check_grievance_tickets_system_generated_page → NEW (param)
-- [ ] test_check_grievance_tickets_details_page → NEW `test_ticket_details.py`, parametrize programme type
-- [ ] test_check_grievance_tickets_details_page_normal_program → NEW (param)
-- [ ] test_check_grievance_tickets_details_page_social_worker_program → NEW (param)
+Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`, `test_needs_adjudication_management.py`, `test_household_data_update_admin_area.py`, `test_latin_names_data_change.py`. Split into 3 PRs: (1) list/details, (2) create (incl. the three tests that go through the new-ticket wizard: linked ticket, documentation, identity verification), (3) process.
+- [x] test_check_grievance_tickets_user_generated_page → NEW `test_ticket_list.py::test_ticket_list_shows_tickets_and_bulk_actions[user-generated]`
+- [x] test_check_grievance_tickets_system_generated_page → NEW `…[system-generated]` (also checks the column headers)
+- [x] test_check_grievance_tickets_details_page → NEW `test_ticket_details.py::test_referral_details[all-programmes]`
+- [x] test_check_grievance_tickets_details_page_normal_program → NEW `…[programme]`
+- [x] test_check_grievance_tickets_details_page_social_worker_program → NEW `test_ticket_details.py::test_ticket_details_in_social_worker_programme`
 - [ ] test_grievance_tickets_create_new_tickets → NEW `test_grievance_tickets.py` (extend the parametrize next to referral)
 - [ ] test_grievance_tickets_create_new_tickets_social_program → NEW (param)
 - [ ] test_grievance_tickets_create_new_ticket_data_change_add_individual_all_fields → NEW `test_data_change_tickets.py`
@@ -265,14 +265,14 @@ Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`
 - [ ] test_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py` (keep the parametrize)
 - [ ] test_grievance_tickets_create_new_tickets_grievance_complaint_partner_related_complaint → NEW `test_grievance_tickets.py`, parametrize partner / payment complaint
 - [ ] test_grievance_tickets_create_new_tickets_grievance_complaint_payment_related_complaint → NEW (param)
-- [ ] test_grievance_tickets_look_up_linked_ticket → NEW `test_ticket_details.py`
-- [ ] test_grievance_tickets_add_documentation → NEW `test_ticket_details.py`
-- [ ] test_grievance_tickets_check_identity_verification → NEW `test_ticket_details.py`
-- [ ] test_grievance_tickets_edit_tickets_from_main_grievance_page → NEW `test_ticket_list.py` (check overlap with `test_my_tasks.py::test_bulk_assign_*`)
+- [ ] test_grievance_tickets_look_up_linked_ticket → NEW (part 2: create) `test_grievance_tickets.py`
+- [ ] test_grievance_tickets_add_documentation → NEW (part 2: create) `test_grievance_tickets.py`
+- [ ] test_grievance_tickets_check_identity_verification → NEW (part 2: create) `test_data_change_tickets.py`
+- [x] test_grievance_tickets_edit_tickets_from_main_grievance_page → NEW `test_ticket_list.py::test_bulk_action_updates_selected_tickets[assign|set-priority|set-urgency]` (`test_my_tasks.py::test_bulk_assign_*` covers the My Tasks page, not this list)
 - [ ] test_grievance_tickets_process_tickets → NEW `test_ticket_processing.py`
-- [ ] test_grievance_tickets_add_note → NEW `test_ticket_details.py`
-- [ ] test_grievance_tickets_activity_log → NEW `test_ticket_details.py`
-- [ ] test_grievance_tickets_go_to_admin_panel_button → NEW `test_ticket_details.py`
+- [x] test_grievance_tickets_add_note → NEW `test_ticket_details.py::test_add_note_shows_author_date_and_text`
+- [x] test_grievance_tickets_activity_log → NEW `test_ticket_details.py::test_activity_log_shows_status_change`
+- [x] test_grievance_tickets_go_to_admin_panel_button → NEW `test_ticket_details.py::test_admin_button_opens_ticket_in_admin_panel`
 - [ ] test_grievance_tickets_needs_adjudication → COVERED `test_needs_adjudication_management.py`, if the ticket-details NA flow is covered; otherwise NEW `test_ticket_processing.py`
 - [ ] test_grievance_tickets_create_new_error → NEW `test_grievance_tickets.py`
 - [ ] test_grievance_tickets_individual_data_update_with_photo → NEW `test_data_change_tickets.py`, parametrize update / add (uses `helpers/document_example.png`)
