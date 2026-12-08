@@ -23,7 +23,7 @@ from hope.apps.grievance.constants import (
     URGENCY_CHOICES,
     get_my_tasks_tab_choices,
 )
-from hope.apps.grievance.models import GrievanceTicket
+from hope.apps.grievance.models import GrievanceTicket, TicketNeedsAdjudicationDetails
 from hope.apps.grievance.my_tasks import TAB_SCOPES, assignable_tickets_q
 from hope.apps.grievance.utils import overdue_q
 from hope.apps.grievance.visibility import without_program_q
@@ -346,8 +346,24 @@ class GrievanceTicketOfficeSearchFilter(OfficeSearchFilterMixin, GrievanceTicket
 
         return queryset.filter(q_filters).order_by("-created_at").distinct()
 
+    def filter_by_individual_unicef_id_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+        ticket_ids = []
+        for ticket_type, lookups in GrievanceTicket.SEARCH_TICKET_TYPES_LOOKUPS.items():
+            details_manager = GrievanceTicket._meta.get_field(ticket_type).related_model._default_manager
+            ticket_ids.extend(
+                details_manager.filter(**{f"{lookups[lookup_key]}__unicef_id": unicef_id}).values("ticket_id")
+                for lookup_key in ("individual", "golden_records_individual")
+                if lookup_key in lookups
+            )
+        ticket_ids.extend(
+            TicketNeedsAdjudicationDetails.objects.filter(**{f"{field}__unicef_id": unicef_id}).values("ticket_id")
+            for field in ("possible_duplicates", "selected_individuals", "selected_distinct")
+        )
+        first, *rest = ticket_ids
+        return queryset.filter(pk__in=first.union(*rest, all=True)).order_by("-created_at")
+
     def filter_by_individual_for_office_search(self, queryset: QuerySet, value: str) -> QuerySet:
-        """Filter grievance tickets by individual UNICEF ID, phone number or name."""
+        """Filter grievance tickets by individual phone number or name."""
         q_filters = Q()
 
         searchable_fields = [
@@ -368,7 +384,6 @@ class GrievanceTicketOfficeSearchFilter(OfficeSearchFilterMixin, GrievanceTicket
             for lookup_key in ["individual", "golden_records_individual"]:
                 if lookup_key in lookups:
                     individual_path = lookups[lookup_key]
-                    q_filters |= Q(**{f"{ticket_type}__{individual_path}__unicef_id": value})
                     for field_name in searchable_fields:
                         q_filters |= Q(**{f"{ticket_type}__{individual_path}__{field_name}__icontains": value})
 
@@ -379,7 +394,6 @@ class GrievanceTicketOfficeSearchFilter(OfficeSearchFilterMixin, GrievanceTicket
         ]
 
         for path in related_paths:
-            q_filters |= Q(**{f"{path}__unicef_id": value})
             for field_name in searchable_fields:
                 q_filters |= Q(**{f"{path}__{field_name}__icontains": value})
 
