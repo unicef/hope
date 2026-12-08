@@ -78,6 +78,7 @@ if TYPE_CHECKING:
 
     from hope.models import FollowUpInstruction
 
+
 logger = logging.getLogger(__name__)
 
 
@@ -1000,21 +1001,25 @@ class PaymentListService:
             raise ValidationError("A payment list needs a payment plan or Follow-Up Instruction for its exchange rate.")
         if exchange_rate_owner.exchange_rate is None and (copy_entitlement or amounts is not None):
             fetched_rate = self.payment_list.get_exchange_rate()
-            if fetched_rate is None:
-                raise ValidationError("A positive exchange rate is required before child payments can be created.")
-            rate = Decimal(str(fetched_rate)).quantize(Decimal(".00000001"))
-            if not rate.is_finite() or rate <= 0:
-                raise ValidationError("A positive exchange rate is required before child payments can be created.")
-            exchange_rate_owner.exchange_rate = rate
-            exchange_rate_owner.exchange_rate_last_changed_on = timezone.now().date()
-            exchange_rate_owner.save(
-                update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"]
+            exchange_rate_owner = (
+                type(exchange_rate_owner).objects.select_for_update(of=("self",)).get(pk=exchange_rate_owner.pk)
             )
+            if exchange_rate_owner.exchange_rate is None:
+                if fetched_rate is None:
+                    raise ValidationError("A positive exchange rate is required before child payments can be created.")
+                rate = Decimal(str(fetched_rate)).quantize(Decimal(".00000001"))
+                if not rate.is_finite() or rate <= 0:
+                    raise ValidationError("A positive exchange rate is required before child payments can be created.")
+                exchange_rate_owner.exchange_rate = rate
+                exchange_rate_owner.exchange_rate_last_changed_on = timezone.now().date()
+                exchange_rate_owner.save(
+                    update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"]
+                )
 
         if not (split := self.payment_list.splits.first()):
             split = PaymentListSplit.objects.create(payment_list=self.payment_list)
 
-        exchange_rate = Decimal(self.payment_list.exchange_rate or 0)
+        exchange_rate = Decimal(exchange_rate_owner.exchange_rate or 0)
         exchange_rate_date = exchange_rate_owner.exchange_rate_last_changed_on or timezone.now().date()
         # Without a rate on the plan, get_quantity_in_usd builds its own ExchangeRates — a full
         # rates fetch and parse — on every single call, so hand it one built up front.

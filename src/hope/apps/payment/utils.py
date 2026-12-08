@@ -345,14 +345,17 @@ def get_owner_unore_exchange_rate(
     return ExchangeRates().get_exchange_rate_for_currency_code(owner.currency.vision_code, date)
 
 
-def apply_new_follow_up_un_rate(owner: PaymentPlan | FollowUpInstruction, applied_on: dt.date) -> None:
+def apply_new_owner_un_rate(owner: PaymentPlan | FollowUpInstruction, applied_on: dt.date) -> None:
     try:
         unore_rate = get_owner_unore_exchange_rate(owner, applied_on)
     except RequestException as error:
         raise ValidationError("The UN exchange rate is unavailable. Please try again later.") from error
     if unore_rate is None:
         raise ValidationError("The UN exchange rate is unavailable. Please try again later.")
-    owner.exchange_rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
+    rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
+    if not rate.is_finite() or rate <= 0:
+        raise ValidationError("A positive UN exchange rate is required before child payments can be created.")
+    owner.exchange_rate = rate
     owner.exchange_rate_last_changed_on = applied_on
     owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
 

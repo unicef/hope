@@ -120,6 +120,36 @@ def test_create_top_up_arrange_fixed_amount_act_run_task_assert_every_beneficiar
     assert top_up_group.exchange_rate_last_changed_on == timezone.now().date()
 
 
+@mock.patch("hope.models.payment_list.PaymentList.get_exchange_rate")
+def test_legacy_top_up_copy_uses_rate_saved_during_lookup(
+    mock_get_exchange_rate: Any,
+    user: User,
+    source_pp: PaymentList,
+    three_payments: list[Payment],
+    django_capture_on_commit_callbacks: Any,
+    django_assert_num_queries: Any,
+    top_up_group: PaymentPlan,
+) -> None:
+    def save_other_rate() -> float:
+        PaymentPlan.objects.filter(pk=top_up_group.pk).update(
+            exchange_rate=Decimal("2.00000000"), exchange_rate_last_changed_on=timezone.now().date()
+        )
+        return 4.0
+
+    mock_get_exchange_rate.side_effect = save_other_rate
+
+    top_up = _create_and_run(
+        source_pp, top_up_group, user, django_capture_on_commit_callbacks, fixed_amount=Decimal("20.00")
+    )
+
+    with django_assert_num_queries(2):
+        top_up_group.refresh_from_db()
+        copied = top_up.payment_items.first()
+    assert top_up_group.exchange_rate == Decimal("2.00000000")
+    assert copied.entitlement_quantity_usd == Decimal("10.00")
+    mock_get_exchange_rate.assert_called_once()
+
+
 @mock.patch("hope.models.payment_list.PaymentList.get_exchange_rate", return_value=1.0)
 def test_create_top_up_arrange_per_beneficiary_amounts_act_run_task_assert_only_funded_copied(
     get_exchange_rate_mock: Any,

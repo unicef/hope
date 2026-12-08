@@ -24,7 +24,7 @@ from hope.apps.payment.services.payment_list_services import (
     validate_approval_count,
 )
 from hope.apps.payment.utils import (
-    apply_new_follow_up_un_rate,
+    apply_new_owner_un_rate,
     inactive_currency_reason,
     log_payment_list_approval,
     update_owner_rate_for_authorization,
@@ -151,7 +151,7 @@ class FollowUpInstructionService:
             dispersion_start_date=dispersion_start_date,
             dispersion_end_date=dispersion_end_date,
         )
-        apply_new_follow_up_un_rate(instruction, timezone.now().date())
+        apply_new_owner_un_rate(instruction, timezone.now().date())
         for source_plan in source_plans:
             follow_up_payment_list = PaymentListService(source_plan).create_follow_up(
                 user=user,

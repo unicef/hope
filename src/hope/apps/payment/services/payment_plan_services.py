@@ -19,7 +19,7 @@ from hope.apps.payment.services.payment_list_services import (
     validate_approval_count,
 )
 from hope.apps.payment.utils import (
-    apply_new_follow_up_un_rate,
+    apply_new_owner_un_rate,
     log_payment_list_approval,
     log_payment_plan_change,
     update_owner_rate_for_authorization,
@@ -113,8 +113,8 @@ class PaymentPlanService:
             created_by=user,
             status_date=timezone.now(),
         )
-        if plan_type == PaymentList.PlanType.FOLLOW_UP:
-            apply_new_follow_up_un_rate(linked_payment_plan, timezone.now().date())
+        if plan_type == PaymentList.PlanType.FOLLOW_UP or top_up_amount is not None:
+            apply_new_owner_un_rate(linked_payment_plan, timezone.now().date())
         for source_plan in source_plans:
             PaymentListService(source_plan).create_child_plan(
                 plan_type=plan_type,

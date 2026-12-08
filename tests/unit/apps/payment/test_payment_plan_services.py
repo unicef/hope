@@ -1540,14 +1540,45 @@ def test_create_top_up_from_amount_file_only_creates_children_for_funded_plans(
     assert child_plan.source_payment_list == locked_payment_list
 
 
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=2.0)
 def test_create_top_up_with_fixed_amount_creates_child_for_every_eligible_plan(
-    accepted_group, delivered_payment, second_plan_payment, user
+    mock_unore_rate, accepted_group, delivered_payment, second_plan_payment, user, django_assert_num_queries
 ):
     top_up_group = PaymentPlanService(accepted_group).create_linked_payment_plan(
         PaymentList.PlanType.TOP_UP, user, date(2099, 1, 1), date(2099, 12, 31), Decimal("10.00")
     )
 
     assert top_up_group.payment_lists.count() == 2
+    assert top_up_group.exchange_rate == Decimal("2.00000000")
+    assert top_up_group.exchange_rate_last_changed_on == date.today()
+    with django_assert_num_queries(1):
+        child_rates = list(
+            top_up_group.payment_lists.order_by().values_list("payment_plan__exchange_rate", flat=True).distinct()
+        )
+    assert child_rates == [Decimal(2)]
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=None)
+def test_create_top_up_rejects_unavailable_rate(mock_unore_rate, accepted_group, delivered_payment, user):
+    with pytest.raises(ValidationError, match="The UN exchange rate is unavailable"):
+        PaymentPlanService(accepted_group).create_linked_payment_plan(
+            PaymentList.PlanType.TOP_UP, user, date(2099, 1, 1), date(2099, 12, 31), Decimal("10.00")
+        )
+
+    assert not accepted_group.linked_payment_plans.filter(plan_type=PaymentList.PlanType.TOP_UP).exists()
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=0.0)
+def test_create_top_up_rejects_nonpositive_rate(mock_unore_rate, accepted_group, delivered_payment, user):
+    with pytest.raises(ValidationError, match="A positive UN exchange rate is required"):
+        PaymentPlanService(accepted_group).create_linked_payment_plan(
+            PaymentList.PlanType.TOP_UP, user, date(2099, 1, 1), date(2099, 12, 31), Decimal("10.00")
+        )
+
+    assert not accepted_group.linked_payment_plans.filter(plan_type=PaymentList.PlanType.TOP_UP).exists()
+    mock_unore_rate.assert_called_once()
 
 
 def test_linked_group_rejects_currency_change(follow_up_group):
