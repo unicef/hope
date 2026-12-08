@@ -12,7 +12,7 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
 export interface AuthorizationRateUpdate {
-  originalRate: string;
+  originalRate: string | null;
   latestRate: string;
   lastChangedOn: string | null;
   originalTotalUsd: string;
@@ -64,9 +64,13 @@ export function ExchangeRateUpdateDialog({
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
             <InfoOutlinedIcon color="primary" fontSize="large" />
             <Typography sx={{ fontWeight: 600 }}>
-              {t(
-                'The UN exchange rate changed since the entitlement was applied. The latest rate has been applied automatically.',
-              )}
+              {rateUpdate.originalRate === null
+                ? t(
+                    'No exchange rate was recorded before authorization. The latest UN rate has been applied automatically.',
+                  )
+                : t(
+                    'The UN exchange rate changed since the entitlement was applied. The latest rate has been applied automatically.',
+                  )}
             </Typography>
           </Box>
           <Box
@@ -77,20 +81,32 @@ export function ExchangeRateUpdateDialog({
             }}
           >
             <Box sx={{ p: 2, bgcolor: '#eaf2ff', textAlign: 'center' }}>
-              <Typography sx={{ fontWeight: 600 }}>{t('Original Rate')}</Typography>
-              <Typography variant="h6">
-                {`1 USD = ${formatRate(rateUpdate.originalRate)} ${currencyVisionCode ?? ''}`}
+              <Typography sx={{ fontWeight: 600 }}>
+                {t('Original Rate')}
               </Typography>
-              <Typography>
-                {t('Rate last changed on')}:{' '}
-                {rateUpdate.lastChangedOn ?? t('Date unavailable')}
-              </Typography>
+              {rateUpdate.originalRate === null ? (
+                <Typography variant="h6">
+                  {t('No previous rate recorded')}
+                </Typography>
+              ) : (
+                <>
+                  <Typography variant="h6">
+                    {`1 USD = ${formatRate(rateUpdate.originalRate)} ${currencyVisionCode ?? ''}`}
+                  </Typography>
+                  <Typography>
+                    {t('Rate last changed on')}:{' '}
+                    {rateUpdate.lastChangedOn ?? t('Date unavailable')}
+                  </Typography>
+                </>
+              )}
               <Typography>
                 {t('Total')}: {formatUsd(rateUpdate.originalTotalUsd)}
               </Typography>
             </Box>
             <Box sx={{ p: 2, bgcolor: '#fff1e5', textAlign: 'center' }}>
-              <Typography sx={{ fontWeight: 600 }}>{t('Latest UN Rate')}</Typography>
+              <Typography sx={{ fontWeight: 600 }}>
+                {t('Latest UN Rate')}
+              </Typography>
               <Typography variant="h6">
                 {`1 USD = ${formatRate(rateUpdate.latestRate)} ${currencyVisionCode ?? ''}`}
               </Typography>

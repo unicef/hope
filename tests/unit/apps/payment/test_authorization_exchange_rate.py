@@ -157,6 +157,15 @@ def legacy_authorization_plan(authorization_plan):
 
 
 @pytest.fixture
+def authorization_plan_without_rate(authorization_plan):
+    plan, payment_list, payment = authorization_plan
+    plan.exchange_rate = None
+    plan.exchange_rate_last_changed_on = None
+    plan.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on"])
+    return plan, payment_list, payment
+
+
+@pytest.fixture
 def authorization_plan_with_export_error(authorization_plan):
     plan, _, _ = authorization_plan
     plan.background_action_status = PaymentPlan.BackgroundActionStatus.XLSX_EXPORT_ERROR
@@ -247,6 +256,27 @@ def test_legacy_authorization_has_no_original_rate_date(
     plan.refresh_from_db()
     assert service.authorization_rate_update["last_changed_on"] is None
     assert plan.exchange_rate_last_changed_on == timezone.now().date()
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
+def test_authorization_with_no_original_rate_returns_null(
+    mock_unore_rate, authorization_plan_without_rate, first_authorizer, django_assert_num_queries
+) -> None:
+    plan, _, payment = authorization_plan_without_rate
+
+    service = PaymentPlanService(plan)
+    service.acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+
+    with django_assert_num_queries(2):
+        plan.refresh_from_db()
+        payment.refresh_from_db()
+    assert service.authorization_rate_update["original_rate"] is None
+    assert service.authorization_rate_update["last_changed_on"] is None
+    assert service.authorization_rate_update["original_total_usd"] == "10000.00"
+    assert service.authorization_rate_update["latest_total_usd"] == "9722.22"
+    assert plan.exchange_rate == Decimal(72)
+    assert payment.entitlement_quantity_usd == Decimal("9722.22")
     mock_unore_rate.assert_called_once()
 
 

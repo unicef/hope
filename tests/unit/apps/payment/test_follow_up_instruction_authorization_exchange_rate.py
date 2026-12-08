@@ -58,6 +58,15 @@ def authorization_instruction():
 
 
 @pytest.fixture
+def authorization_instruction_without_rate(authorization_instruction):
+    instruction, payment_list, payment = authorization_instruction
+    instruction.exchange_rate = None
+    instruction.exchange_rate_last_changed_on = None
+    instruction.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on"])
+    return instruction, payment_list, payment
+
+
+@pytest.fixture
 def authorizer():
     return UserFactory()
 
@@ -141,6 +150,24 @@ def test_authorize_response_includes_changed_rate_details(
     assert Decimal(rate_logs[0].changes["exchange_rate"]["from"]) == Decimal(70)
     assert Decimal(rate_logs[0].changes["exchange_rate"]["to"]) == Decimal(72)
     assert mock_unore_rate.called
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
+def test_authorize_response_has_null_original_rate(
+    mock_unore_rate, authorization_instruction_without_rate, authorized_client, authorize_instruction_url
+) -> None:
+    response = authorized_client.post(authorize_instruction_url, {"comment": "approved"}, format="json")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["authorization_rate_update"] == {
+        "original_rate": None,
+        "latest_rate": "72.00000000",
+        "last_changed_on": None,
+        "original_total_usd": "10000.00",
+        "latest_total_usd": "9722.22",
+        "difference_usd": "-277.78",
+    }
+    mock_unore_rate.assert_called_once()
 
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=70.0)

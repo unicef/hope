@@ -58,6 +58,32 @@ it('shows Date unavailable for an older rate without a recorded date', () => {
   expect(screen.getByText(/Date unavailable/)).toBeTruthy();
 });
 
+it('explains a missing original rate without showing a rate or date', () => {
+  render(
+    <ExchangeRateUpdateDialog
+      rateUpdate={{
+        originalRate: null,
+        latestRate: '72.00000000',
+        lastChangedOn: null,
+        originalTotalUsd: '10000.00',
+        latestTotalUsd: '9722.22',
+        differenceUsd: '-277.78',
+      }}
+      currencyVisionCode="AFN"
+      onClose={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByText('No previous rate recorded')).toBeTruthy();
+  expect(
+    screen.getByText(/No exchange rate was recorded before authorization/),
+  ).toBeTruthy();
+  expect(screen.getByText('1 USD = 72 AFN')).toBeTruthy();
+  expect(screen.getByText(/USD 10,000\.00/)).toBeTruthy();
+  expect(screen.queryByText(/1 USD = None/)).toBeNull();
+  expect(screen.queryByText(/Rate last changed on/)).toBeNull();
+});
+
 it('explains that authorization used the applied rate when the lookup failed', () => {
   render(<ExchangeRateLookupFailureDialog open onClose={vi.fn()} />);
 

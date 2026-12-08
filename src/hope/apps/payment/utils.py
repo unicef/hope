@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 from math import ceil
-from typing import TYPE_CHECKING, Any, cast, no_type_check
+from typing import TYPE_CHECKING, Any, no_type_check
 
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
@@ -424,7 +424,7 @@ def update_owner_rate_for_authorization(
         raise ValidationError(
             f"Cannot authorize while the background status is {owner.get_background_action_status_display()}."
         )
-    original_rate = cast("Decimal", owner.exchange_rate)
+    original_rate = owner.exchange_rate
     checked_on = timezone.now().date()
     try:
         unore_rate = get_owner_unore_exchange_rate(owner, checked_on)
@@ -458,7 +458,7 @@ def update_owner_rate_for_authorization(
     recalculate_owner_eligible_payment_usd_amounts(owner, payment_lists, latest_rate, checked_on)
     latest_total = owner.total_entitled_quantity_usd
     return {
-        "original_rate": str(original_rate),
+        "original_rate": str(original_rate) if original_rate is not None else None,
         "latest_rate": str(latest_rate),
         "last_changed_on": last_changed_on.isoformat() if last_changed_on else None,
         "original_total_usd": str(original_total),
