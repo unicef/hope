@@ -1156,14 +1156,16 @@ def test_stored_owner_rate_recalculates_delivered_usd(owner_with_two_payment_lis
     assert group.exchange_rate_last_changed_on == dt.date(2020, 1, 1)
 
 
-@patch("hope.apps.payment.celery_tasks.get_owner_unore_exchange_rate", return_value=1.0)
+@pytest.mark.parametrize("unore_rate", [1.0, 1.000000004])
+@patch("hope.apps.payment.celery_tasks.get_owner_unore_exchange_rate")
 def test_dispersion_date_refresh_keeps_change_date_when_rate_is_unchanged(
-    mock_unore_rate: Mock, owner_with_two_payment_lists
+    mock_unore_rate: Mock, owner_with_two_payment_lists, unore_rate: float
 ) -> None:
     group, first_payment, _ = owner_with_two_payment_lists
     original_last_changed_on = group.exchange_rate_last_changed_on
     PaymentPlanService(group).assign_dispersion_dates(dt.date(2099, 2, 1), dt.date(2099, 2, 28))
     group.save(update_fields=["dispersion_start_date", "dispersion_end_date"])
+    mock_unore_rate.return_value = unore_rate
 
     queue_and_run_retry_task(recalculate_owner_exchange_rate_async_task, owner=group)
 

@@ -852,7 +852,7 @@ def recalculate_owner_exchange_rate_async_task_action(job: AsyncRetryJob) -> Non
         rate = owner.exchange_rate
         if job.config["fetch_unore_rate"] and not owner.custom_exchange_rate:
             unore_rate = get_owner_unore_exchange_rate(owner, exchange_date)
-            rate = Decimal(str(unore_rate)) if unore_rate is not None else None
+            rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001")) if unore_rate is not None else None
         # The exchange-rate feed returns None when it has no rate for this date.
         if rate is None or rate <= 0:
             raise ValueError("A positive exchange rate is required to recalculate owner payments")
