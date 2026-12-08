@@ -141,10 +141,10 @@ def test_add_member_with_photo(login: HopeTestBrowser, ticket_household: Househo
     assert individual_data["photo"]
 
 
-def test_group_data_update_lists_requested_change(login: HopeTestBrowser, ticket_household: Household) -> None:
+def test_group_data_update_lists_requested_change(login: HopeTestBrowser, household_without_roles: Household) -> None:
     start_new_ticket(login)
     choose_ticket_type(login, "Data Change", "Group Data Update")
-    select_household(login, ticket_household)
+    select_household(login, household_without_roles)
     give_consent(login)
     login.type(DESCRIPTION, "Add Group - TEST")
     login.click('div[data-cy="select-householdDataUpdateFields[0].fieldName"]')
@@ -155,8 +155,8 @@ def test_group_data_update_lists_requested_change(login: HopeTestBrowser, ticket
     # the field name is lower case in the DOM and capitalized with CSS
     row = 'tr[role="checkbox"]:contains("female age group 12 17 disabled count")'
     login.assert_exact_text("Female Age Group 12 17 Disabled Count", f"{row} td:nth-child(2)")
-    login.assert_exact_text("-", f"{row} td:nth-child(3)")
-    login.assert_exact_text("1", f"{row} td:nth-child(4)")
+    login.assert_exact_text("-", f'{row} td[data-cy="current-value"]')
+    login.assert_exact_text("1", f'{row} td[data-cy="new-value"]')
 
 
 def test_member_data_update_lists_requested_changes(login: HopeTestBrowser, ticket_household: Household) -> None:
@@ -233,7 +233,7 @@ def test_identity_verification_shows_household_and_member_data(
     login.click('[data-cy="input-questionnaire_fullName"]')
     login.assert_exact_text("Jan Kowalski", 'div[data-cy="label-Member full name"]')
     login.click('[data-cy="input-questionnaire_birthDate"]')
-    login.assert_exact_text(head.birth_date.isoformat(), 'div[data-cy="label-Birth Date"]')
+    login.assert_exact_text("1985-03-14", 'div[data-cy="label-Birth Date"]')
     login.click('[data-cy="input-questionnaire_sex"]')
     login.assert_exact_text("Male", 'div[data-cy="label-Gender"]')
     login.click('[data-cy="input-questionnaire_relationship"]')

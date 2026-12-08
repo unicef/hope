@@ -142,6 +142,11 @@ function EditHouseholdDataChange({
       const membersWithRole = householdMembers.results.filter(
         (member) => member.role && member.role !== null,
       );
+      // Setting a fresh [] would change values.roles and re-run this effect
+      // forever when nobody in the household has a role.
+      if (membersWithRole.length === 0) {
+        return;
+      }
       setFieldValue(
         'roles',
         membersWithRole.map((member) => ({

@@ -48,7 +48,7 @@ def test_create_new_ticket_referral(
     ):
         browser.login(username="noperm_user", wait_for_drawer=False)
         browser.open(f"/{business_area.slug}/programs/all/grievance/tickets/user-generated")
-        browser.wait_for_text("Grievance Tickets", 'h5[data-cy="page-header-title"]', timeout=60)
+        browser.wait_for_exact_text("Grievance Tickets", 'h5[data-cy="page-header-title"]', timeout=60)
 
         browser.click('a[data-cy="button-new-ticket"]')
         browser.select_dropdown_option("category", "Referral")
@@ -56,7 +56,10 @@ def test_create_new_ticket_referral(
 
         browser.wait_for_ready_state_complete()
         browser.wait_for_element_visible('button[data-cy="look-up-household"]').click()
-        browser.assert_text("No results", '[data-cy="table-row"]')
+        browser.assert_exact_text(
+            "No results\nTry adjusting your search or your filters to find what you are looking for.",
+            '[data-cy="table-row"]',
+        )
 
         browser.click('button[data-cy="button-submit"]')
         browser.wait_for_ready_state_complete()
@@ -65,11 +68,11 @@ def test_create_new_ticket_referral(
         browser.type('textarea[name="description"]', "Happy path test 1234!")
         browser.click('button[data-cy="button-submit"]')
 
-        browser.assert_text("Happy path test 1234!", 'div[data-cy="label-Description"]')
-        browser.assert_text("Referral", 'div[data-cy="label-Category"]')
-        browser.assert_text("New", 'div[data-cy="label-Status"]')
-        browser.assert_text("Not set", 'div[data-cy="label-Priority"]')
-        browser.assert_text("Not set", 'div[data-cy="label-Urgency"]')
+        browser.assert_exact_text("Happy path test 1234!", 'div[data-cy="label-Description"]')
+        browser.assert_exact_text("Referral", 'div[data-cy="label-Category"]')
+        browser.assert_exact_text("New", 'div[data-cy="label-Status"]')
+        browser.assert_exact_text("Not set", 'div[data-cy="label-Priority"]')
+        browser.assert_exact_text("Not set", 'div[data-cy="label-Urgency"]')
 
 
 @pytest.mark.parametrize(
@@ -94,7 +97,6 @@ def test_create_new_ticket_referral(
 def test_create_new_ticket(
     login: HopeTestBrowser,
     ticket_household: Household,
-    me: User,
     category: str,
     issue_type: str,
     select: Callable[[HopeTestBrowser, Household], None],
@@ -111,7 +113,7 @@ def test_create_new_ticket(
 
     login.assert_exact_text("Happy path test 1234!", 'div[data-cy="label-Description"]')
     login.assert_exact_text(GRIEVANCE_PROGRAM_NAME, 'div[data-cy="label-Programme"]')
-    login.assert_exact_text(f"{me.first_name} {me.last_name}", 'div[data-cy="label-Created By"]')
+    login.assert_exact_text("Test Selenium", 'div[data-cy="label-Created By"]')
     login.assert_exact_text(category, 'div[data-cy="label-Category"]')
     login.assert_exact_text(issue_type, 'div[data-cy="label-Issue Type"]')
     login.assert_exact_text("New", 'div[data-cy="label-Status"]')
@@ -127,23 +129,20 @@ def test_social_worker_programme_disables_household_data_change_types(login: Hop
     login.select_dropdown_option("category", "Data Change")
     login.click('[data-cy="select-issueType"]')
 
-    options = 'ul[role="listbox"] li'
-    login.wait_for_element_visible(options)
-    # textContent, because .text is empty while the menu is still fading in
-    assert [option.get_attribute("textContent") for option in login.find_elements(options)] == [
-        "Household Data Update",
-        "Individual Data Update",
-        "Withdraw Individual",
-        "Add Individual",
-        "Withdraw Household",
-        "Update Delegate",
-    ]
-    disabled = f'{options}[aria-disabled="true"]'
-    assert [option.get_attribute("textContent") for option in login.find_elements(disabled)] == [
-        "Household Data Update",
-        "Add Individual",
-        "Withdraw Household",
-    ]
+    option = 'ul[role="listbox"] li:nth-of-type({})'
+    login.assert_exact_text("Household Data Update", option.format(1))
+    login.assert_exact_text("Individual Data Update", option.format(2))
+    login.assert_exact_text("Withdraw Individual", option.format(3))
+    login.assert_exact_text("Add Individual", option.format(4))
+    login.assert_exact_text("Withdraw Household", option.format(5))
+    login.assert_exact_text("Update Delegate", option.format(6))
+    login.assert_element_absent(option.format(7))
+    login.assert_attribute(option.format(1), "aria-disabled", "true")
+    login.assert_attribute(option.format(4), "aria-disabled", "true")
+    login.assert_attribute(option.format(5), "aria-disabled", "true")
+    login.assert_element_absent('ul[role="listbox"] li[aria-disabled="true"]:nth-of-type(2)')
+    login.assert_element_absent('ul[role="listbox"] li[aria-disabled="true"]:nth-of-type(3)')
+    login.assert_element_absent('ul[role="listbox"] li[aria-disabled="true"]:nth-of-type(6)')
 
 
 @pytest.mark.usefixtures("ticket_household")

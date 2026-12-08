@@ -722,6 +722,7 @@ def ticket_household(grievance_program: Program) -> Household:
         address="Karta-e-Mamorin",
         country_origin=Country.objects.get(name="Afghanistan"),
         head_of_household__full_name="Jan Kowalski",
+        head_of_household__birth_date=date(1985, 3, 14),
         head_of_household__relationship="HEAD",
         head_of_household__sex="MALE",
     )
@@ -734,6 +735,16 @@ def ticket_household(grievance_program: Program) -> Household:
     )
     household.refresh_from_db()
     return household
+
+
+@pytest.fixture
+def household_without_roles(grievance_program: Program) -> Household:
+    """Nobody in this household holds a role, so the Group Data Update form has no role rows."""
+    return HouseholdFactory(
+        program=grievance_program,
+        business_area=grievance_program.business_area,
+        create_role=False,
+    )
 
 
 @pytest.fixture
