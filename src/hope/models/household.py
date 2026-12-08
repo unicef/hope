@@ -558,20 +558,6 @@ class Household(
         blank=True,
         help_text="Household registration method [sys]",
     )
-    family_id = models.CharField(
-        max_length=100,
-        blank=True,
-        null=True,
-        help_text="Family ID eDopomoga household id [sys]",
-    )
-    origin_unicef_id = models.CharField(
-        max_length=100,
-        blank=True,
-        null=True,
-        help_text="Household origin unicef id [sys]",
-    )
-    is_migration_handled = models.BooleanField(default=False, help_text="Household migration status [sys]")
-    migrated_at = models.DateTimeField(null=True, blank=True, help_text="Household migrated at [sys]")
     collect_type = models.CharField(
         choices=CollectType.get_choices,
         default=CollectType.STANDARD.value,
@@ -642,9 +628,6 @@ class Household(
     )
     enumerator_rec_id = models.PositiveIntegerField(
         blank=True, null=True, help_text="Household enumerator record [sys]"
-    )
-    flex_registrations_record_id = models.PositiveIntegerField(
-        blank=True, null=True, help_text="Household flex registrations record [sys]"
     )
 
     extra_rdis = models.ManyToManyField(
