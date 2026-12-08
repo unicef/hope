@@ -17,9 +17,11 @@ from extras.test_utils.factories import (
 )
 from extras.test_utils.factories.grievance import (
     GrievanceTicketFactory,
+    TicketAddIndividualDetailsFactory,
     TicketComplaintDetailsFactory,
     TicketDeleteHouseholdDetailsFactory,
     TicketDeleteIndividualDetailsFactory,
+    TicketHouseholdDataUpdateDetailsFactory,
     TicketIndividualDataUpdateDetailsFactory,
     TicketNeedsAdjudicationDetailsFactory,
     TicketNegativeFeedbackDetailsFactory,
@@ -46,7 +48,7 @@ from hope.apps.grievance.models import (
     TicketNeedsAdjudicationDetails,
     TicketPaymentVerificationDetails,
 )
-from hope.models import BusinessArea, Individual, Partner, Program, User
+from hope.models import BusinessArea, Household, Individual, Partner, Payment, Program, User
 
 pytestmark = pytest.mark.django_db
 
@@ -1591,6 +1593,456 @@ def test_search_grievance_by_individual_unicef_id_query_count_and_no_like_or_dis
 
     assert response.status_code == status.HTTP_200_OK
     assert "LIKE" not in " ".join(q["sql"] for q in captured.captured_queries)
+    page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
+    assert len(page_queries) == 1
+    assert "DISTINCT" not in page_queries[0]
+
+
+@pytest.fixture
+def searched_household(afghanistan: BusinessArea, id_search_program: Program) -> Household:
+    return HouseholdFactory(program=id_search_program, business_area=afghanistan, unicef_id="HH-99-0000.0001")
+
+
+@pytest.fixture
+def complaint_ticket_of_searched_household(
+    afghanistan: BusinessArea, id_search_program: Program, searched_household: Household
+) -> GrievanceTicket:
+    ticket = TicketComplaintDetailsFactory(household=searched_household, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
+def complaint_ticket_of_other_household(afghanistan: BusinessArea, id_search_program: Program) -> GrievanceTicket:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    ticket = TicketComplaintDetailsFactory(household=household, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
+def payment_verification_details_of_searched_household(
+    afghanistan: BusinessArea, id_search_program: Program, searched_household: Household
+) -> TicketPaymentVerificationDetails:
+    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    PaymentVerificationSummaryFactory(payment_plan=payment_plan)
+    payment = PaymentFactory(parent=payment_plan, household=searched_household, program=id_search_program)
+    verification = PaymentVerificationFactory(
+        payment=payment, payment_verification_plan=PaymentVerificationPlanFactory(payment_plan=payment_plan)
+    )
+    return TicketPaymentVerificationDetailsFactory(payment_verification=verification, ticket__business_area=afghanistan)
+
+
+@pytest.fixture
+def ticket_linking_searched_household(
+    request: Any,
+    afghanistan: BusinessArea,
+    id_search_program: Program,
+    searched_household: Household,
+) -> GrievanceTicket:
+    """A ticket linked to the searched household by the one path request.param names."""
+    on_ticket = {"ticket__business_area": afghanistan}
+    member = searched_household.head_of_household
+
+    details_by_path = {
+        "complaint_ticket_details__household": lambda: TicketComplaintDetailsFactory(
+            household=searched_household, **on_ticket
+        ),
+        "sensitive_ticket_details__household": lambda: TicketSensitiveDetailsFactory(
+            household=searched_household, **on_ticket
+        ),
+        "positive_feedback_ticket_details__household": lambda: TicketPositiveFeedbackDetailsFactory(
+            household=searched_household, **on_ticket
+        ),
+        "negative_feedback_ticket_details__household": lambda: TicketNegativeFeedbackDetailsFactory(
+            household=searched_household, **on_ticket
+        ),
+        "referral_ticket_details__household": lambda: TicketReferralDetailsFactory(
+            household=searched_household, **on_ticket
+        ),
+        "individual_data_update_ticket_details__individual__household": lambda: (
+            TicketIndividualDataUpdateDetailsFactory(individual=member, **on_ticket)
+        ),
+        "add_individual_ticket_details__household": lambda: TicketAddIndividualDetailsFactory(
+            household=searched_household, **on_ticket
+        ),
+        "household_data_update_ticket_details__household": lambda: TicketHouseholdDataUpdateDetailsFactory(
+            household=searched_household, **on_ticket
+        ),
+        "system_flagging_ticket_details__golden_records_individual__household": lambda: (
+            TicketSystemFlaggingDetailsFactory(golden_records_individual=member, **on_ticket)
+        ),
+        "needs_adjudication_ticket_details__golden_records_individual__household": lambda: (
+            TicketNeedsAdjudicationDetailsFactory(golden_records_individual=member, **on_ticket)
+        ),
+        "delete_individual_ticket_details__individual__household": lambda: TicketDeleteIndividualDetailsFactory(
+            individual=member, **on_ticket
+        ),
+        "delete_household_ticket_details__household": lambda: TicketDeleteHouseholdDetailsFactory(
+            household=searched_household, **on_ticket
+        ),
+        "delete_household_ticket_details__reason_household": lambda: TicketDeleteHouseholdDetailsFactory(
+            reason_household=searched_household, **on_ticket
+        ),
+        "payment_verification_ticket_details__payment_verification__payment__household": lambda: (
+            request.getfixturevalue("payment_verification_details_of_searched_household")
+        ),
+    }
+    ticket = details_by_path[request.param]().ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
+def delete_household_ticket_linking_searched_household_two_ways(
+    afghanistan: BusinessArea, id_search_program: Program, searched_household: Household
+) -> GrievanceTicket:
+    # the old joins returned this ticket once per path before distinct()
+    ticket = TicketDeleteHouseholdDetailsFactory(
+        household=searched_household, reason_household=searched_household, ticket__business_area=afghanistan
+    ).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
+def complaint_ticket_of_searched_household_copy_in_finished_program(
+    afghanistan: BusinessArea, searched_household: Household
+) -> GrievanceTicket:
+    program = ProgramFactory(business_area=afghanistan, status=Program.FINISHED)
+    copy = HouseholdFactory(program=program, business_area=afghanistan, unicef_id=searched_household.unicef_id)
+    ticket = TicketComplaintDetailsFactory(household=copy, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(program)
+    return ticket
+
+
+@pytest.fixture
+def complaint_ticket_of_removed_household(afghanistan: BusinessArea, id_search_program: Program) -> GrievanceTicket:
+    household = HouseholdFactory(
+        program=id_search_program, business_area=afghanistan, unicef_id="HH-99-0000.0002", is_removed=True
+    )
+    ticket = TicketComplaintDetailsFactory(household=household, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
+def searched_payment(afghanistan: BusinessArea, id_search_program: Program) -> Payment:
+    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    payment = PaymentFactory(parent=payment_plan, program=id_search_program)
+    # the insert trigger overwrites unicef_id, so the fixed value is set afterwards
+    Payment.all_objects.filter(pk=payment.pk).update(unicef_id="RCPT-9999-99-0.000.001")
+    return payment
+
+
+@pytest.fixture
+def complaint_ticket_of_searched_payment(
+    afghanistan: BusinessArea, id_search_program: Program, searched_payment: Payment
+) -> GrievanceTicket:
+    ticket = TicketComplaintDetailsFactory(payment=searched_payment, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
+def complaint_ticket_of_other_payment(afghanistan: BusinessArea, id_search_program: Program) -> GrievanceTicket:
+    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    payment = PaymentFactory(parent=payment_plan, program=id_search_program)
+    ticket = TicketComplaintDetailsFactory(payment=payment, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
+def ticket_linking_searched_payment(
+    request: Any, afghanistan: BusinessArea, id_search_program: Program, searched_payment: Payment
+) -> GrievanceTicket:
+    """A ticket linked to the searched payment by the one path request.param names."""
+    details_by_path = {
+        "complaint_ticket_details__payment": TicketComplaintDetailsFactory,
+        "sensitive_ticket_details__payment": TicketSensitiveDetailsFactory,
+    }
+    ticket = details_by_path[request.param](payment=searched_payment, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
+def complaint_ticket_of_removed_payment(afghanistan: BusinessArea, id_search_program: Program) -> GrievanceTicket:
+    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    payment = PaymentFactory(parent=payment_plan, program=id_search_program, is_removed=True)
+    Payment.all_objects.filter(pk=payment.pk).update(unicef_id="RCPT-9999-99-0.000.002")
+    ticket = TicketComplaintDetailsFactory(payment=payment, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.mark.parametrize(
+    ("permissions", "expected_status"),
+    [
+        ([], status.HTTP_403_FORBIDDEN),
+        ([Permissions.GRIEVANCES_VIEW_LIST_EXCLUDING_SENSITIVE], status.HTTP_200_OK),
+    ],
+)
+def test_search_grievance_by_household_unicef_id_permissions(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_searched_household: GrievanceTicket,
+    permissions: list,
+    expected_status: int,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, permissions, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == expected_status
+
+
+@pytest.mark.parametrize(
+    "ticket_linking_searched_household",
+    [
+        "complaint_ticket_details__household",
+        "sensitive_ticket_details__household",
+        "positive_feedback_ticket_details__household",
+        "negative_feedback_ticket_details__household",
+        "referral_ticket_details__household",
+        "individual_data_update_ticket_details__individual__household",
+        "add_individual_ticket_details__household",
+        "household_data_update_ticket_details__household",
+        "system_flagging_ticket_details__golden_records_individual__household",
+        "needs_adjudication_ticket_details__golden_records_individual__household",
+        "delete_individual_ticket_details__individual__household",
+        "delete_household_ticket_details__household",
+        "delete_household_ticket_details__reason_household",
+        "payment_verification_ticket_details__payment_verification__payment__household",
+    ],
+    indirect=True,
+)
+def test_search_grievance_by_household_unicef_id_finds_ticket_linked_by_path(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    ticket_linking_searched_household: GrievanceTicket,
+    complaint_ticket_of_other_household: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(ticket_linking_searched_household.id)]
+
+
+def test_search_grievance_by_household_unicef_id_lists_ticket_linked_two_ways_once(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    delete_household_ticket_linking_searched_household_two_ways: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [
+        str(delete_household_ticket_linking_searched_household_two_ways.id)
+    ]
+
+
+def test_search_grievance_by_household_unicef_id_counts_ticket_linked_two_ways_once(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    count_url: str,
+    delete_household_ticket_linking_searched_household_two_ways: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # get_count_queryset has no distinct() of its own
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(count_url, {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["count"] == 1
+
+
+@pytest.mark.parametrize("truncated_id", ["HH-99-0000", "HH-99-0000.000"])
+def test_search_grievance_by_truncated_household_unicef_id_returns_nothing(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_searched_household: GrievanceTicket,
+    truncated_id: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": truncated_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+
+
+def test_search_grievance_by_household_unicef_id_with_active_programs_only_returns_active_copy(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_searched_household: GrievanceTicket,
+    complaint_ticket_of_searched_household_copy_in_finished_program: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": "HH-99-0000.0001", "active_programs_only": "true"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(complaint_ticket_of_searched_household.id)]
+
+
+def test_search_grievance_by_removed_household_unicef_id_returns_ticket(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_removed_household: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # a join over a foreign key ignores the default manager's is_removed filter
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": "HH-99-0000.0002"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(complaint_ticket_of_removed_household.id)]
+
+
+def test_search_grievance_by_household_unicef_id_query_count_and_no_distinct(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_searched_household: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+    django_assert_num_queries: Any,
+) -> None:
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+    client = api_client(user)
+
+    with django_assert_num_queries(34) as captured:
+        response = client.get(list_url, {"office_search": "HH-99-0000.0001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
+    assert len(page_queries) == 1
+    assert "DISTINCT" not in page_queries[0]
+
+
+@pytest.mark.parametrize(
+    ("permissions", "expected_status"),
+    [
+        ([], status.HTTP_403_FORBIDDEN),
+        ([Permissions.GRIEVANCES_VIEW_LIST_EXCLUDING_SENSITIVE], status.HTTP_200_OK),
+    ],
+)
+def test_search_grievance_by_payment_unicef_id_permissions(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_searched_payment: GrievanceTicket,
+    permissions: list,
+    expected_status: int,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, permissions, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": "RCPT-9999-99-0.000.001"})
+
+    assert response.status_code == expected_status
+
+
+@pytest.mark.parametrize(
+    "ticket_linking_searched_payment",
+    ["complaint_ticket_details__payment", "sensitive_ticket_details__payment"],
+    indirect=True,
+)
+def test_search_grievance_by_payment_unicef_id_finds_ticket_linked_by_path(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    ticket_linking_searched_payment: GrievanceTicket,
+    complaint_ticket_of_other_payment: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": "RCPT-9999-99-0.000.001"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(ticket_linking_searched_payment.id)]
+
+
+@pytest.mark.parametrize("truncated_id", ["RCPT-9999-99-0.000", "RCPT-9999-99-0.000.00"])
+def test_search_grievance_by_truncated_payment_unicef_id_returns_nothing(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_searched_payment: GrievanceTicket,
+    truncated_id: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": truncated_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+
+
+def test_search_grievance_by_removed_payment_unicef_id_returns_ticket(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_removed_payment: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # a join over a foreign key ignores the default manager's is_removed filter
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    response = api_client(user).get(list_url, {"office_search": "RCPT-9999-99-0.000.002"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(complaint_ticket_of_removed_payment.id)]
+
+
+def test_search_grievance_by_payment_unicef_id_query_count_and_no_distinct(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    complaint_ticket_of_searched_payment: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+    django_assert_num_queries: Any,
+) -> None:
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+    client = api_client(user)
+
+    with django_assert_num_queries(32) as captured:
+        response = client.get(list_url, {"office_search": "RCPT-9999-99-0.000.001"})
+
+    assert response.status_code == status.HTTP_200_OK
     page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
     assert len(page_queries) == 1
     assert "DISTINCT" not in page_queries[0]
