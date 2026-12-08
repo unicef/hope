@@ -360,7 +360,7 @@ def apply_new_owner_un_rate(owner: PaymentPlan | FollowUpInstruction, applied_on
     owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
 
 
-def get_entitlement_exchange_rate(payment_list: PaymentList, applied_on: dt.date) -> Decimal:
+def get_or_set_entitlement_exchange_rate(payment_list: PaymentList, applied_on: dt.date) -> Decimal:
     payment_plan = PaymentPlan.objects.select_related("currency").get(pk=payment_list.payment_plan_id)
     if payment_plan.background_action_status in (
         PaymentPlan.BackgroundActionStatus.RECALCULATING,

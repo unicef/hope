@@ -10,7 +10,7 @@ from openpyxl.cell import Cell
 from hope.apps.activity_log.utils import copy_model_object
 from hope.apps.payment.utils import (
     bulk_log_payment_changes,
-    get_entitlement_exchange_rate,
+    get_or_set_entitlement_exchange_rate,
     get_quantity_in_usd,
     to_decimal,
 )
@@ -201,7 +201,7 @@ class XlsxPaymentListImportService(XlsxPaymentListBaseService, XlsxImportBaseSer
             if converted_entitlement_amount != payment.entitlement_quantity:
                 entitlement_date = timezone.now()
                 if self.entitlement_exchange_rate is None:
-                    self.entitlement_exchange_rate = get_entitlement_exchange_rate(
+                    self.entitlement_exchange_rate = get_or_set_entitlement_exchange_rate(
                         self.payment_list, entitlement_date.date()
                     )
                 entitlement_quantity_usd = get_quantity_in_usd(

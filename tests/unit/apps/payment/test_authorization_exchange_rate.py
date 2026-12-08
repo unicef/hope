@@ -21,7 +21,7 @@ from extras.test_utils.factories import (
 from extras.test_utils.factories.core import CurrencyFactory
 from hope.apps.account.permissions import Permissions
 from hope.apps.payment.services.payment_plan_services import PaymentPlanService
-from hope.apps.payment.utils import get_entitlement_exchange_rate
+from hope.apps.payment.utils import get_or_set_entitlement_exchange_rate
 from hope.models import Approval, ApprovalProcess, LogEntry, PaymentList, PaymentPlan
 
 pytestmark = pytest.mark.django_db
@@ -360,7 +360,7 @@ def test_first_entitlement_sets_missing_rate(mock_unore_rate, first_entitlement_
     plan, payment_list = first_entitlement_plan
     applied_on = date.today()
 
-    rate = get_entitlement_exchange_rate(payment_list, applied_on)
+    rate = get_or_set_entitlement_exchange_rate(payment_list, applied_on)
 
     plan.refresh_from_db()
     assert rate == Decimal(70)
@@ -373,7 +373,7 @@ def test_entitlement_waits_for_payment_plan_rate_recalculation(rate_recalculatio
     plan, payment_list = rate_recalculation_in_progress
 
     with pytest.raises(ValidationError, match="Wait for the Payment Plan exchange rate recalculation"):
-        get_entitlement_exchange_rate(payment_list, date.today())
+        get_or_set_entitlement_exchange_rate(payment_list, date.today())
 
     plan.refresh_from_db()
     assert plan.exchange_rate == Decimal(70)
@@ -385,7 +385,7 @@ def test_first_entitlement_uses_existing_custom_rate(mock_unore_rate, custom_ent
     original_last_changed_on = plan.exchange_rate_last_changed_on
 
     with CaptureQueriesContext(connection) as queries:
-        rate = get_entitlement_exchange_rate(payment_list, date.today())
+        rate = get_or_set_entitlement_exchange_rate(payment_list, date.today())
 
     plan.refresh_from_db()
     assert rate == Decimal(65)
@@ -405,7 +405,7 @@ def test_concurrent_custom_rate_wins_over_fetched_rate(mock_unore_rate, first_en
 
     mock_unore_rate.side_effect = set_custom_rate
 
-    rate = get_entitlement_exchange_rate(payment_list, date.today())
+    rate = get_or_set_entitlement_exchange_rate(payment_list, date.today())
 
     plan.refresh_from_db()
     assert rate == Decimal(65)
@@ -427,7 +427,7 @@ def test_recalculation_started_during_rate_lookup_blocks_entitlement(mock_unore_
     mock_unore_rate.side_effect = start_recalculation
 
     with pytest.raises(ValidationError, match="Wait for the Payment Plan exchange rate recalculation"):
-        get_entitlement_exchange_rate(payment_list, date.today())
+        get_or_set_entitlement_exchange_rate(payment_list, date.today())
 
     plan.refresh_from_db()
     assert plan.exchange_rate is None
@@ -439,8 +439,8 @@ def test_entitlement_can_retry_after_un_rate_is_unavailable(mock_unore_rate, fir
     plan, payment_list = first_entitlement_plan
 
     with pytest.raises(ValidationError, match="positive UN exchange rate"):
-        get_entitlement_exchange_rate(payment_list, date.today())
-    rate = get_entitlement_exchange_rate(payment_list, date.today())
+        get_or_set_entitlement_exchange_rate(payment_list, date.today())
+    rate = get_or_set_entitlement_exchange_rate(payment_list, date.today())
 
     plan.refresh_from_db()
     assert rate == Decimal(70)
@@ -451,7 +451,7 @@ def test_entitlement_can_retry_after_un_rate_is_unavailable(mock_unore_rate, fir
 def test_legacy_entitlement_does_not_invent_original_rate_date(legacy_authorization_plan) -> None:
     plan, payment_list, _ = legacy_authorization_plan
 
-    rate = get_entitlement_exchange_rate(payment_list, timezone.now().date())
+    rate = get_or_set_entitlement_exchange_rate(payment_list, timezone.now().date())
 
     plan.refresh_from_db()
     assert rate == Decimal(70)

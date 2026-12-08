@@ -31,7 +31,7 @@ from hope.apps.payment.utils import (
     calculate_counts,
     from_received_to_status,
     generate_cache_key,
-    get_entitlement_exchange_rate,
+    get_or_set_entitlement_exchange_rate,
     get_owner_unore_exchange_rate,
     get_quantity_in_usd,
     log_follow_up_instruction_change,
@@ -376,7 +376,7 @@ def import_payment_list_from_xlsx_async_task_action(job: AsyncRetryJob) -> None:
     service = XlsxPaymentListImportService(payment_list, payment_list.imported_file.file)
     service.open_workbook()
     try:
-        service.entitlement_exchange_rate = get_entitlement_exchange_rate(payment_list, timezone.now().date())
+        service.entitlement_exchange_rate = get_or_set_entitlement_exchange_rate(payment_list, timezone.now().date())
         with transaction.atomic():
             service.import_payment_list(job.config.get("user_id"))
             payment_list.imported_file_date = timezone.now()
@@ -418,7 +418,7 @@ def payment_list_set_entitlement_flat_amount_async_task_action(job: AsyncRetryJo
 
     try:
         applied_at = timezone.now()
-        exchange_rate = get_entitlement_exchange_rate(payment_list, applied_at.date())
+        exchange_rate = get_or_set_entitlement_exchange_rate(payment_list, applied_at.date())
         with transaction.atomic():
             flat_amount_value = payment_list.flat_amount_value
             entitlement_quantity_usd = get_quantity_in_usd(
@@ -756,7 +756,7 @@ def payment_list_apply_engine_rule_async_task_action(job: AsyncRetryJob) -> None
         log_pairs_buffer: list = []
         pp_exchange_rate = None
         if qs.exists():
-            pp_exchange_rate = get_entitlement_exchange_rate(payment_list, now.date())
+            pp_exchange_rate = get_or_set_entitlement_exchange_rate(payment_list, now.date())
             payment_list.refresh_from_db(fields=["payment_plan", "follow_up_instruction"])
         with transaction.atomic():
             for payment in qs.iterator(chunk_size=bulk_size):
