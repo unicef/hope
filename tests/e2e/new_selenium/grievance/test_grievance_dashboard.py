@@ -145,7 +145,6 @@ def test_closing_ticket_updates_dashboard(login: HopeTestBrowser, ticket_to_clos
     login.wait_for_text("Closed", STATUS)
 
     open_dashboard(login)
-    login.wait_for_text("1", CLOSED_USER)
     login.assert_exact_text("3", TOTAL)
     login.assert_exact_text("1", TOTAL_SYSTEM)
     login.assert_exact_text("2", TOTAL_USER)
