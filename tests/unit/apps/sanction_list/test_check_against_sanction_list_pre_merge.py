@@ -25,6 +25,7 @@ from hope.apps.grievance.models import GrievanceTicket, TicketSystemFlaggingDeta
 from hope.apps.household.const import HEAD, IDENTIFICATION_TYPE_NATIONAL_ID
 from hope.apps.household.documents import get_individual_doc
 from hope.apps.household.services.index_management import rebuild_program_indexes
+from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector
 from hope.apps.registration_data.tasks.rdi_merge import RdiMergeTask
 from hope.apps.sanction_list.strategies.un import UNSanctionList
 from hope.apps.sanction_list.tasks.check_against_sanction_list_pre_merge import (
@@ -32,6 +33,7 @@ from hope.apps.sanction_list.tasks.check_against_sanction_list_pre_merge import 
 )
 from hope.apps.sanction_list.tasks.load_xml import LoadSanctionListXMLTask
 from hope.models import Individual, RegistrationDataImport
+from hope.models.utils import MergeStatusModel
 
 if TYPE_CHECKING:
     from hope.models import SanctionList
@@ -346,6 +348,99 @@ def test_create_system_flag_tickets_during_cw_auto_merge(
     assert TicketSystemFlaggingDetails.objects.filter(
         ticket=ticket,
         golden_records_individual=merged_individual,
+    ).exists()
+
+
+@pytest.fixture
+def collision_program(program):
+    program.collision_detector = IdentificationKeyCollisionDetector
+    program.save(update_fields=["collision_detector"])
+    return program
+
+
+@pytest.fixture
+def population_individual(business_area, collision_program):
+    merged_rdi = RegistrationDataImportFactory(
+        business_area=business_area,
+        program=collision_program,
+        status=RegistrationDataImport.MERGED,
+    )
+    individual = IndividualFactory(
+        full_name="Clean Person",
+        birth_date=date(1990, 1, 1),
+        relationship=HEAD,
+        identification_key="IND-KEY-1",
+        rdi_merge_status=MergeStatusModel.MERGED,
+        registration_data_import=merged_rdi,
+        business_area=business_area,
+        program=collision_program,
+        household=None,
+    )
+    household = HouseholdFactory(
+        identification_key="HH-KEY-1",
+        rdi_merge_status=MergeStatusModel.MERGED,
+        registration_data_import=merged_rdi,
+        business_area=business_area,
+        program=collision_program,
+        head_of_household=individual,
+        create_role=False,
+    )
+    individual.household = household
+    individual.save(update_fields=["household"])
+    return individual
+
+
+@pytest.fixture
+def incoming_rdi_with_sanctioned_head(business_area, collision_program):
+    rdi = RegistrationDataImportFactory(
+        business_area=business_area,
+        program=collision_program,
+        status=RegistrationDataImport.IN_REVIEW,
+        screen_beneficiary=True,
+    )
+    pending_head = PendingIndividualFactory(
+        full_name="Alias Name2",
+        given_name="Alias",
+        family_name="Name2",
+        middle_name="",
+        birth_date=date(1922, 4, 11),
+        relationship=HEAD,
+        identification_key="IND-KEY-1",
+        registration_data_import=rdi,
+        business_area=business_area,
+        program=collision_program,
+        household=None,
+    )
+    pending_household = PendingHouseholdFactory(
+        identification_key="HH-KEY-1",
+        registration_data_import=rdi,
+        business_area=business_area,
+        program=collision_program,
+        head_of_household=pending_head,
+        create_role=False,
+    )
+    pending_head.household = pending_household
+    pending_head.save(update_fields=["household"])
+    return rdi
+
+
+@override_config(SANCTION_LIST_MATCH_SCORE=3.5)
+@override_config(IS_ELASTICSEARCH_ENABLED=True)
+def test_merge_with_collision_flags_population_individual_updated_to_sanctioned_person(
+    collision_program, population_individual, incoming_rdi_with_sanctioned_head, django_capture_on_commit_callbacks
+):
+    """The collision copies "Alias Name2" (on the UN list) onto a population individual from an older import."""
+    rebuild_program_indexes(str(collision_program.id))
+
+    with django_capture_on_commit_callbacks(execute=True):
+        RdiMergeTask().execute(incoming_rdi_with_sanctioned_head.pk)
+
+    population_individual.refresh_from_db()
+    assert population_individual.full_name == "Alias Name2"
+    assert population_individual.sanction_list_possible_match is True
+    assert TicketSystemFlaggingDetails.objects.filter(
+        golden_records_individual=population_individual,
+        ticket__registration_data_import=incoming_rdi_with_sanctioned_head,
     ).exists()
 
 

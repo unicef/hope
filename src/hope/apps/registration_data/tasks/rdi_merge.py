@@ -33,6 +33,7 @@ from hope.apps.sanction_list.tasks.check_against_sanction_list_pre_merge import 
     check_against_sanction_list_pre_merge,
 )
 from hope.apps.utils.elasticsearch_utils import (
+    MAX_TERMS_COUNT,
     remove_elasticsearch_documents_by_matching_ids,
 )
 from hope.apps.utils.querysets import evaluate_qs
@@ -58,7 +59,9 @@ logger = logging.getLogger(__name__)
 
 
 class RdiMergeTask:
-    def _process_collisions(self, obj_hct: RegistrationDataImport, household_ids: list) -> tuple[list, list, list]:
+    def _process_collisions(
+        self, obj_hct: RegistrationDataImport, household_ids: list
+    ) -> tuple[list, list, list, list[int]]:
         collision_detector = obj_hct.program.collision_detector
 
         household_ids_to_exclude = []
@@ -77,9 +80,16 @@ class RdiMergeTask:
                 collision_detector.update_household(household)
 
         obj_hct.extra_hh_rdis.add(*collided_ids)
+        # the collision writes with QuerySet.update(), which does not refresh the index
+        self._index_individuals(obj_hct, Individual.objects.filter(household_id__in=collided_ids))
 
         households_to_merge_ids = list(set(household_ids) - set(household_ids_to_exclude))
-        return households_to_merge_ids, household_ids_to_exclude, list(collided_ids)
+        return (
+            households_to_merge_ids,
+            household_ids_to_exclude,
+            list(collided_ids),
+            collision_detector.moved_biometric_pair_ids,
+        )
 
     def _update_merge_statuses(self, households_to_merge_ids: list, individuals_to_merge_ids: list) -> None:
         dmds = PendingAccount.objects.filter(individual_id__in=individuals_to_merge_ids).select_related(
@@ -117,11 +127,11 @@ class RdiMergeTask:
                     cache.delete(key)
 
     def _create_adjudication_tickets_from_deduplication_engine_findings(
-        self, obj_hct: RegistrationDataImport, individuals_to_merge_ids: list
+        self, obj_hct: RegistrationDataImport, moved_biometric_pair_ids: list[int]
     ) -> None:
         if obj_hct.program is not None and obj_hct.program.biometric_deduplication_enabled:
             dedupe_service = DeduplicationEngineService()
-            dedupe_service.create_grievance_tickets_for_biometric_duplicates(obj_hct)
+            dedupe_service.create_grievance_tickets_for_biometric_duplicates(obj_hct, moved_biometric_pair_ids)
 
     def _run_deduplication(
         self, obj_hct: RegistrationDataImport, individuals: QuerySet, registration_data_import_id: str
@@ -180,8 +190,8 @@ class RdiMergeTask:
 
             try:
                 with transaction.atomic():
-                    households_to_merge_ids, household_ids_to_exclude, collided_ids = self._process_collisions(
-                        obj_hct, household_ids
+                    households_to_merge_ids, household_ids_to_exclude, collided_ids, moved_biometric_pair_ids = (
+                        self._process_collisions(obj_hct, household_ids)
                     )
                     individuals_to_merge_ids = list(
                         Individual.all_objects.filter(registration_data_import=obj_hct, id__in=individual_ids)
@@ -231,16 +241,12 @@ class RdiMergeTask:
                     # SANCTION LIST CHECK
                     if obj_hct.should_check_against_sanction_list() and obj_hct.program.sanction_lists.exists():
                         logger.info(f"RDI:{registration_data_import_id} Checking against sanction list")
-                        check_against_sanction_list_pre_merge(
-                            program_id=obj_hct.program.id,
-                            registration_data_import=obj_hct,
-                            individuals_ids=individuals_to_merge_ids,
-                        )
+                        self._check_against_sanction_list(obj_hct, individuals_to_merge_ids, collided_ids)
                         logger.info(f"RDI:{registration_data_import_id} Checked against sanction list")
 
                     deduplicate_documents_for_rdi(str(obj_hct.id))
                     self._create_adjudication_tickets_from_deduplication_engine_findings(
-                        obj_hct, individuals_to_merge_ids
+                        obj_hct, moved_biometric_pair_ids
                     )
 
                     obj_hct.status = RegistrationDataImport.MERGED
@@ -282,13 +288,34 @@ class RdiMergeTask:
             logger.warning(e)
             raise
 
+    def _check_against_sanction_list(
+        self, obj_hct: RegistrationDataImport, individuals_to_merge_ids: list, collided_ids: list
+    ) -> None:
+        """Screen the merged individuals and the members of households a collision updated."""
+        check_against_sanction_list_pre_merge(
+            program_id=obj_hct.program.id,
+            registration_data_import=obj_hct,
+            individuals_ids=individuals_to_merge_ids,
+        )
+        collided_individuals_ids = list(
+            Individual.objects.filter(household_id__in=collided_ids).values_list("id", flat=True)
+        )
+        for ids in chunks(collided_individuals_ids, MAX_TERMS_COUNT):
+            check_against_sanction_list_pre_merge(
+                program_id=obj_hct.program.id,
+                registration_data_import=obj_hct,
+                individuals_ids=ids,
+                scope_to_registration_data_import=False,
+            )
+
     def _populate_index_individuals(self, obj_hct: RegistrationDataImport) -> None:
+        self._index_individuals(obj_hct, Individual.objects.filter(registration_data_import=obj_hct))
+
+    def _index_individuals(self, obj_hct: RegistrationDataImport, individuals: QuerySet[Individual]) -> None:
         if not config.IS_ELASTICSEARCH_ENABLED:
             return
         get_individual_doc(str(obj_hct.program.id))().update(
-            Individual.objects.filter(registration_data_import=obj_hct)
-            .select_related("household__admin1", "household__admin2", "business_area")
-            .prefetch_related(
+            individuals.select_related("household__admin1", "household__admin2", "business_area").prefetch_related(
                 Prefetch(
                     "documents",
                     queryset=Document.objects.select_related("type", "country"),

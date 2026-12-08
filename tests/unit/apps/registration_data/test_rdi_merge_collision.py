@@ -6,6 +6,7 @@ import pytest
 from extras.test_utils.factories import (
     AreaFactory,
     AreaTypeFactory,
+    BiometricDeduplicationEngineSimilarityPairFactory,
     BusinessAreaFactory,
     CountryFactory,
     HouseholdFactory,
@@ -15,10 +16,19 @@ from extras.test_utils.factories import (
     ProgramFactory,
     RegistrationDataImportFactory,
 )
+from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.household.const import MALE, REMOVED_BY_COLLISION
 from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector
+from hope.apps.registration_data.services.deduplication_engine import DeduplicationEngineService
 from hope.apps.registration_data.tasks.rdi_merge import RdiMergeTask
-from hope.models import Household, Individual, Program, RegistrationDataImport
+from hope.models import (
+    BiometricDedupeSimilarityPair,
+    BusinessArea,
+    Household,
+    Individual,
+    Program,
+    RegistrationDataImport,
+)
 from hope.models.utils import MergeStatusModel
 
 pytestmark = [
@@ -321,7 +331,7 @@ def test_process_collisions_multiple_households(
     program.save(update_fields=["collision_detector"])
     household_ids = [pending_household_one.id, pending_household_two.id, pending_household_three.id]
 
-    households_to_merge_ids, household_ids_to_exclude, collided_ids = RdiMergeTask()._process_collisions(
+    households_to_merge_ids, household_ids_to_exclude, collided_ids, _ = RdiMergeTask()._process_collisions(
         in_review_rdi, household_ids
     )
 
@@ -365,7 +375,7 @@ def test_process_collisions_detection_query_count(
     household_ids = [pending_household_one.id, pending_household_two.id, pending_household_three.id]
 
     with django_assert_num_queries(2):
-        households_to_merge_ids, household_ids_to_exclude, collided_ids = RdiMergeTask()._process_collisions(
+        households_to_merge_ids, household_ids_to_exclude, collided_ids, _ = RdiMergeTask()._process_collisions(
             in_review_rdi, household_ids
         )
 
@@ -434,6 +444,31 @@ def test_merge_rdi_with_collision(
     assert in_review_rdi in merged_household_obj.extra_rdis.all()
 
 
+def test_merge_rdi_with_collision_does_not_send_individual_deleted_signal(
+    program: Program,
+    pending_household: tuple[Household, Individual],
+    merged_household: tuple[Household, tuple[Individual, Individual]],
+    in_review_rdi: RegistrationDataImport,
+) -> None:
+    """Dropping the pending source rows must not send individual_deleted per member (adjust_program_size job each)."""
+    from hope.apps.household.signals import individual_deleted
+    from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector
+    from hope.apps.registration_data.tasks.rdi_merge import RdiMergeTask
+
+    program.collision_detector = IdentificationKeyCollisionDetector
+    program.save(update_fields=["collision_detector"])
+
+    signal_calls = []
+    individual_deleted.connect(lambda sender, instance, **kwargs: signal_calls.append(instance))
+
+    try:
+        RdiMergeTask().execute(str(in_review_rdi.id))
+    finally:
+        individual_deleted.disconnect()
+
+    assert signal_calls == []
+
+
 def test_merge_rdi_with_collision_does_not_send_individual_withdrawn_signal(
     program: Program,
     pending_household: tuple[Household, Individual],
@@ -486,3 +521,227 @@ def test_merge_schedules_recalculation_for_collided_households(
 
     scheduled_ids = mock_recalculate.call_args.args[0]
     assert str(merged_household_obj.id) in scheduled_ids
+
+
+@patch("hope.apps.registration_data.services.deduplication_engine.DeduplicationEngineAPI")
+def test_merge_rdi_with_collision_creates_biometric_ticket_for_pair_moved_to_destination(
+    deduplication_engine_api_mock: object,
+    program: Program,
+    merged_rdi: RegistrationDataImport,
+    in_review_rdi: RegistrationDataImport,
+) -> None:
+    """A biometric pair found for the incoming member still gets adjudicated after the collision merge."""
+    # 1. Program: CW-ingesting business area, biometric dedup on, collisions detected by identification_key
+    program.business_area.ingest_source = BusinessArea.IngestSource.COUNTRY_WORKSPACE_ONLY
+    program.business_area.save(update_fields=["ingest_source"])
+    program.collision_detector = IdentificationKeyCollisionDetector
+    program.biometric_deduplication_enabled = True
+    program.save(update_fields=["collision_detector", "biometric_deduplication_enabled"])
+
+    # 2. Population (merged_rdi): household HH-KEY with member D (IND-KEY-D)
+    destination_individual = IndividualFactory(
+        rdi_merge_status=MergeStatusModel.MERGED,
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-KEY-D",
+        registration_data_import=merged_rdi,
+        household=None,
+    )
+    destination_household = HouseholdFactory(
+        rdi_merge_status=MergeStatusModel.MERGED,
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-KEY",
+        registration_data_import=merged_rdi,
+        head_of_household=destination_individual,
+        create_role=False,
+    )
+    destination_individual.household = destination_household
+    destination_individual.save(update_fields=["household"])
+
+    # 3. Population (merged_rdi): unrelated individual Z in another household
+    population_individual = IndividualFactory(
+        rdi_merge_status=MergeStatusModel.MERGED,
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-KEY-Z",
+        registration_data_import=merged_rdi,
+    )
+
+    # 4. Incoming (in_review_rdi): household HH-KEY with member S (IND-KEY-D) - collides with step 2, S takes over D
+    source_individual = PendingIndividualFactory(
+        rdi_merge_status=MergeStatusModel.PENDING,
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-KEY-D",
+        registration_data_import=in_review_rdi,
+        household=None,
+    )
+    source_household = PendingHouseholdFactory(
+        rdi_merge_status=MergeStatusModel.PENDING,
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-KEY",
+        registration_data_import=in_review_rdi,
+        head_of_household=source_individual,
+        create_role=False,
+    )
+    source_individual.household = source_household
+    source_individual.save(update_fields=["household"])
+
+    # 5. Dedup engine found S's photo similar to Z's
+    BiometricDeduplicationEngineSimilarityPairFactory(
+        program=program,
+        individual1=source_individual,
+        individual2=population_individual,
+        similarity_score=91,
+        status_code=BiometricDedupeSimilarityPair.StatusCode.STATUS_200,
+    )
+
+    RdiMergeTask().execute(str(in_review_rdi.id))
+
+    # The collision moved the pair (S, Z) to (D, Z). D keeps registration_data_import=merged_rdi,
+    # so a lookup by in_review_rdi's individuals alone would miss it.
+    ticket = GrievanceTicket.objects.get(
+        issue_type=GrievanceTicket.ISSUE_TYPE_BIOMETRICS_SIMILARITY,
+        registration_data_import=in_review_rdi,
+    )
+    details = ticket.needs_adjudication_ticket_details
+    assert {details.golden_records_individual_id, details.possible_duplicate_id} == {
+        destination_individual.id,
+        population_individual.id,
+    }
+
+
+@pytest.fixture
+def program_with_biometric_collisions(program: Program) -> Program:
+    program.business_area.ingest_source = BusinessArea.IngestSource.COUNTRY_WORKSPACE_ONLY
+    program.business_area.save(update_fields=["ingest_source"])
+    program.collision_detector = IdentificationKeyCollisionDetector
+    program.biometric_deduplication_enabled = True
+    program.save(update_fields=["collision_detector", "biometric_deduplication_enabled"])
+    return program
+
+
+@pytest.fixture
+def population_member(program_with_biometric_collisions: Program, merged_rdi: RegistrationDataImport) -> Individual:
+    """Population (merged_rdi): household HH-SELF with member D (IND-KEY-SELF)."""
+    program = program_with_biometric_collisions
+    individual = IndividualFactory(
+        rdi_merge_status=MergeStatusModel.MERGED,
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-KEY-SELF",
+        registration_data_import=merged_rdi,
+        household=None,
+    )
+    household = HouseholdFactory(
+        rdi_merge_status=MergeStatusModel.MERGED,
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-SELF",
+        registration_data_import=merged_rdi,
+        head_of_household=individual,
+        create_role=False,
+    )
+    individual.household = household
+    individual.save(update_fields=["household"])
+    return individual
+
+
+@pytest.fixture
+def incoming_member_matching_only_itself(
+    program_with_biometric_collisions: Program,
+    in_review_rdi: RegistrationDataImport,
+    population_member: Individual,
+) -> Individual:
+    """Incoming (in_review_rdi): HH-SELF again with member S (IND-KEY-SELF), whose only photo match is D."""
+    program = program_with_biometric_collisions
+    individual = PendingIndividualFactory(
+        rdi_merge_status=MergeStatusModel.PENDING,
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-KEY-SELF",
+        registration_data_import=in_review_rdi,
+        household=None,
+    )
+    household = PendingHouseholdFactory(
+        rdi_merge_status=MergeStatusModel.PENDING,
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-SELF",
+        registration_data_import=in_review_rdi,
+        head_of_household=individual,
+        create_role=False,
+    )
+    individual.household = household
+    individual.save(update_fields=["household"])
+    BiometricDeduplicationEngineSimilarityPairFactory(
+        program=program,
+        individual1=individual,
+        individual2=population_member,
+        similarity_score=95,
+        status_code=BiometricDedupeSimilarityPair.StatusCode.STATUS_200,
+    )
+    return individual
+
+
+@patch("hope.apps.registration_data.services.deduplication_engine.DeduplicationEngineAPI")
+def test_merge_rdi_with_collision_does_not_count_self_match_as_population_duplicate(
+    deduplication_engine_api_mock: object,
+    in_review_rdi: RegistrationDataImport,
+    incoming_member_matching_only_itself: Individual,
+) -> None:
+    """S matches the photo of D, its own earlier record. The collision turns S into D, so there is no duplicate."""
+    DeduplicationEngineService().store_rdi_deduplication_statistics(in_review_rdi)
+    RdiMergeTask().execute(str(in_review_rdi.id))
+
+    in_review_rdi.refresh_from_db()
+    assert not GrievanceTicket.objects.filter(
+        issue_type=GrievanceTicket.ISSUE_TYPE_BIOMETRICS_SIMILARITY,
+        registration_data_import=in_review_rdi,
+    ).exists()
+    assert in_review_rdi.dedup_engine_golden_record_duplicates == 0
+
+
+@pytest.fixture
+def incoming_member_matching_itself_and_another_person(
+    program_with_biometric_collisions: Program,
+    merged_rdi: RegistrationDataImport,
+    incoming_member_matching_only_itself: Individual,
+) -> Individual:
+    """S from incoming_member_matching_only_itself, whose photo also matches Z, an unrelated population member."""
+    program = program_with_biometric_collisions
+    other_individual = IndividualFactory(
+        rdi_merge_status=MergeStatusModel.MERGED,
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-KEY-OTHER",
+        registration_data_import=merged_rdi,
+    )
+    BiometricDeduplicationEngineSimilarityPairFactory(
+        program=program,
+        individual1=incoming_member_matching_only_itself,
+        individual2=other_individual,
+        similarity_score=91,
+        status_code=BiometricDedupeSimilarityPair.StatusCode.STATUS_200,
+    )
+    return incoming_member_matching_only_itself
+
+
+@patch("hope.apps.registration_data.services.deduplication_engine.DeduplicationEngineAPI")
+def test_store_rdi_deduplication_statistics_counts_colliding_member_matching_another_person(
+    deduplication_engine_api_mock: object,
+    in_review_rdi: RegistrationDataImport,
+    incoming_member_matching_itself_and_another_person: Individual,
+) -> None:
+    DeduplicationEngineService().store_rdi_deduplication_statistics(in_review_rdi)
+
+    in_review_rdi.refresh_from_db()
+    assert in_review_rdi.dedup_engine_golden_record_duplicates == 1
+    incoming_member_matching_itself_and_another_person.refresh_from_db()
+    # only the 91% match with Z, not the 95% match with S's own earlier record
+    assert [
+        result["similarity_score"]
+        for result in incoming_member_matching_itself_and_another_person.biometric_deduplication_golden_record_results
+    ] == [91.0]
