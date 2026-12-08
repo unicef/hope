@@ -10,15 +10,7 @@ import {
 } from '@mui/material';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-
-export interface AuthorizationRateUpdate {
-  originalRate: string | null;
-  latestRate: string;
-  lastChangedOn: string | null;
-  originalTotalUsd: string;
-  latestTotalUsd: string;
-  differenceUsd: string;
-}
+import type { AuthorizationRateUpdate } from '@restgenerated/models/AuthorizationRateUpdate';
 
 interface ExchangeRateUpdateDialogProps {
   rateUpdate: AuthorizationRateUpdate | null;

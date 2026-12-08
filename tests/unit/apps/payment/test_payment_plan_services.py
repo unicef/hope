@@ -593,13 +593,6 @@ def locked_group_recalculating(locked_payment_plan):
     return locked_payment_plan
 
 
-@pytest.fixture
-def group_in_review_recalculating(group_in_review):
-    group_in_review.background_action_status = PaymentPlan.BackgroundActionStatus.RECALCULATING
-    group_in_review.save(update_fields=["background_action_status"])
-    return group_in_review
-
-
 def test_lock_refuses_group_with_running_background_action(open_group_recalculating, locked_payment_list):
     with pytest.raises(ValidationError) as error:
         PaymentPlanService(open_group_recalculating).lock()
@@ -621,17 +614,6 @@ def test_abort_refuses_group_with_running_background_action(locked_group_recalcu
         PaymentPlanService(locked_group_recalculating).abort("stop", user)
 
     assert error.value.detail[0] == "Another background action is already in progress."
-
-
-def test_mark_as_released_refuses_group_with_running_background_action(
-    group_in_review_recalculating, locked_payment_list, user
-):
-    with pytest.raises(ValidationError) as error:
-        PaymentPlanService(group_in_review_recalculating).acceptance_process(PaymentList.Action.REVIEW.value, user)
-
-    assert error.value.detail[0] == "Another background action is already in progress."
-    group_in_review_recalculating.refresh_from_db()
-    assert group_in_review_recalculating.status == PaymentPlan.Status.IN_REVIEW
 
 
 @patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")

@@ -21,6 +21,7 @@ from hope.models.payment_list import PaymentList, last_approval_step
 from hope.models.utils import (
     AdminUrlMixin,
     ConcurrencyModel,
+    ExchangeRateOwnerMixin,
     InternalDataFieldModel,
     LongNameIndex,
     TimeStampedUUIDModel,
@@ -35,7 +36,14 @@ if TYPE_CHECKING:
     from hope.models import AcceptanceProcessThreshold, BusinessArea, Program
 
 
-class PaymentPlan(TimeStampedUUIDModel, UnicefIdentifiedModel, InternalDataFieldModel, ConcurrencyModel, AdminUrlMixin):
+class PaymentPlan(
+    TimeStampedUUIDModel,
+    UnicefIdentifiedModel,
+    InternalDataFieldModel,
+    ConcurrencyModel,
+    AdminUrlMixin,
+    ExchangeRateOwnerMixin,
+):
     ACTIVITY_LOG_MAPPING = create_mapping_dict(
         [
             "name",

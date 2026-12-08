@@ -25,12 +25,12 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Yup from 'yup';
+import type { AuthorizationRateUpdate } from '@restgenerated/models/AuthorizationRateUpdate';
 import { useProgramContext } from '../../../../../programContext';
 import { COMMENT_MAX_LENGTH } from 'src/config';
 import {
   ExchangeRateLookupFailureDialog,
   ExchangeRateUpdateDialog,
-  type AuthorizationRateUpdate,
 } from '../../ExchangeRateUpdateDialog';
 import type { PaymentPlanDetail } from '../types';
 
@@ -171,15 +171,11 @@ export function AcceptanceActionPaymentPlanButton({
       showMessage(t(config.successMessage));
       setDialogOpen(false);
       if (action === 'authorize') {
-        const result = response as PaymentPlanDetail & {
-          authorizationRateUpdate?: AuthorizationRateUpdate;
-          authorizationRateLookupFailed?: boolean;
-        };
-        if (result.authorizationRateUpdate) {
-          setRateUpdate(result.authorizationRateUpdate);
+        if (response.authorizationRateUpdate) {
+          setRateUpdate(response.authorizationRateUpdate);
           return;
         }
-        if (result.authorizationRateLookupFailed) {
+        if (response.authorizationRateLookupFailed) {
           setRateLookupFailed(true);
           return;
         }

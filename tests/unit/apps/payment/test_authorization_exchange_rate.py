@@ -355,6 +355,25 @@ def test_unavailable_rate_authorizes_with_existing_amounts(
     mock_unore_rate.assert_called_once()
 
 
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=0.0)
+def test_invalid_rate_authorizes_with_existing_amounts(mock_unore_rate, authorization_plan, first_authorizer) -> None:
+    plan, _, payment = authorization_plan
+
+    service = PaymentPlanService(plan)
+    with patch("hope.apps.payment.utils.logger.warning") as mock_log:
+        service.acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
+
+    plan.refresh_from_db()
+    payment.refresh_from_db()
+    assert plan.exchange_rate == Decimal(70)
+    assert payment.entitlement_quantity_usd == Decimal("10000.00")
+    assert plan.approval_process.get().approvals.filter(type=Approval.AUTHORIZATION).count() == 1
+    assert service.authorization_rate_lookup_failed is True
+    assert service.authorization_rate_update is None
+    assert "UN exchange rate comparison returned an invalid rate" in mock_log.call_args.args[0]
+    mock_unore_rate.assert_called_once()
+
+
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=70.0)
 def test_first_entitlement_sets_missing_rate(mock_unore_rate, first_entitlement_plan) -> None:
     plan, payment_list = first_entitlement_plan
@@ -366,6 +385,18 @@ def test_first_entitlement_sets_missing_rate(mock_unore_rate, first_entitlement_
     assert rate == Decimal(70)
     assert plan.exchange_rate == Decimal(70)
     assert plan.exchange_rate_last_changed_on == applied_on
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=0.0)
+def test_first_entitlement_rejects_nonpositive_rate(mock_unore_rate, first_entitlement_plan) -> None:
+    plan, payment_list = first_entitlement_plan
+
+    with pytest.raises(ValidationError, match="A positive UN exchange rate is required"):
+        get_or_set_entitlement_exchange_rate(payment_list, date.today())
+
+    plan.refresh_from_db()
+    assert plan.exchange_rate is None
     mock_unore_rate.assert_called_once()
 
 

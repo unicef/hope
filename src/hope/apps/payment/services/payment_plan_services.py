@@ -374,8 +374,6 @@ class PaymentPlanService:
         payment_lists = self._payment_lists(payment_plan)
         if action == PaymentList.Action.REVIEW.value and payment_plan.vision_managed:
             raise ValidationError("Vision-managed Payment Plans are released automatically after FC assignment")
-        if approval_type == Approval.FINANCE_RELEASE and not payment_plan.can_start_background_action:
-            raise ValidationError("Another background action is already in progress.")
         required_number = required_number_for(approval_process, approval_type)
         validate_approval_count(approval_process, approval_type, required_number, payment_plan.status, user)
 
@@ -447,8 +445,6 @@ class PaymentPlanService:
         payment_lists = self._payment_lists(payment_plan)
         if not payment_lists or any(plan.status != PaymentList.Status.IN_REVIEW for plan in payment_lists):
             raise ValidationError("Every Payment List must be in review for Vision release")
-        if not payment_plan.can_start_background_action:
-            raise ValidationError("Another background action is already in progress.")
         approval_process = payment_plan.approval_process.first()
         if approval_process is None:
             raise ValidationError("Approval Process object not found for Payment Plan")

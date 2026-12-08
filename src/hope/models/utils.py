@@ -1,3 +1,5 @@
+from datetime import date
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import logging
@@ -26,6 +28,26 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+
+class ExchangeRateOwnerMixin:
+    exchange_rate: Decimal | None
+    exchange_rate_last_changed_on: date | None
+
+    def apply_exchange_rate(self, rate: Decimal | float, applied_on: date) -> Decimal:
+        value = Decimal(str(rate))
+        if not value.is_finite() or value <= 0:
+            raise ValueError("An exchange rate must be positive and finite.")
+        try:
+            value = value.quantize(Decimal(".00000001"))
+        except InvalidOperation as error:
+            raise ValueError("An exchange rate must fit eight decimal places.") from error
+        if value <= 0:
+            raise ValueError("An exchange rate must be positive and finite.")
+        if self.exchange_rate != value:
+            self.exchange_rate = value
+            self.exchange_rate_last_changed_on = applied_on
+        return value
 
 
 class LongNameIndex(models.Index):

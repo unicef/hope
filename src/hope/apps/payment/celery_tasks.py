@@ -849,17 +849,18 @@ def recalculate_owner_exchange_rate_async_task_action(job: AsyncRetryJob) -> Non
             return
         set_sentry_business_area_tag(owner.business_area.name)
         exchange_date = owner.currency_exchange_date
-        rate = owner.exchange_rate
+        rate: Decimal | float | None = owner.exchange_rate
         if job.config["fetch_unore_rate"] and not owner.custom_exchange_rate:
-            unore_rate = get_owner_unore_exchange_rate(owner, exchange_date)
-            rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001")) if unore_rate is not None else None
+            rate = get_owner_unore_exchange_rate(owner, exchange_date)
         # The exchange-rate feed returns None when it has no rate for this date.
-        if rate is None or rate <= 0:
+        if rate is None:
             raise ValueError("A positive exchange rate is required to recalculate owner payments")
-        if owner.exchange_rate != rate:
-            old_owner = copy_model_object(owner)
-            owner.exchange_rate = rate
-            owner.exchange_rate_last_changed_on = timezone.now().date()
+        old_owner = copy_model_object(owner)
+        try:
+            rate = owner.apply_exchange_rate(rate, timezone.now().date())
+        except ValueError as error:
+            raise ValueError("A positive exchange rate is required to recalculate owner payments") from error
+        if old_owner.exchange_rate != rate:
             owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
             owner.refresh_from_db(fields=["exchange_rate"])
             if isinstance(owner, PaymentPlan):
@@ -868,8 +869,6 @@ def recalculate_owner_exchange_rate_async_task_action(job: AsyncRetryJob) -> Non
                 log_follow_up_instruction_change(
                     owner, cast("FollowUpInstruction", old_owner), job.config.get("user_id")
                 )
-        rate = owner.exchange_rate
-
         recalculate_owner_eligible_payment_usd_amounts(owner, plans, rate, exchange_date)
         owner.background_action_status = None
         owner.save(update_fields=["background_action_status", "updated_at", "version"])

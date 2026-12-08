@@ -11,6 +11,7 @@ import {
   TextField,
 } from '@mui/material';
 import type { FollowUpInstructionDetail } from '@restgenerated/models/FollowUpInstructionDetail';
+import type { AuthorizationRateUpdate } from '@restgenerated/models/AuthorizationRateUpdate';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { RestService } from '@restgenerated/services/RestService';
 import { restQueryKey } from '@utils/queryKeys';
@@ -22,7 +23,6 @@ import { COMMENT_MAX_LENGTH } from 'src/config';
 import {
   ExchangeRateLookupFailureDialog,
   ExchangeRateUpdateDialog,
-  type AuthorizationRateUpdate,
 } from '../../ExchangeRateUpdateDialog';
 
 interface ConfirmWorkflowButtonProps {
@@ -79,10 +79,7 @@ export function ConfirmWorkflowButton({
       setOpen(false);
       setComment('');
       showMessage(t(successMessage));
-      const result = response as FollowUpInstructionDetail & {
-        authorizationRateUpdate?: AuthorizationRateUpdate;
-        authorizationRateLookupFailed?: boolean;
-      };
+      const result = response as FollowUpInstructionDetail;
       if (showRateUpdate && result.authorizationRateUpdate) {
         setRateUpdate(result.authorizationRateUpdate);
         return;

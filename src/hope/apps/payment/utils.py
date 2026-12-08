@@ -352,11 +352,12 @@ def apply_new_owner_un_rate(owner: PaymentPlan | FollowUpInstruction, applied_on
         raise ValidationError("The UN exchange rate is unavailable. Please try again later.") from error
     if unore_rate is None:
         raise ValidationError("The UN exchange rate is unavailable. Please try again later.")
-    rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
-    if not rate.is_finite() or rate <= 0:
-        raise ValidationError("A positive UN exchange rate is required before child payments can be created.")
-    owner.exchange_rate = rate
-    owner.exchange_rate_last_changed_on = applied_on
+    try:
+        owner.apply_exchange_rate(unore_rate, applied_on)
+    except ValueError as error:
+        raise ValidationError(
+            "A positive UN exchange rate is required before child payments can be created."
+        ) from error
     owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
 
 
@@ -383,10 +384,14 @@ def get_or_set_entitlement_exchange_rate(payment_list: PaymentList, applied_on: 
             raise ValidationError("Wait for the Payment Plan exchange rate recalculation before applying entitlement.")
         if payment_plan.exchange_rate is not None:
             return payment_plan.exchange_rate
-        payment_plan.exchange_rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
-        payment_plan.exchange_rate_last_changed_on = applied_on
+        try:
+            rate = payment_plan.apply_exchange_rate(unore_rate, applied_on)
+        except ValueError as error:
+            raise ValidationError(
+                "A positive UN exchange rate is required before entitlement can be applied."
+            ) from error
         payment_plan.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
-        return payment_plan.exchange_rate
+        return rate
 
 
 def recalculate_owner_eligible_payment_usd_amounts(
@@ -449,14 +454,22 @@ def update_owner_rate_for_authorization(
             checked_on,
         )
         return None, True
-    latest_rate = Decimal(str(unore_rate)).quantize(Decimal(".00000001"))
+    last_changed_on = owner.exchange_rate_last_changed_on
+    try:
+        latest_rate = owner.apply_exchange_rate(unore_rate, checked_on)
+    except ValueError:
+        logger.warning(
+            "UN exchange rate comparison returned an invalid rate for %s %s, authorizer %s, date %s",
+            type(owner).__name__,
+            owner.pk,
+            user.pk,
+            checked_on,
+        )
+        return None, True
     if latest_rate == original_rate:
         return None, False
 
-    last_changed_on = owner.exchange_rate_last_changed_on
     original_total = owner.total_entitled_quantity_usd
-    owner.exchange_rate = latest_rate
-    owner.exchange_rate_last_changed_on = checked_on
     owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
     recalculate_owner_eligible_payment_usd_amounts(owner, payment_lists, latest_rate, checked_on)
     latest_total = owner.total_entitled_quantity_usd

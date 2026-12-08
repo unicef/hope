@@ -1289,9 +1289,7 @@ class FollowUpInstructionViewSet(
         old_instruction = cast("FollowUpInstruction", copy_model_object(instruction))
         custom_rate = data.get("custom_exchange_rate")
         new_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
-        if new_rate != instruction.exchange_rate:
-            instruction.exchange_rate_last_changed_on = timezone.now().date()
-        instruction.exchange_rate = new_rate
+        instruction.apply_exchange_rate(new_rate, timezone.now().date())
         instruction.custom_exchange_rate = custom_rate is not None
         instruction.custom_exchange_rate_set_by = user if custom_rate is not None else None
         instruction.save(
@@ -1410,6 +1408,7 @@ class FollowUpInstructionViewSet(
         )
         return self._detail_response(instruction)
 
+    @extend_schema(request=AcceptanceProcessSerializer, responses=FollowUpInstructionDetailSerializer)
     @action(detail=True, methods=["post"])
     @transaction.atomic
     def authorize(self, request: Request, *args: Any, **kwargs: Any) -> Response:
@@ -2429,9 +2428,7 @@ class PaymentPlanViewSet(
         old_payment_plan = cast("PaymentPlan", copy_model_object(payment_plan))
         custom_rate = data.get("custom_exchange_rate")
         new_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
-        if new_rate != payment_plan.exchange_rate:
-            payment_plan.exchange_rate_last_changed_on = timezone.now().date()
-        payment_plan.exchange_rate = new_rate
+        payment_plan.apply_exchange_rate(new_rate, timezone.now().date())
         payment_plan.custom_exchange_rate = custom_rate is not None
         payment_plan.custom_exchange_rate_set_by = user if custom_rate is not None else None
         payment_plan.save(

@@ -1007,11 +1007,12 @@ class PaymentListService:
             if exchange_rate_owner.exchange_rate is None:
                 if fetched_rate is None:
                     raise ValidationError("A positive exchange rate is required before child payments can be created.")
-                rate = Decimal(str(fetched_rate)).quantize(Decimal(".00000001"))
-                if not rate.is_finite() or rate <= 0:
-                    raise ValidationError("A positive exchange rate is required before child payments can be created.")
-                exchange_rate_owner.exchange_rate = rate
-                exchange_rate_owner.exchange_rate_last_changed_on = timezone.now().date()
+                try:
+                    exchange_rate_owner.apply_exchange_rate(fetched_rate, timezone.now().date())
+                except ValueError as error:
+                    raise ValidationError(
+                        "A positive exchange rate is required before child payments can be created."
+                    ) from error
                 exchange_rate_owner.save(
                     update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"]
                 )

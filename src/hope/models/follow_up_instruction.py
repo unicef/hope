@@ -17,6 +17,7 @@ from hope.models.payment import Payment
 from hope.models.utils import (
     AdminUrlMixin,
     ConcurrencyModel,
+    ExchangeRateOwnerMixin,
     LongNameIndex,
     TimeStampedUUIDModel,
     UnicefIdentifiedModel,
@@ -26,7 +27,9 @@ if TYPE_CHECKING:
     from hope.models import AcceptanceProcessThreshold
 
 
-class FollowUpInstruction(TimeStampedUUIDModel, UnicefIdentifiedModel, ConcurrencyModel, AdminUrlMixin):
+class FollowUpInstruction(
+    TimeStampedUUIDModel, UnicefIdentifiedModel, ConcurrencyModel, AdminUrlMixin, ExchangeRateOwnerMixin
+):
     ACTIVITY_LOG_MAPPING = create_mapping_dict(
         ["exchange_rate", "exchange_rate_last_changed_on", "custom_exchange_rate", "custom_exchange_rate_set_by"]
     )
