@@ -53,6 +53,16 @@ def smallest_household_in_adjudication(sized_households: list[Household]) -> Hou
     return smallest
 
 
+@pytest.fixture
+def sanctioned_household(sized_households: list[Household]) -> Household:
+    sanctioned = sized_households[2]
+    sanctioned.program.sanction_lists.add(SanctionListFactory())
+    head = sanctioned.head_of_household
+    head.sanction_list_confirmed_match = True
+    head.save(update_fields=["sanction_list_confirmed_match"])
+    return sanctioned
+
+
 def test_household_size_rule_targets_only_matching_households(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
@@ -326,3 +336,61 @@ def test_criteria_combines_and_or_rules(
         assert first_criteria[2] in and_criteria
         assert or_criteria == "Males age 0 - 5 with disability: 1 - 10"
         assert tp.rules.count() == 2
+
+
+def test_ticking_adjudication_flag_on_edit_saves_it_and_drops_household(
+    browser: HopeTestBrowser,
+    user_with_no_permissions: User,
+    business_area: BusinessArea,
+    built_tp: PaymentPlan,
+    sized_households: list[Household],
+    smallest_household_in_adjudication: Household,
+) -> None:
+    program = built_tp.program_cycle.program
+    with grant_permission(
+        user_with_no_permissions,
+        business_area,
+        Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
+        Permissions.TARGETING_VIEW_DETAILS,
+        Permissions.TARGETING_UPDATE,
+        Permissions.PM_PAYMENT_PLAN_GROUP_VIEW_LIST,
+    ):
+        browser.login(username="noperm_user")
+        browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/edit-tp/{built_tp.id}")
+        browser.check_checkbox('[data-cy="input-flagExcludeIfActiveAdjudicationTicket"]')
+        browser.click('[data-cy="button-save"]')
+
+        browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
+        browser.wait_for_text("2", HOUSEHOLDS_COUNT, timeout=20)
+        browser.assert_text_not_visible(smallest_household_in_adjudication.unicef_id, "table")
+        built_tp.refresh_from_db()
+        assert built_tp.flag_exclude_if_active_adjudication_ticket is True
+
+
+def test_ticking_sanction_flag_on_edit_saves_it_and_drops_household(
+    browser: HopeTestBrowser,
+    user_with_no_permissions: User,
+    business_area: BusinessArea,
+    built_tp: PaymentPlan,
+    sized_households: list[Household],
+    sanctioned_household: Household,
+) -> None:
+    program = built_tp.program_cycle.program
+    with grant_permission(
+        user_with_no_permissions,
+        business_area,
+        Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
+        Permissions.TARGETING_VIEW_DETAILS,
+        Permissions.TARGETING_UPDATE,
+        Permissions.PM_PAYMENT_PLAN_GROUP_VIEW_LIST,
+    ):
+        browser.login(username="noperm_user")
+        browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/edit-tp/{built_tp.id}")
+        browser.check_checkbox('[data-cy="input-flagExcludeIfOnSanctionList"]')
+        browser.click('[data-cy="button-save"]')
+
+        browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
+        browser.wait_for_text("2", HOUSEHOLDS_COUNT, timeout=20)
+        browser.assert_text_not_visible(sanctioned_household.unicef_id, "table")
+        built_tp.refresh_from_db()
+        assert built_tp.flag_exclude_if_on_sanction_list is True

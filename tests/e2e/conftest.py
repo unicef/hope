@@ -22,21 +22,10 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
-from e2e.page_object.admin_panel.admin_panel import AdminPanel
-from e2e.page_object.filters import Filters
-from e2e.page_object.grievance.details_feedback_page import FeedbackDetailsPage
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
-from e2e.page_object.grievance.feedback import Feedback
 from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
-from e2e.page_object.grievance.new_feedback import NewFeedback
 from e2e.page_object.grievance.new_ticket import NewTicket
-from e2e.page_object.payment_module.new_payment_plan import NewPaymentPlan
-from e2e.page_object.payment_module.payment_module import PaymentModule
-from e2e.page_object.payment_module.payment_module_details import PaymentModuleDetails
-from e2e.page_object.payment_module.program_cycle import ProgramCyclePage
-from e2e.page_object.payment_module.program_cycle_details import ProgramCycleDetailsPage
-from e2e.page_object.programme_details.programme_details import ProgrammeDetails
 from e2e.page_object.programme_population.households import Households
 from e2e.page_object.programme_population.households_details import HouseholdsDetails
 from e2e.page_object.programme_population.individuals import Individuals
@@ -373,38 +362,8 @@ def login(browser: Chrome) -> Chrome:
 
 
 @pytest.fixture
-def filters(request: FixtureRequest, browser: Chrome) -> Filters:
-    return Filters(browser)
-
-
-@pytest.fixture
-def page_programme_details(request: FixtureRequest, browser: Chrome) -> ProgrammeDetails:
-    return ProgrammeDetails(browser)
-
-
-@pytest.fixture
-def page_admin_panel(request: FixtureRequest, browser: Chrome) -> AdminPanel:
-    return AdminPanel(browser)
-
-
-@pytest.fixture
-def page_feedback(request: FixtureRequest, browser: Chrome) -> Feedback:
-    return Feedback(browser)
-
-
-@pytest.fixture
 def page_grievance_tickets(request: FixtureRequest, browser: Chrome) -> GrievanceTickets:
     return GrievanceTickets(browser)
-
-
-@pytest.fixture
-def page_feedback_details(request: FixtureRequest, browser: Chrome) -> FeedbackDetailsPage:
-    return FeedbackDetailsPage(browser)
-
-
-@pytest.fixture
-def page_new_feedback(request: FixtureRequest, browser: Chrome) -> NewFeedback:
-    return NewFeedback(browser)
 
 
 @pytest.fixture
@@ -423,11 +382,6 @@ def page_individuals(request: FixtureRequest, browser: Chrome) -> Individuals:
 
 
 @pytest.fixture
-def page_payment_module(request: FixtureRequest, browser: Chrome) -> PaymentModule:
-    return PaymentModule(browser)
-
-
-@pytest.fixture
 def page_grievance_details_page(request: FixtureRequest, browser: Chrome) -> GrievanceDetailsPage:
     return GrievanceDetailsPage(browser)
 
@@ -440,26 +394,6 @@ def page_grievance_new_ticket(request: FixtureRequest, browser: Chrome) -> NewTi
 @pytest.fixture
 def page_grievance_dashboard(request: FixtureRequest, browser: Chrome) -> GrievanceDashboard:
     return GrievanceDashboard(browser)
-
-
-@pytest.fixture
-def page_payment_module_details(request: FixtureRequest, browser: Chrome) -> PaymentModuleDetails:
-    return PaymentModuleDetails(browser)
-
-
-@pytest.fixture
-def page_new_payment_plan(request: FixtureRequest, browser: Chrome) -> NewPaymentPlan:
-    return NewPaymentPlan(browser)
-
-
-@pytest.fixture
-def page_program_cycle(request: FixtureRequest, browser: Chrome) -> ProgramCyclePage:
-    return ProgramCyclePage(browser)
-
-
-@pytest.fixture
-def page_program_cycle_details(request: FixtureRequest, browser: Chrome) -> ProgramCycleDetailsPage:
-    return ProgramCycleDetailsPage(browser)
 
 
 @pytest.fixture

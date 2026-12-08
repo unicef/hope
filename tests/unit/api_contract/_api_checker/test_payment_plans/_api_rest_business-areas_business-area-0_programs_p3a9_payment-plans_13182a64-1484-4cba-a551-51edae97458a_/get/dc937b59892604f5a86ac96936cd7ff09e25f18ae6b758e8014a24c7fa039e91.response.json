@@ -37,7 +37,8 @@
             "code": "p3a9",
             "name": "Program 0",
             "status": "ACTIVE",
-            "screen_beneficiary": false
+            "screen_beneficiary": false,
+            "is_social_worker_program": false
         },
         "payment_plan_group": {
             "id": "3d712672-2820-4d59-adfa-ab99883848f1",

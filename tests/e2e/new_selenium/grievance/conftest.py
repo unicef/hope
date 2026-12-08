@@ -4,10 +4,14 @@ from typing import NamedTuple
 from dateutil.relativedelta import relativedelta
 import pytest
 
+from extras.test_utils.factories.account import UserFactory
+from extras.test_utils.factories.accountability import FeedbackFactory
 from extras.test_utils.factories.core import BeneficiaryGroupFactory
+from extras.test_utils.factories.geo import AreaFactory
 from extras.test_utils.factories.grievance import (
     GrievanceTicketFactory,
     TicketNeedsAdjudicationDetailsFactory,
+    TicketReferralDetailsFactory,
 )
 from extras.test_utils.factories.household import (
     HouseholdFactory,
@@ -15,12 +19,15 @@ from extras.test_utils.factories.household import (
     IndividualRoleInHouseholdFactory,
 )
 from extras.test_utils.factories.program import ProgramFactory
+from hope.apps.grievance.constants import PRIORITY_HIGH, PRIORITY_MEDIUM, URGENCY_URGENT, URGENCY_VERY_URGENT
 from hope.apps.grievance.models import GrievanceTicket, TicketNeedsAdjudicationDetails
 from hope.apps.household.const import ROLE_ALTERNATE, ROLE_PRIMARY
 from hope.models import (
+    Area,
     BeneficiaryGroup,
     BusinessArea,
     DataCollectingType,
+    Feedback,
     Household,
     Individual,
     Program,
@@ -438,3 +445,192 @@ def individual_in_other_program(business_area: BusinessArea) -> Individual:
 def me(create_super_user: User) -> User:
     """The user the ``login`` fixture signs in as."""
     return create_super_user
+
+
+# --- Ticket list and details -------------------------------------------------------
+
+
+@pytest.fixture
+def referral_program(business_area: BusinessArea) -> Program:
+    """Uses the "Main Menu" group created by ``create_super_user``: Items Group / Item labels."""
+    return ProgramFactory(
+        name="Referral Program",
+        status=Program.ACTIVE,
+        business_area=business_area,
+        beneficiary_group=BeneficiaryGroup.objects.get(name="Main Menu"),
+        start_date=datetime.now() - relativedelta(months=1),
+        end_date=datetime.now() + relativedelta(months=1),
+    )
+
+
+def _referral(program: Program, **kwargs: object) -> GrievanceTicket:
+    """A referral ticket in ``program``; ``unicef_id`` comes from a DB trigger."""
+    ticket = GrievanceTicketFactory(
+        business_area=program.business_area,
+        category=GrievanceTicket.CATEGORY_REFERRAL,
+        issue_type=None,
+        consent=True,
+        **kwargs,
+    )
+    ticket.programs.set([program])
+    ticket.refresh_from_db()
+    return ticket
+
+
+@pytest.fixture
+def referral_ticket(referral_program: Program) -> GrievanceTicket:
+    """A user-generated referral waiting for approval, linked to a household and its head."""
+    household = HouseholdFactory(program=referral_program, business_area=referral_program.business_area)
+    household.refresh_from_db()
+    ticket = _referral(
+        referral_program,
+        status=GrievanceTicket.STATUS_FOR_APPROVAL,
+        priority=PRIORITY_MEDIUM,
+        urgency=URGENCY_URGENT,
+        household_unicef_id=household.unicef_id,
+        admin2=AreaFactory(p_code="AF0103"),
+        area="Village 1",
+        language="English | English",
+        description="Test 4",
+    )
+    TicketReferralDetailsFactory(ticket=ticket, household=household, individual=household.head_of_household)
+    return ticket
+
+
+@pytest.fixture
+def system_generated_ticket(referral_program: Program) -> GrievanceTicket:
+    ticket = GrievanceTicketFactory(
+        business_area=referral_program.business_area,
+        category=GrievanceTicket.CATEGORY_SYSTEM_FLAGGING,
+        issue_type=None,
+        status=GrievanceTicket.STATUS_FOR_APPROVAL,
+        description="System flagging",
+        consent=True,
+    )
+    ticket.programs.set([referral_program])
+    ticket.refresh_from_db()
+    return ticket
+
+
+@pytest.fixture
+def unassigned_referrals(referral_program: Program) -> list[GrievanceTicket]:
+    return [_referral(referral_program, description=f"Referral {number}") for number in range(4)]
+
+
+@pytest.fixture
+def new_referral(referral_program: Program) -> GrievanceTicket:
+    """A new, unassigned referral, so the details page offers assigning and status changes."""
+    household = HouseholdFactory(program=referral_program, business_area=referral_program.business_area)
+    ticket = _referral(referral_program, description="grievance_ticket_1")
+    TicketReferralDetailsFactory(ticket=ticket, individual=household.head_of_household)
+    return ticket
+
+
+@pytest.fixture
+def social_worker_referral(social_worker_program: Program) -> GrievanceTicket:
+    """A referral about one person in a social worker programme; its Target ID is that person."""
+    household = HouseholdFactory(program=social_worker_program, business_area=social_worker_program.business_area)
+    household.refresh_from_db()
+    ticket = _referral(
+        social_worker_program,
+        status=GrievanceTicket.STATUS_NEW,
+        priority=PRIORITY_HIGH,
+        urgency=URGENCY_VERY_URGENT,
+        household_unicef_id=household.unicef_id,
+    )
+    TicketReferralDetailsFactory(ticket=ticket, individual=household.head_of_household)
+    return ticket
+
+
+# --- Feedback -------------------------------------------------------------------------
+
+FEEDBACK_PROGRAM_NAME = "Feedback Programme"
+DRAFT_FEEDBACK_PROGRAM_NAME = "Draft Feedback Programme"
+FEEDBACK_HEAD_NAME = "Joshua Ronald Alvarez"
+
+
+def _feedback_program(business_area: BusinessArea, name: str, status: str) -> Program:
+    return ProgramFactory(
+        name=name,
+        status=status,
+        business_area=business_area,
+        data_collecting_type=DataCollectingType.objects.get(code="full"),
+        beneficiary_group=BeneficiaryGroup.objects.get(name="Main Menu"),
+    )
+
+
+@pytest.fixture
+def feedback_program(business_area: BusinessArea) -> Program:
+    return _feedback_program(business_area, FEEDBACK_PROGRAM_NAME, Program.ACTIVE)
+
+
+@pytest.fixture
+def draft_feedback_program(business_area: BusinessArea) -> Program:
+    return _feedback_program(business_area, DRAFT_FEEDBACK_PROGRAM_NAME, Program.DRAFT)
+
+
+@pytest.fixture
+def feedback_author() -> User:
+    return UserFactory(first_name="Fiona", last_name="Feedback")
+
+
+@pytest.fixture
+def positive_feedback(business_area: BusinessArea, feedback_author: User) -> Feedback:
+    """Feedback not linked to any programme or beneficiary."""
+    return FeedbackFactory(
+        business_area=business_area,
+        issue_type=Feedback.POSITIVE_FEEDBACK,
+        description="Positive feedback description",
+        created_by=feedback_author,
+    )
+
+
+@pytest.fixture
+def negative_feedback(business_area: BusinessArea, feedback_author: User) -> Feedback:
+    """Feedback not linked to any programme, with every optional detail filled in."""
+    return FeedbackFactory(
+        business_area=business_area,
+        issue_type=Feedback.NEGATIVE_FEEDBACK,
+        description="Negative feedback description",
+        comments="Negative feedback comment",
+        area="Abkamari",
+        language="Dari",
+        admin2=Area.objects.get(p_code="AF0103"),
+        created_by=feedback_author,
+    )
+
+
+@pytest.fixture
+def programme_feedback(feedback_program: Program, feedback_author: User) -> Feedback:
+    return FeedbackFactory(
+        business_area=feedback_program.business_area,
+        program=feedback_program,
+        issue_type=Feedback.NEGATIVE_FEEDBACK,
+        description="Programme feedback description",
+        created_by=feedback_author,
+    )
+
+
+@pytest.fixture
+def feedback_household(feedback_program: Program) -> Household:
+    """A household of three in Kabul / Shakardara, with the counts the identity check asks about."""
+    household = HouseholdFactory(
+        program=feedback_program,
+        business_area=feedback_program.business_area,
+        village="Wroclaw",
+        address="Karta-e-Mamorin",
+        admin1=Area.objects.get(p_code="AF01"),
+        admin2=Area.objects.get(p_code="AF0103"),
+        male_children_count=1,
+        female_children_count=2,
+        head_of_household__full_name=FEEDBACK_HEAD_NAME,
+        head_of_household__relationship="HEAD",
+    )
+    IndividualFactory.create_batch(
+        2,
+        household=household,
+        program=feedback_program,
+        business_area=feedback_program.business_area,
+        registration_data_import=household.registration_data_import,
+    )
+    return household

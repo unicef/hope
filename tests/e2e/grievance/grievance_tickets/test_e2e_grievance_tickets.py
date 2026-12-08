@@ -6,11 +6,8 @@ from dateutil.relativedelta import relativedelta
 import pytest
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
 from selenium.webdriver.common.by import By
-from selenium.webdriver.remote.webelement import WebElement
 
-from e2e.filters.test_filters import create_grievance
 from e2e.helpers.date_time_format import FormatTime
-from e2e.page_object.admin_panel.admin_panel import AdminPanel
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
 from e2e.page_object.grievance.new_ticket import NewTicket
@@ -25,12 +22,10 @@ from extras.test_utils.factories import (
     PaymentFactory,
     PaymentPlanFactory,
     ProgramFactory,
-    RegistrationDataImportFactory,
 )
 from hope.apps.grievance.models import GrievanceTicket, TicketNeedsAdjudicationDetails
 from hope.apps.household.const import HOST
 from hope.models import (
-    Area,
     BeneficiaryGroup,
     BusinessArea,
     Country,
@@ -67,83 +62,6 @@ def get_program_with_dct_type_and_name(
 
 
 @pytest.fixture
-def add_grievance() -> None:
-    create_grievance(name="GRV-0000123")
-    create_grievance(name="GRV-0000666")
-
-
-@pytest.fixture
-def add_referral_grievance(create_programs: None, business_area: BusinessArea) -> GrievanceTicket:
-    """One user-generated referral with the values the smoke details tests check, plus one system-generated ticket."""
-    from hope.apps.grievance.constants import PRIORITY_MEDIUM, URGENCY_URGENT
-    from hope.apps.grievance.models import TicketReferralDetails
-
-    program = Program.objects.get(name="Test Programm")
-    individual = IndividualFactory(household=None, business_area=business_area, program=program)
-    household = HouseholdFactory(business_area=business_area, program=program, head_of_household=individual)
-    individual.household = household
-    individual.unicef_id = "IND-74-0000.0001"
-    individual.save()
-    household.unicef_id = "HH-20-0000.0002"
-    household.save()
-
-    referral = GrievanceTicket.objects.create(
-        business_area=business_area,
-        category=GrievanceTicket.CATEGORY_REFERRAL,
-        status=GrievanceTicket.STATUS_FOR_APPROVAL,
-        priority=PRIORITY_MEDIUM,
-        urgency=URGENCY_URGENT,
-        household_unicef_id=household.unicef_id,
-        admin2=Area.objects.get(name="Shakardara"),
-        area="Village 1",
-        language="English | English",
-        description="Test 4",
-        consent=True,
-    )
-    TicketReferralDetails.objects.create(ticket=referral, household=household, individual=individual)
-    referral.programs.add(program)
-
-    system_ticket = GrievanceTicket.objects.create(
-        business_area=business_area,
-        category=GrievanceTicket.CATEGORY_SYSTEM_FLAGGING,
-        status=GrievanceTicket.STATUS_FOR_APPROVAL,
-        description="System flagging",
-        consent=True,
-    )
-    system_ticket.programs.add(program)
-    return referral
-
-
-@pytest.fixture
-def add_households(business_area) -> None:
-    registration_data_import = RegistrationDataImportFactory(
-        imported_by=User.objects.first(), business_area=business_area
-    )
-    program = Program.objects.filter(name="Test Programm").first()
-    IndividualFactory(
-        household=None, business_area=business_area, program=program, registration_data_import=registration_data_import
-    )
-    household = HouseholdFactory(
-        registration_data_import=registration_data_import, admin2=Area.objects.order_by("?").first(), program=program
-    )
-    household.unicef_id = "HH-00-0000.1380"
-    household.save()
-
-
-@pytest.fixture
-def create_programs(business_area) -> None:
-    dct = DataCollectingTypeFactory(type=DataCollectingType.Type.STANDARD)
-    beneficiary_group = BeneficiaryGroup.objects.filter(name="Main Menu").first()
-    ProgramFactory(
-        name="Test Programm",
-        status=Program.ACTIVE,
-        business_area=business_area,
-        data_collecting_type=dct,
-        beneficiary_group=beneficiary_group,
-    )
-
-
-@pytest.fixture
 def household_without_disabilities() -> Household:
     return create_custom_household(observed_disability=[])
 
@@ -170,38 +88,6 @@ def hh_with_payment_record(household_without_disabilities: Household) -> Payment
         household=household_without_disabilities,
         delivered_quantity_usd=None,
         business_area=household_without_disabilities.business_area,
-    )
-
-
-def find_text_of_label(element: WebElement) -> str:
-    return element.find_element(By.XPATH, "..").find_element(By.XPATH, "..").text
-
-
-@pytest.fixture
-def social_worker_program() -> Program:
-    return create_program(
-        "Social Program",
-        dct_type=DataCollectingType.Type.SOCIAL,
-        beneficiary_group="People",
-    )
-
-
-def create_program(
-    name: str,
-    dct_type: str = DataCollectingType.Type.STANDARD,
-    status: str = Program.ACTIVE,
-    beneficiary_group: str = "Main Menu",
-) -> Program:
-    dct = DataCollectingTypeFactory(type=dct_type)
-    beneficiary_group = BeneficiaryGroup.objects.filter(name=beneficiary_group).first()
-    return ProgramFactory(
-        name=name,
-        start_date=datetime.now() - relativedelta(months=1),
-        end_date=datetime.now() + relativedelta(months=1),
-        data_collecting_type=dct,
-        status=status,
-        beneficiary_group=beneficiary_group,
-        business_area=BusinessArea.objects.get(slug="afghanistan"),
     )
 
 
@@ -362,33 +248,6 @@ def add_grievance_tickets() -> GrievanceTicket:
     return grievance
 
 
-@pytest.fixture
-def create_four_grievance_tickets() -> [GrievanceTicket]:
-    afghanistan = BusinessArea.objects.filter(slug="afghanistan").first()
-    program = ProgramFactory(
-        business_area=afghanistan,
-        status=Program.ACTIVE,
-        name="Test Program",
-    )
-
-    GrievanceTicket._meta.get_field("created_at").auto_now_add = False
-    GrievanceTicket._meta.get_field("updated_at").auto_now = False
-    grievance = [
-        create_grievance_referral(assigned_to="", business_area=afghanistan, program=program) for _ in range(4)
-    ]
-    GrievanceTicket._meta.get_field("created_at").auto_now_add = True
-    GrievanceTicket._meta.get_field("updated_at").auto_now = True
-    return grievance
-
-
-@pytest.fixture
-def create_grievance_tickets_social_program() -> GrievanceTicket:
-    grievance = create_grievance_referral(assigned_to="", household_unicef_id="HH-20-0000.0001")
-    grievance.programs.add(Program.objects.filter(name="Social Program").first())
-    grievance.save()
-    return grievance
-
-
 def create_grievance_referral(
     unicef_id: str = "GRV-0000001",
     status: int = GrievanceTicket.STATUS_NEW,
@@ -445,169 +304,6 @@ def create_grievance_referral(
     grievance_ticket.programs.add(program)
     grievance_ticket.save()
     return grievance_ticket
-
-
-@pytest.mark.usefixtures("login")
-class TestSmokeGrievanceTickets:
-    def test_check_grievance_tickets_user_generated_page(
-        self,
-        create_programs: None,
-        add_households: None,
-        add_grievance: None,
-        page_grievance_tickets: GrievanceTickets,
-    ) -> None:
-        """
-        Go to Grievance tickets user generated page
-        Check if all elements on page exist
-        """
-        # Go to Grievance Tickets
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.check_checkbox(page_grievance_tickets.select_all)
-        assert "NEW TICKET" in page_grievance_tickets.get_button_new_ticket().text
-        assert "ASSIGN" in page_grievance_tickets.get_button_assign().text
-        assert "SET PRIORITY" in page_grievance_tickets.get_button_set_priority().text
-        assert "SET URGENCY" in page_grievance_tickets.get_button_set_urgency().text
-        assert "ADD NOTE" in page_grievance_tickets.get_button_add_note().text
-        assert len(page_grievance_tickets.get_ticket_list_row()) == 2
-        expected_labels = [
-            "Ticket ID",
-            "Status",
-            "Assigned to",
-            "Category",
-            "Issue Type",
-            "Target ID",
-            "Priority",
-            "Urgency",
-            "Linked Tickets",
-            "Creation Date\nsorted descending",
-            "Last Modified Date",
-            "Total Days",
-            "Programmes",
-        ]
-        assert expected_labels == [i.text for i in page_grievance_tickets.get_table_label()]
-
-    def test_check_grievance_tickets_system_generated_page(
-        self,
-        add_referral_grievance: GrievanceTicket,
-        page_grievance_tickets: GrievanceTickets,
-    ) -> None:
-        """
-        Go to Grievance tickets system generated page
-        Check if all elements on page exist
-        """
-        # Go to Grievance Tickets
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.get_ticket_list_row()
-        page_grievance_tickets.get_tab_system_generated().click()
-        assert len(page_grievance_tickets.get_ticket_list_row()) == 1
-        page_grievance_tickets.check_checkbox(page_grievance_tickets.select_all)
-        assert "ASSIGN" in page_grievance_tickets.get_button_assign().text
-        assert "SET PRIORITY" in page_grievance_tickets.get_button_set_priority().text
-        assert "SET URGENCY" in page_grievance_tickets.get_button_set_urgency().text
-        assert "ADD NOTE" in page_grievance_tickets.get_button_add_note().text
-        assert "NEW TICKET" in page_grievance_tickets.get_button_new_ticket().text
-
-    def test_check_grievance_tickets_details_page(
-        self,
-        add_referral_grievance: GrievanceTicket,
-        page_grievance_tickets: GrievanceTickets,
-        page_grievance_details_page: GrievanceDetailsPage,
-    ) -> None:
-        """
-        Go to Grievance tickets details page
-        Check if all elements on page exist
-        """
-        # Go to Grievance Tickets
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.get_ticket_list_row()[0].click()
-        page_grievance_details_page.get_ticket_status()
-        assert "Ticket ID" in page_grievance_details_page.get_title().text
-        assert "EDIT" in page_grievance_details_page.get_button_edit().text
-        assert "SEND BACK" in page_grievance_details_page.get_button_send_back().text
-        assert "CLOSE TICKET" in page_grievance_details_page.get_button_close_ticket().text
-        assert "For Approval" in page_grievance_details_page.get_ticket_status().text
-        assert "Medium" in page_grievance_details_page.get_ticket_priority().text
-        assert "Urgent" in page_grievance_details_page.get_ticket_urgency().text
-        assert "-" in page_grievance_details_page.get_ticket_assigment().text
-        assert "Referral" in page_grievance_details_page.get_ticket_category().text
-        assert "HH-20-0000.0002" in page_grievance_details_page.get_ticket_target_id().text
-        assert "-" in page_grievance_details_page.get_ticket_payment_label().text
-        assert "-" in page_grievance_details_page.get_label_payment_plan().text
-        assert "-" in page_grievance_details_page.get_label_payment_plan_verification().text
-        assert "Shakardara" in page_grievance_details_page.get_administrative_level().text
-        assert "English | English" in page_grievance_details_page.get_languages_spoken().text
-        assert "-" in page_grievance_details_page.get_documentation().text
-        assert "Test 4" in page_grievance_details_page.get_ticket_description().text
-        assert "" in page_grievance_details_page.get_new_note_field().text
-        assert "ADD NEW NOTE" in page_grievance_details_page.get_button_new_note().text
-
-    def test_check_grievance_tickets_details_page_normal_program(
-        self,
-        add_referral_grievance: GrievanceTicket,
-        page_grievance_tickets: GrievanceTickets,
-        page_grievance_details_page: GrievanceDetailsPage,
-    ) -> None:
-        """
-        Go to Grievance tickets details page
-        Check if all elements on page exist
-        """
-        page_grievance_tickets.select_global_program_filter("Test Programm")
-        # Go to Grievance Tickets
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.get_ticket_list_row()[0].click()
-        page_grievance_details_page.get_ticket_status()
-        assert "Ticket ID" in page_grievance_details_page.get_title().text
-        assert "EDIT" in page_grievance_details_page.get_button_edit().text
-        assert "SEND BACK" in page_grievance_details_page.get_button_send_back().text
-        assert "CLOSE TICKET" in page_grievance_details_page.get_button_close_ticket().text
-        assert "For Approval" in page_grievance_details_page.get_ticket_status().text
-        assert "Medium" in page_grievance_details_page.get_ticket_priority().text
-        assert "Urgent" in page_grievance_details_page.get_ticket_urgency().text
-        assert "-" in page_grievance_details_page.get_ticket_assigment().text
-        assert "Referral" in page_grievance_details_page.get_ticket_category().text
-        assert "HH-20-0000.0002" in page_grievance_details_page.get_ticket_household_id().text
-        assert "IND-74-0000.0001" in page_grievance_details_page.get_ticket_individual_id().text
-        assert "-" in page_grievance_details_page.get_label_payment_plan().text
-        assert "-" in page_grievance_details_page.get_label_payment_plan_verification().text
-        assert "Test Program" in page_grievance_details_page.get_label_programme().text
-        assert "Shakardara" in page_grievance_details_page.get_administrative_level().text
-        assert "Village 1" in page_grievance_details_page.get_area_village().text
-        assert "English | English" in page_grievance_details_page.get_languages_spoken().text
-        assert "-" in page_grievance_details_page.get_documentation().text
-        assert "Test 4" in page_grievance_details_page.get_ticket_description().text
-        assert "" in page_grievance_details_page.get_new_note_field().text
-        assert "ADD NEW NOTE" in page_grievance_details_page.get_button_new_note().text
-
-    def test_check_grievance_tickets_details_page_social_worker_program(
-        self,
-        household_social_worker: Household,
-        create_grievance_tickets_social_program: GrievanceTicket,
-        page_grievance_tickets: GrievanceTickets,
-        page_grievance_details_page: GrievanceDetailsPage,
-    ) -> None:
-        """
-        Go to Grievance tickets details page
-        Check if all elements on page exist
-        """
-        page_grievance_tickets.select_global_program_filter("Social Program")
-        # Go to Grievance Tickets
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.get_ticket_list_row()[0].click()
-        page_grievance_details_page.get_ticket_status()
-        assert "Ticket ID" in page_grievance_details_page.get_title().text
-        assert "EDIT" in page_grievance_details_page.get_button_edit().text
-        assert "ASSIGN" in page_grievance_details_page.get_button_assign().text
-        assert "New" in page_grievance_details_page.get_label_status().text
-        assert "High" in page_grievance_details_page.get_label_priority().text
-        assert "Very urgent" in page_grievance_details_page.get_label_urgency().text
-        assert "Referral" in page_grievance_details_page.get_ticket_category().text
-        assert "Social Program" in page_grievance_details_page.get_label_programme().text
-        assert "IND-00-0000.0011" in page_grievance_details_page.get_ticket_target_id().text
 
 
 @pytest.mark.usefixtures("login")
@@ -1131,50 +827,6 @@ class TestGrievanceTickets:
         page_grievance_new_ticket.check_received_consent()
         page_grievance_new_ticket.get_button_next().click()
 
-    def test_grievance_tickets_edit_tickets_from_main_grievance_page(
-        self,
-        page_grievance_tickets: GrievanceTickets,
-        page_households: Households,
-        create_four_grievance_tickets: [GrievanceTicket],
-    ) -> None:
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.check_checkbox(page_grievance_tickets.select_all)
-        page_grievance_tickets.get_button_assign().click()
-        page_grievance_tickets.get_dropdown().click()
-        page_grievance_tickets.select_listbox_element("test@example.com")
-        for str_row in page_grievance_tickets.get_rows():
-            list_row = str_row.text.replace("\n", " ").split(" ")
-            assert list_row[0] in page_grievance_tickets.get_selected_tickets().text
-        page_grievance_tickets.get_button_save().click()
-        page_grievance_tickets.get_status_container()
-        page_grievance_tickets.check_if_text_exist_in_a_row(0, "Assigned")
-
-        for str_row in page_grievance_tickets.get_rows():
-            list_row = str_row.text.replace("\n", " ").split(" ")
-            assert list_row[1] in "Assigned"
-
-        page_grievance_tickets.check_checkbox(page_grievance_tickets.select_all)
-        page_grievance_tickets.get_button_set_priority().click()
-        page_grievance_tickets.get_dropdown().click()
-        page_grievance_tickets.select_listbox_element("Medium")
-        page_grievance_tickets.get_button_save().click()
-        page_grievance_tickets.get_status_container()
-
-        page_grievance_tickets.check_if_text_exist_in_a_row(0, "Medium")
-        for str_row in page_grievance_tickets.get_rows():
-            assert "Medium" in str_row.text.replace("\n", " ").split(" ")
-        page_grievance_tickets.check_checkbox(page_grievance_tickets.select_all)
-        page_grievance_tickets.get_button_set_urgency().click()
-        page_grievance_tickets.get_dropdown().click()
-        page_grievance_tickets.select_listbox_element("Urgent")
-        page_grievance_tickets.get_button_save().click()
-        page_grievance_tickets.get_status_container()
-
-        page_grievance_tickets.check_if_text_exist_in_a_row(0, "Urgent")
-        for str_row in page_grievance_tickets.get_rows():
-            assert "Urgent" in str_row.text.replace("\n", " ").split(" ")
-
     def test_grievance_tickets_process_tickets(
         self,
         page_grievance_tickets: GrievanceTickets,
@@ -1219,61 +871,6 @@ class TestGrievanceTickets:
         page_grievance_new_ticket.get_nav_programme_population().click()
         page_households.get_households_rows()[0].click()
         assert "5" in page_households_details.get_row05().text
-
-    def test_grievance_tickets_add_note(
-        self,
-        page_grievance_tickets: GrievanceTickets,
-        page_grievance_new_ticket: NewTicket,
-        page_grievance_details_page: GrievanceDetailsPage,
-        household_without_disabilities: Household,
-        add_grievance_tickets: GrievanceTicket,
-    ) -> None:
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.get_ticket_list_row()[0].click()
-        page_grievance_details_page.get_input_new_note().send_keys("Test adding new note.")
-        page_grievance_details_page.get_button_new_note().click()
-        user = page_grievance_details_page.get_note_name().text
-        assert len(page_grievance_details_page.get_note_rows()) == 1
-        assert user in page_grievance_details_page.get_note_rows()[0].text
-        assert datetime.now().strftime("%-d %b %Y") in page_grievance_details_page.get_note_rows()[0].text
-        assert "Test adding new note." in page_grievance_details_page.get_note_rows()[0].text
-
-    def test_grievance_tickets_activity_log(
-        self,
-        page_grievance_tickets: GrievanceTickets,
-        page_grievance_details_page: GrievanceDetailsPage,
-        household_without_disabilities: Household,
-        add_grievance_tickets: GrievanceTicket,
-    ) -> None:
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.get_ticket_list_row()[0].click()
-        page_grievance_details_page.assign_to_me()
-        page_grievance_details_page.get_button_set_in_progress().click()
-        page_grievance_details_page.driver.refresh()
-        page_grievance_details_page.get_expand_collapse_button().click()
-        # a status change also stamps user_modified, so the entry lists several changes and opens on click
-        page_grievance_details_page.get_log_row_multiple()[0].click()
-        status_change = page_grievance_details_page.get_detail_row_status()[0].text
-        assert "Assigned" in status_change
-        assert "In Progress" in status_change
-
-    def test_grievance_tickets_go_to_admin_panel_button(
-        self,
-        page_grievance_tickets: GrievanceTickets,
-        page_grievance_new_ticket: NewTicket,
-        page_grievance_details_page: GrievanceDetailsPage,
-        household_without_disabilities: Household,
-        add_grievance_tickets: GrievanceTicket,
-        page_admin_panel: AdminPanel,
-    ) -> None:
-        page_grievance_tickets.get_nav_grievance().click()
-        assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
-        page_grievance_tickets.get_ticket_list_row()[0].click()
-        page_grievance_details_page.get_button_admin().click()
-        assert "grievance_ticket_1" in page_admin_panel.get_unicef_id().text
-        assert GrievanceTicket.objects.first().unicef_id in page_admin_panel.get_unicef_id().text
 
     def test_grievance_tickets_needs_adjudication(
         self,
