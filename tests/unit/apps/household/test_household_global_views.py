@@ -923,7 +923,8 @@ def test_get_choices_denies_anonymous_access() -> None:
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
-def _global_url(afghanistan: BusinessArea) -> str:
+@pytest.fixture
+def list_url(afghanistan: BusinessArea) -> str:
     return reverse("api:households:households-global-list", kwargs={"business_area_slug": afghanistan.slug})
 
 
@@ -944,7 +945,7 @@ def id_search_program(afghanistan: BusinessArea) -> Program:
 
 @pytest.fixture
 def searched_member(afghanistan: BusinessArea, id_search_program: Program) -> Individual:
-    # a member next to the head: the old join returned one row per member, so the household could repeat
+    # two members in one household: the household must come back once
     household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
     IndividualFactory(household=household)
     return IndividualFactory(household=household, unicef_id="IND-99-0000.0001")
@@ -1000,6 +1001,7 @@ def pending_member(afghanistan: BusinessArea, id_search_program: Program) -> Ind
 )
 def test_search_household_by_individual_unicef_id_permissions(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     searched_member: Individual,
@@ -1011,13 +1013,14 @@ def test_search_household_by_individual_unicef_id_permissions(
         user=user, permissions=permissions, business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": searched_member.unicef_id})
+    response = client.get(list_url, {"office_search": searched_member.unicef_id})
 
     assert response.status_code == expected_status
 
 
 def test_search_household_by_member_unicef_id_returns_household_once(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     searched_member: Individual,
@@ -1030,7 +1033,7 @@ def test_search_household_by_member_unicef_id_returns_household_once(
         whole_business_area_access=True,
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": searched_member.unicef_id})
+    response = client.get(list_url, {"office_search": searched_member.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(searched_member.household_id)]
@@ -1043,6 +1046,7 @@ def test_search_household_by_member_unicef_id_returns_household_once(
 )
 def test_search_household_by_individual_unicef_id_ignores_id_in_member_name_or_phone(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     searched_member: Individual,
@@ -1056,7 +1060,7 @@ def test_search_household_by_individual_unicef_id_ignores_id_in_member_name_or_p
         whole_business_area_access=True,
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": searched_member.unicef_id})
+    response = client.get(list_url, {"office_search": searched_member.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(searched_member.household_id)]
@@ -1065,6 +1069,7 @@ def test_search_household_by_individual_unicef_id_ignores_id_in_member_name_or_p
 @pytest.mark.parametrize("truncated_id", ["IND-9", "IND-99-0000", "IND-99-0000.00"])
 def test_search_household_by_truncated_individual_unicef_id_returns_nothing(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     household_with_searched_id_in_name: Household,
@@ -1079,7 +1084,7 @@ def test_search_household_by_truncated_individual_unicef_id_returns_nothing(
         whole_business_area_access=True,
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": truncated_id})
+    response = client.get(list_url, {"office_search": truncated_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert response.data["results"] == []
@@ -1088,6 +1093,7 @@ def test_search_household_by_truncated_individual_unicef_id_returns_nothing(
 @pytest.mark.parametrize("value", ["IND-", "IND-Kowal"])
 def test_search_household_by_id_prefix_without_digit_searches_member_names(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     household_with_member_named_like_id_prefix: Household,
@@ -1101,7 +1107,7 @@ def test_search_household_by_id_prefix_without_digit_searches_member_names(
         whole_business_area_access=True,
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": value})
+    response = client.get(list_url, {"office_search": value})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(household_with_member_named_like_id_prefix.id)]
@@ -1109,6 +1115,7 @@ def test_search_household_by_id_prefix_without_digit_searches_member_names(
 
 def test_search_household_by_individual_unicef_id_returns_households_of_copies_in_all_programs(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     searched_member: Individual,
@@ -1122,7 +1129,7 @@ def test_search_household_by_individual_unicef_id_returns_households_of_copies_i
         whole_business_area_access=True,
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": searched_member.unicef_id})
+    response = client.get(list_url, {"office_search": searched_member.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert {r["id"] for r in response.data["results"]} == {
@@ -1133,6 +1140,7 @@ def test_search_household_by_individual_unicef_id_returns_households_of_copies_i
 
 def test_search_household_by_individual_unicef_id_with_active_programs_only_returns_active_copy(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     searched_member: Individual,
@@ -1147,7 +1155,7 @@ def test_search_household_by_individual_unicef_id_with_active_programs_only_retu
     )
 
     response = client.get(
-        _global_url(afghanistan),
+        list_url,
         {"office_search": searched_member.unicef_id, "active_programs_only": "true"},
     )
 
@@ -1157,6 +1165,7 @@ def test_search_household_by_individual_unicef_id_with_active_programs_only_retu
 
 def test_search_household_by_removed_member_unicef_id_returns_household(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     removed_member: Individual,
@@ -1170,7 +1179,7 @@ def test_search_household_by_removed_member_unicef_id_returns_household(
         whole_business_area_access=True,
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": removed_member.unicef_id})
+    response = client.get(list_url, {"office_search": removed_member.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(removed_member.household_id)]
@@ -1178,6 +1187,7 @@ def test_search_household_by_removed_member_unicef_id_returns_household(
 
 def test_search_household_by_pending_member_unicef_id_returns_household(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     pending_member: Individual,
@@ -1190,7 +1200,7 @@ def test_search_household_by_pending_member_unicef_id_returns_household(
         whole_business_area_access=True,
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": pending_member.unicef_id})
+    response = client.get(list_url, {"office_search": pending_member.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(pending_member.household_id)]
@@ -1198,6 +1208,7 @@ def test_search_household_by_pending_member_unicef_id_returns_household(
 
 def test_search_household_by_individual_unicef_id_query_count_and_no_like_or_distinct(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     searched_member: Individual,
@@ -1212,7 +1223,7 @@ def test_search_household_by_individual_unicef_id_query_count_and_no_like_or_dis
     )
 
     with django_assert_num_queries(13) as captured:
-        response = client.get(_global_url(afghanistan), {"office_search": searched_member.unicef_id})
+        response = client.get(list_url, {"office_search": searched_member.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert "LIKE" not in " ".join(q["sql"] for q in captured.captured_queries)

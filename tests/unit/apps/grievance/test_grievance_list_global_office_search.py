@@ -1229,7 +1229,7 @@ def ticket_linking_searched_individual(
 def ticket_linking_searched_individual_three_ways(
     afghanistan: BusinessArea, id_search_program: Program, searched_individual: Individual
 ) -> GrievanceTicket:
-    # the old joins returned this ticket once per path before distinct()
+    # one ticket linked to the searched individual three ways: it must come back once
     details = TicketNeedsAdjudicationDetailsFactory(
         golden_records_individual=searched_individual, ticket__business_area=afghanistan
     )
@@ -1697,7 +1697,7 @@ def ticket_linking_searched_household(
 def delete_household_ticket_linking_searched_household_two_ways(
     afghanistan: BusinessArea, id_search_program: Program, searched_household: Household
 ) -> GrievanceTicket:
-    # the old joins returned this ticket once per path before distinct()
+    # one ticket linked to the searched household two ways: it must come back once
     ticket = TicketDeleteHouseholdDetailsFactory(
         household=searched_household, reason_household=searched_household, ticket__business_area=afghanistan
     ).ticket

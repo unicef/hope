@@ -691,7 +691,8 @@ def test_payment_plan_global_list_reads_program_type_without_extra_queries(
     assert not [query for query in captured.captured_queries if 'FROM "core_datacollectingtype"' in query["sql"]]
 
 
-def _global_url(afghanistan: BusinessArea) -> str:
+@pytest.fixture
+def list_url(afghanistan: BusinessArea) -> str:
     return reverse("api:payments:payment-plans-global-list", kwargs={"business_area_slug": afghanistan.slug})
 
 
@@ -718,7 +719,7 @@ def searched_hoh(afghanistan: BusinessArea, id_search_program: Program) -> Indiv
 
 @pytest.fixture
 def plan_with_two_payments_of_searched_hoh(id_search_program: Program, searched_hoh: Individual) -> PaymentPlan:
-    # two payments with one head: the old join returned the plan once per payment
+    # two payments of one head in one plan: the plan must come back once
     payment_plan = PaymentPlanFactory(
         program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
     )
@@ -814,6 +815,7 @@ def plan_with_removed_payment_of_hoh(afghanistan: BusinessArea, id_search_progra
 )
 def test_search_payment_plan_by_individual_unicef_id_permissions(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_hoh: PaymentPlan,
@@ -826,13 +828,14 @@ def test_search_payment_plan_by_individual_unicef_id_permissions(
         user=user, permissions=permissions, business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+    response = client.get(list_url, {"office_search": searched_hoh.unicef_id})
 
     assert response.status_code == expected_status
 
 
 def test_search_payment_plan_by_hoh_unicef_id_returns_plan_once(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_hoh: PaymentPlan,
@@ -843,7 +846,7 @@ def test_search_payment_plan_by_hoh_unicef_id_returns_plan_once(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+    response = client.get(list_url, {"office_search": searched_hoh.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_hoh.id)]
@@ -856,6 +859,7 @@ def test_search_payment_plan_by_hoh_unicef_id_returns_plan_once(
 )
 def test_search_payment_plan_by_individual_unicef_id_ignores_id_in_hoh_name_or_phone(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_hoh: PaymentPlan,
@@ -867,7 +871,7 @@ def test_search_payment_plan_by_individual_unicef_id_ignores_id_in_hoh_name_or_p
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+    response = client.get(list_url, {"office_search": searched_hoh.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_hoh.id)]
@@ -876,6 +880,7 @@ def test_search_payment_plan_by_individual_unicef_id_ignores_id_in_hoh_name_or_p
 @pytest.mark.parametrize("truncated_id", ["IND-9", "IND-99-0000", "IND-99-0000.00"])
 def test_search_payment_plan_by_truncated_individual_unicef_id_returns_nothing(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_searched_id_in_hoh_name: PaymentPlan,
@@ -887,7 +892,7 @@ def test_search_payment_plan_by_truncated_individual_unicef_id_returns_nothing(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": truncated_id})
+    response = client.get(list_url, {"office_search": truncated_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert response.data["results"] == []
@@ -896,6 +901,7 @@ def test_search_payment_plan_by_truncated_individual_unicef_id_returns_nothing(
 @pytest.mark.parametrize("value", ["IND-", "IND-Kowal"])
 def test_search_payment_plan_by_id_prefix_without_digit_searches_hoh_names(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_hoh_named_like_id_prefix: PaymentPlan,
@@ -906,7 +912,7 @@ def test_search_payment_plan_by_id_prefix_without_digit_searches_hoh_names(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": value})
+    response = client.get(list_url, {"office_search": value})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_with_hoh_named_like_id_prefix.id)]
@@ -914,6 +920,7 @@ def test_search_payment_plan_by_id_prefix_without_digit_searches_hoh_names(
 
 def test_search_payment_plan_by_individual_unicef_id_returns_plans_of_copies_in_all_programs(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_hoh: PaymentPlan,
@@ -925,7 +932,7 @@ def test_search_payment_plan_by_individual_unicef_id_returns_plans_of_copies_in_
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+    response = client.get(list_url, {"office_search": searched_hoh.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert {r["id"] for r in response.data["results"]} == {
@@ -936,6 +943,7 @@ def test_search_payment_plan_by_individual_unicef_id_returns_plans_of_copies_in_
 
 def test_search_payment_plan_by_individual_unicef_id_with_active_programs_only_returns_active_copy(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_hoh: PaymentPlan,
@@ -947,9 +955,7 @@ def test_search_payment_plan_by_individual_unicef_id_with_active_programs_only_r
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(
-        _global_url(afghanistan), {"office_search": searched_hoh.unicef_id, "active_programs_only": "true"}
-    )
+    response = client.get(list_url, {"office_search": searched_hoh.unicef_id, "active_programs_only": "true"})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_hoh.id)]
@@ -957,6 +963,7 @@ def test_search_payment_plan_by_individual_unicef_id_with_active_programs_only_r
 
 def test_search_payment_plan_by_removed_hoh_unicef_id_returns_plan(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_of_removed_hoh: PaymentPlan,
@@ -967,7 +974,7 @@ def test_search_payment_plan_by_removed_hoh_unicef_id_returns_plan(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "IND-99-0000.0002"})
+    response = client.get(list_url, {"office_search": "IND-99-0000.0002"})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_of_removed_hoh.id)]
@@ -975,6 +982,7 @@ def test_search_payment_plan_by_removed_hoh_unicef_id_returns_plan(
 
 def test_search_payment_plan_by_pending_hoh_unicef_id_returns_plan(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_of_pending_hoh: PaymentPlan,
@@ -984,7 +992,7 @@ def test_search_payment_plan_by_pending_hoh_unicef_id_returns_plan(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "IND-99-0000.0003"})
+    response = client.get(list_url, {"office_search": "IND-99-0000.0003"})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_of_pending_hoh.id)]
@@ -992,6 +1000,7 @@ def test_search_payment_plan_by_pending_hoh_unicef_id_returns_plan(
 
 def test_search_payment_plan_by_hoh_unicef_id_returns_plan_with_only_removed_payment_of_hoh(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_removed_payment_of_hoh: PaymentPlan,
@@ -1002,7 +1011,7 @@ def test_search_payment_plan_by_hoh_unicef_id_returns_plan_with_only_removed_pay
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "IND-99-0000.0004"})
+    response = client.get(list_url, {"office_search": "IND-99-0000.0004"})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_with_removed_payment_of_hoh.id)]
@@ -1010,6 +1019,7 @@ def test_search_payment_plan_by_hoh_unicef_id_returns_plan_with_only_removed_pay
 
 def test_search_payment_plan_by_individual_unicef_id_query_count_and_no_like_or_distinct(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_hoh: PaymentPlan,
@@ -1022,7 +1032,7 @@ def test_search_payment_plan_by_individual_unicef_id_query_count_and_no_like_or_
     )
 
     with django_assert_num_queries(13) as captured:
-        response = client.get(_global_url(afghanistan), {"office_search": searched_hoh.unicef_id})
+        response = client.get(list_url, {"office_search": searched_hoh.unicef_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert "LIKE" not in " ".join(q["sql"] for q in captured.captured_queries)
@@ -1031,7 +1041,8 @@ def test_search_payment_plan_by_individual_unicef_id_query_count_and_no_like_or_
     assert "DISTINCT" not in page_queries[0]
 
 
-def _global_count_url(afghanistan: BusinessArea) -> str:
+@pytest.fixture
+def count_url(afghanistan: BusinessArea) -> str:
     return reverse("api:payments:payment-plans-global-count", kwargs={"business_area_slug": afghanistan.slug})
 
 
@@ -1044,8 +1055,8 @@ def searched_household(afghanistan: BusinessArea, id_search_program: Program) ->
 def plan_with_two_payments_of_searched_household(
     id_search_program: Program, searched_household: Household
 ) -> PaymentPlan:
+    # two payments of one household in one plan: the plan must come back once
     # the constraint allows one non-removed payment of a household per plan; the removed one is the second row
-    # the old join returned the plan for
     payment_plan = PaymentPlanFactory(
         program_cycle=id_search_program.cycles.first(), status=PaymentPlan.Status.ACCEPTED
     )
@@ -1130,6 +1141,7 @@ def plan_with_removed_searched_payment(id_search_program: Program) -> PaymentPla
 )
 def test_search_payment_plan_by_household_unicef_id_permissions(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_household: PaymentPlan,
@@ -1141,13 +1153,14 @@ def test_search_payment_plan_by_household_unicef_id_permissions(
         user=user, permissions=permissions, business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+    response = client.get(list_url, {"office_search": "HH-99-0000.0001"})
 
     assert response.status_code == expected_status
 
 
 def test_search_payment_plan_by_household_unicef_id_returns_plan_once(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_household: PaymentPlan,
@@ -1157,7 +1170,7 @@ def test_search_payment_plan_by_household_unicef_id_returns_plan_once(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+    response = client.get(list_url, {"office_search": "HH-99-0000.0001"})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_household.id)]
@@ -1165,6 +1178,7 @@ def test_search_payment_plan_by_household_unicef_id_returns_plan_once(
 
 def test_count_payment_plans_by_household_unicef_id_counts_plan_once(
     client: Any,
+    count_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_household: PaymentPlan,
@@ -1174,7 +1188,7 @@ def test_count_payment_plans_by_household_unicef_id_counts_plan_once(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_count_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+    response = client.get(count_url, {"office_search": "HH-99-0000.0001"})
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["count"] == 1
@@ -1182,6 +1196,7 @@ def test_count_payment_plans_by_household_unicef_id_counts_plan_once(
 
 def test_search_payment_plan_by_household_unicef_id_returns_each_plan_of_household_once(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     two_plans_with_payment_of_searched_household: list[PaymentPlan],
@@ -1191,7 +1206,7 @@ def test_search_payment_plan_by_household_unicef_id_returns_each_plan_of_househo
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+    response = client.get(list_url, {"office_search": "HH-99-0000.0001"})
 
     assert response.status_code == status.HTTP_200_OK
     assert sorted(r["id"] for r in response.data["results"]) == sorted(
@@ -1201,6 +1216,7 @@ def test_search_payment_plan_by_household_unicef_id_returns_each_plan_of_househo
 
 def test_search_payment_plan_by_household_unicef_id_returns_plan_with_only_removed_payment_of_household(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_only_removed_payment_of_searched_household: PaymentPlan,
@@ -1211,7 +1227,7 @@ def test_search_payment_plan_by_household_unicef_id_returns_plan_with_only_remov
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+    response = client.get(list_url, {"office_search": "HH-99-0000.0001"})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_with_only_removed_payment_of_searched_household.id)]
@@ -1219,6 +1235,7 @@ def test_search_payment_plan_by_household_unicef_id_returns_plan_with_only_remov
 
 def test_search_payment_plan_by_removed_household_unicef_id_returns_plan(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_of_removed_household: PaymentPlan,
@@ -1229,7 +1246,7 @@ def test_search_payment_plan_by_removed_household_unicef_id_returns_plan(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0002"})
+    response = client.get(list_url, {"office_search": "HH-99-0000.0002"})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_of_removed_household.id)]
@@ -1237,6 +1254,7 @@ def test_search_payment_plan_by_removed_household_unicef_id_returns_plan(
 
 def test_search_payment_plan_by_household_unicef_id_with_active_programs_only_returns_active_copy(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     two_plans_with_payment_of_searched_household: list[PaymentPlan],
@@ -1247,9 +1265,7 @@ def test_search_payment_plan_by_household_unicef_id_with_active_programs_only_re
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(
-        _global_url(afghanistan), {"office_search": "HH-99-0000.0001", "active_programs_only": "true"}
-    )
+    response = client.get(list_url, {"office_search": "HH-99-0000.0001", "active_programs_only": "true"})
 
     assert response.status_code == status.HTTP_200_OK
     assert sorted(r["id"] for r in response.data["results"]) == sorted(
@@ -1260,6 +1276,7 @@ def test_search_payment_plan_by_household_unicef_id_with_active_programs_only_re
 @pytest.mark.parametrize("truncated_id", ["HH-99-0000", "HH-99-0000.000"])
 def test_search_payment_plan_by_truncated_household_unicef_id_returns_nothing(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_household: PaymentPlan,
@@ -1270,7 +1287,7 @@ def test_search_payment_plan_by_truncated_household_unicef_id_returns_nothing(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": truncated_id})
+    response = client.get(list_url, {"office_search": truncated_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert response.data["results"] == []
@@ -1278,6 +1295,7 @@ def test_search_payment_plan_by_truncated_household_unicef_id_returns_nothing(
 
 def test_search_payment_plan_by_household_unicef_id_query_count_and_no_distinct(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_two_payments_of_searched_household: PaymentPlan,
@@ -1289,7 +1307,7 @@ def test_search_payment_plan_by_household_unicef_id_query_count_and_no_distinct(
     )
 
     with django_assert_num_queries(13) as captured:
-        response = client.get(_global_url(afghanistan), {"office_search": "HH-99-0000.0001"})
+        response = client.get(list_url, {"office_search": "HH-99-0000.0001"})
 
     assert response.status_code == status.HTTP_200_OK
     page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
@@ -1306,6 +1324,7 @@ def test_search_payment_plan_by_household_unicef_id_query_count_and_no_distinct(
 )
 def test_search_payment_plan_by_payment_unicef_id_permissions(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_searched_payment: PaymentPlan,
@@ -1317,13 +1336,14 @@ def test_search_payment_plan_by_payment_unicef_id_permissions(
         user=user, permissions=permissions, business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "RCPT-9999-99-0.000.001"})
+    response = client.get(list_url, {"office_search": "RCPT-9999-99-0.000.001"})
 
     assert response.status_code == expected_status
 
 
 def test_search_payment_plan_by_removed_payment_unicef_id_returns_plan(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_removed_searched_payment: PaymentPlan,
@@ -1334,7 +1354,7 @@ def test_search_payment_plan_by_removed_payment_unicef_id_returns_plan(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": "RCPT-9999-99-0.000.001"})
+    response = client.get(list_url, {"office_search": "RCPT-9999-99-0.000.001"})
 
     assert response.status_code == status.HTTP_200_OK
     assert [r["id"] for r in response.data["results"]] == [str(plan_with_removed_searched_payment.id)]
@@ -1343,6 +1363,7 @@ def test_search_payment_plan_by_removed_payment_unicef_id_returns_plan(
 @pytest.mark.parametrize("truncated_id", ["RCPT-9999-99-0.000", "RCPT-9999-99-0.000.00"])
 def test_search_payment_plan_by_truncated_payment_unicef_id_returns_nothing(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_searched_payment: PaymentPlan,
@@ -1353,7 +1374,7 @@ def test_search_payment_plan_by_truncated_payment_unicef_id_returns_nothing(
         user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
     )
 
-    response = client.get(_global_url(afghanistan), {"office_search": truncated_id})
+    response = client.get(list_url, {"office_search": truncated_id})
 
     assert response.status_code == status.HTTP_200_OK
     assert response.data["results"] == []
@@ -1361,6 +1382,7 @@ def test_search_payment_plan_by_truncated_payment_unicef_id_returns_nothing(
 
 def test_search_payment_plan_by_payment_unicef_id_query_count_and_no_distinct(
     client: Any,
+    list_url: str,
     user: Any,
     afghanistan: BusinessArea,
     plan_with_searched_payment: PaymentPlan,
@@ -1372,7 +1394,7 @@ def test_search_payment_plan_by_payment_unicef_id_query_count_and_no_distinct(
     )
 
     with django_assert_num_queries(13) as captured:
-        response = client.get(_global_url(afghanistan), {"office_search": "RCPT-9999-99-0.000.001"})
+        response = client.get(list_url, {"office_search": "RCPT-9999-99-0.000.001"})
 
     assert response.status_code == status.HTTP_200_OK
     page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]

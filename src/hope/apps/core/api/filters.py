@@ -16,8 +16,8 @@ class BusinessAreaFilter(UpdatedAtFilter):
         fields = ("active",)
 
 
-# IND- and a digit: a whole individual unicef_id or its beginning
-INDIVIDUAL_UNICEF_ID_LIKE_RE = re.compile(r"IND-\d\S*")
+# IND- and a digit go to the exact unicef_id match, so a partial ID finds nothing
+INDIVIDUAL_UNICEF_ID_LIKE_RE = re.compile(r"IND-[0-9]\S*")
 
 
 class OfficeSearchFilterMixin(FilterSet):
