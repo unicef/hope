@@ -18,7 +18,7 @@ from hope.apps.grievance.services.needs_adjudication_ticket_services import (
 from hope.apps.grievance.services.ticket_status_changer_service import TicketStatusChangerService
 from hope.apps.grievance.signals import increment_grievance_ticket_version_cache_for_ticket_ids
 from hope.apps.grievance.utils import validate_individual_for_need_adjudication
-from hope.models import User, log_create
+from hope.models import Individual, User, log_create
 
 # prevent N+1 queries with Grievance Ticket queries in log_create
 _ACTIVITY_LOG_SELECT_RELATED = (
@@ -275,7 +275,10 @@ class BulkActionService:
 
         unknown = (set(duplicate_ids) | set(distinct_ids)) - ticket_individuals.keys()
         if unknown:
-            raise ValidationError(f"Individuals {sorted(unknown)} do not belong to this ticket.")
+            unicef_ids = (
+                Individual.objects.filter(id__in=unknown).order_by("unicef_id").values_list("unicef_id", flat=True)
+            )
+            raise ValidationError(f"Individuals {', '.join(unicef_ids)} do not belong to this ticket.")
 
         for individual_id in duplicate_ids + distinct_ids:
             validate_individual_for_need_adjudication(user.partner, ticket_individuals[individual_id], ticket_details)

@@ -152,19 +152,19 @@ def validate_individual_for_need_adjudication(
     if individual.household.admin2 and not partner.has_area_access(
         area_id=individual.household.admin2.id, program_id=individual.program.id
     ):
-        raise PermissionDenied("Permission Denied: User does not have access to select individual")
+        raise PermissionDenied(
+            f"Permission Denied: User does not have access to select individual {individual.unicef_id}"
+        )
 
     # validate Individual
     if individual not in list(ticket_details.possible_duplicates.all()) + [ticket_details.golden_records_individual] + [
         ticket_details.possible_duplicate
     ]:
-        raise ValidationError(
-            f"The selected individual {individual.unicef_id} is not valid, must be one of those attached to the ticket"
-        )
+        raise ValidationError(f"Individual {individual.unicef_id} is not on this ticket.")
 
     # validation for withdrawn Individual
     if individual.withdrawn:
-        raise ValidationError(f"The selected individual {individual.unicef_id} is not valid, must be not withdrawn")
+        raise ValidationError(f"Individual {individual.unicef_id} is withdrawn and cannot be marked.")
 
 
 def validate_all_individuals_before_close_needs_adjudication(

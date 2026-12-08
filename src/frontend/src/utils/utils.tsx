@@ -1225,6 +1225,7 @@ export function showApiErrorMessages(
   function formatFieldLabel(field: string): string {
     let cleaned = field.replace(/\[\d+\]/g, '');
     cleaned = cleaned.split('.').pop();
+    if (cleaned === 'detail') return '';
     if (_.snakeCase(cleaned) === 'beneficiary_group') return 'Payee Label';
     let label = cleaned.replace(/_/g, ' ');
     label = label.replace(/([a-z])([A-Z])/g, '$1 $2');
@@ -1283,7 +1284,7 @@ export function showApiErrorMessages(
     const errors = collectErrors(error.body);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     showOrFallback(messages.join('  \n'));
@@ -1304,7 +1305,7 @@ export function showApiErrorMessages(
     const errors = collectErrors(error.body);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     showOrFallback(messages.join('  \n'));
@@ -1315,7 +1316,7 @@ export function showApiErrorMessages(
     const errors = collectErrors(error);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     showOrFallback(messages.join('  \n'));
@@ -1336,6 +1337,7 @@ export function getApiErrorMessages(
   function formatFieldLabel(field: string): string {
     let cleaned = field.replace(/\[\d+\]/g, '');
     cleaned = cleaned.split('.').pop();
+    if (cleaned === 'detail') return '';
     if (_.snakeCase(cleaned) === 'beneficiary_group') return 'Payee Label';
     let label = cleaned.replace(/_/g, ' ');
     label = label.replace(/([a-z])([A-Z])/g, '$1 $2');
@@ -1381,7 +1383,7 @@ export function getApiErrorMessages(
     const errors = collectErrors(error.body);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     return messages.join('  \n');
@@ -1398,7 +1400,7 @@ export function getApiErrorMessages(
     const errors = collectErrors(error.body);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     return messages.join('  \n');
@@ -1407,7 +1409,7 @@ export function getApiErrorMessages(
     const errors = collectErrors(error);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     return messages.join('  \n');
