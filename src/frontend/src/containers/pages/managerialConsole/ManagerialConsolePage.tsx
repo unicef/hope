@@ -128,12 +128,14 @@ export const ManagerialConsolePage: FC = () => {
         action: params.action,
         comment: params.comment,
       }),
-    onSuccess: () => {
+    onSuccess: (_result, variables) => {
       refetchInApproval();
       refetchInAuthorization();
       refetchInReview();
       refetchReleased();
-      showMessage(t('Action completed successfully'));
+      if (variables.action !== 'AUTHORIZE') {
+        showMessage(t('Action completed successfully'));
+      }
     },
   });
 

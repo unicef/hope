@@ -1,4 +1,6 @@
 import { api, handleApiResponse, handleMutationError } from './api';
+import type { PaymentPlanBulkAuthorizationResponse } from '@restgenerated/models/PaymentPlanBulkAuthorizationResponse';
+import { deepCamelize } from '@utils/utils';
 
 interface BulkActionPaymentPlansManagerialProps {
   businessAreaSlug: string;
@@ -12,7 +14,7 @@ export const bulkActionPaymentPlansManagerial = async ({
   ids,
   action,
   comment,
-}: BulkActionPaymentPlansManagerialProps) => {
+}: BulkActionPaymentPlansManagerialProps): Promise<PaymentPlanBulkAuthorizationResponse | null> => {
   const payload: { ids: string[]; action: string; comment?: string } = {
     ids,
     action,
@@ -27,7 +29,9 @@ export const bulkActionPaymentPlansManagerial = async ({
       `business-areas/${businessAreaSlug}/payments/payment-plans-managerial/bulk-action/`,
       payload,
     );
-    return response.data;
+    return response.data
+      ? (deepCamelize(response.data) as PaymentPlanBulkAuthorizationResponse)
+      : null;
   } catch (error) {
     handleMutationError(error, 'perform bulk action on payment plans');
   }

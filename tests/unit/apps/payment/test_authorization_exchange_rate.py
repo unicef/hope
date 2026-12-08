@@ -99,8 +99,36 @@ def authorization_request(request, authorization_plan):
             kwargs={"business_area_slug": plan.business_area.slug},
         ),
         {"ids": [str(plan.pk)], "action": PaymentList.Action.AUTHORIZE.value, "comment": "approved"},
-        status.HTTP_204_NO_CONTENT,
+        status.HTTP_200_OK,
     )
+
+
+@pytest.fixture
+def second_bulk_authorization_plan(authorization_plan):
+    plan, _, _ = authorization_plan
+    second_plan = PaymentPlanFactory(
+        cycle=plan.cycle,
+        status=PaymentPlan.Status.IN_AUTHORIZATION,
+        currency=plan.currency,
+        exchange_rate=Decimal(65),
+        exchange_rate_last_changed_on=plan.exchange_rate_last_changed_on,
+    )
+    PaymentListFactory(
+        program_cycle=plan.cycle,
+        payment_plan=second_plan,
+        status=PaymentList.Status.IN_AUTHORIZATION,
+        currency=plan.currency,
+    )
+    ApprovalProcess.objects.create(payment_plan=second_plan, authorization_number_required=2)
+    return second_plan
+
+
+@pytest.fixture
+def custom_bulk_authorization_plan(authorization_plan):
+    plan, _, _ = authorization_plan
+    plan.custom_exchange_rate = True
+    plan.save(update_fields=["custom_exchange_rate"])
+    return plan
 
 
 @pytest.fixture
@@ -240,6 +268,77 @@ def test_authorization_logs_rate_change_once(
     assert Decimal(rate_logs[0].changes["exchange_rate"]["to"]) == Decimal(72)
     assert rate_logs[0].user == first_authorizer
     mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate")
+def test_bulk_authorization_returns_changed_rate_and_lookup_failure(
+    mock_unore_rate,
+    authorization_plan,
+    second_bulk_authorization_plan,
+    authorized_plan_client,
+) -> None:
+    plan, _, payment = authorization_plan
+    second_plan = second_bulk_authorization_plan
+    original_rate_date = plan.exchange_rate_last_changed_on
+    mock_unore_rate.side_effect = lambda owner, _: {plan.pk: 72.0, second_plan.pk: None}[owner.pk]
+
+    response = authorized_plan_client.post(
+        reverse(
+            "api:payments:payment-plans-managerial-bulk-action", kwargs={"business_area_slug": plan.business_area.slug}
+        ),
+        {"ids": [str(plan.pk), str(second_plan.pk)], "action": PaymentList.Action.AUTHORIZE.value},
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    first_result, second_result = response.json()["results"]
+    assert first_result["id"] == str(plan.pk)
+    assert first_result["name"] == plan.name
+    assert first_result["program_code"] == plan.program.code
+    assert first_result["currency_vision_code"] == plan.currency.vision_code
+    assert first_result["custom_exchange_rate"] is False
+    assert first_result["authorization_rate_lookup_failed"] is False
+    assert first_result["authorization_rate_update"] == {
+        "original_rate": "70.00000000",
+        "latest_rate": "72.00000000",
+        "last_changed_on": original_rate_date.isoformat(),
+        "original_total_usd": "10000.00",
+        "latest_total_usd": "9722.22",
+        "difference_usd": "-277.78",
+    }
+    assert second_result["id"] == str(second_plan.pk)
+    assert second_result["authorization_rate_update"] is None
+    assert second_result["authorization_rate_lookup_failed"] is True
+    payment.refresh_from_db()
+    second_plan.refresh_from_db()
+    assert payment.entitlement_quantity_usd == Decimal("9722.22")
+    assert second_plan.exchange_rate == Decimal(65)
+    assert mock_unore_rate.call_count == 2
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate")
+def test_bulk_authorization_reports_custom_rate_without_lookup(
+    mock_unore_rate,
+    custom_bulk_authorization_plan,
+    authorized_plan_client,
+) -> None:
+    plan = custom_bulk_authorization_plan
+
+    response = authorized_plan_client.post(
+        reverse(
+            "api:payments:payment-plans-managerial-bulk-action", kwargs={"business_area_slug": plan.business_area.slug}
+        ),
+        {"ids": [str(plan.pk)], "action": PaymentList.Action.AUTHORIZE.value},
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    result = response.json()["results"][0]
+    assert result["id"] == str(plan.pk)
+    assert result["custom_exchange_rate"] is True
+    assert result["authorization_rate_update"] is None
+    assert result["authorization_rate_lookup_failed"] is False
+    mock_unore_rate.assert_not_called()
 
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)

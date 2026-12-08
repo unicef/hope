@@ -86,6 +86,7 @@ from hope.apps.payment.api.serializers import (
     PaymentListSerializer,
     PaymentPlanAbortSerializer,
     PaymentPlanBulkActionSerializer,
+    PaymentPlanBulkAuthorizationResponseSerializer,
     PaymentPlanCloseSerializer,
     PaymentPlanCreateFollowUpSerializer,
     PaymentPlanCreateSerializer,
@@ -1927,6 +1928,10 @@ class PaymentPlanManagerialViewSet(
     def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         return super().list(request, *args, **kwargs)
 
+    @extend_schema(
+        request=PaymentPlanBulkActionSerializer,
+        responses={200: PaymentPlanBulkAuthorizationResponseSerializer, 204: None},
+    )
     @action(
         detail=False,
         methods=["post"],
@@ -1942,11 +1947,20 @@ class PaymentPlanManagerialViewSet(
         # One AD lookup for the whole batch, made by the first plan that passes its checks, before that plan locks
         # any row; the rows locked by earlier plans stay locked until the loop ends.
         get_actor_snapshot = cache(partial(build_actor_snapshot, cast("User", request.user)))
-        payment_plans = PaymentPlan.objects.filter(
-            id__in=serializer.validated_data["ids"], cycle__program__business_area=self.business_area
-        ).select_related("cycle__program")
+        payment_plans = (
+            PaymentPlan.objects.filter(
+                id__in=serializer.validated_data["ids"], cycle__program__business_area=self.business_area
+            )
+            .select_related("cycle__program", "currency")
+            .order_by("created_at", "pk")
+        )
+        results = []
         for payment_plan in payment_plans:
-            self._perform_payment_plan_action(payment_plan, action_name, comment, request, get_actor_snapshot)
+            result = self._perform_payment_plan_action(payment_plan, action_name, comment, request, get_actor_snapshot)
+            if result is not None:
+                results.append(result)
+        if action_name == PaymentList.Action.AUTHORIZE.value:
+            return Response({"results": results}, status=status.HTTP_200_OK)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def _perform_payment_plan_action(
@@ -1956,15 +1970,18 @@ class PaymentPlanManagerialViewSet(
         comment: str,
         request: Request,
         get_actor_snapshot: Callable[[], ActorSnapshot],
-    ) -> None:
+    ) -> dict[str, Any] | None:
         if action_name == PaymentList.Action.REVIEW.value and payment_plan.vision_managed:
-            return
+            return None
         permission = self.ACTION_PERMISSIONS[action_name]
         if not request.user.has_perm(permission.value, payment_plan.cycle.program):
             raise PermissionDenied(detail={"required_permissions": [permission.value]})
 
+        program_code = payment_plan.cycle.program.code
+        currency_vision_code = payment_plan.currency.vision_code if payment_plan.currency else None
         old_payment_plan = copy_model_object(payment_plan)
-        payment_plan = PaymentPlanService(payment_plan).acceptance_process(
+        service = PaymentPlanService(payment_plan)
+        payment_plan = service.acceptance_process(
             action_name, cast("User", request.user), comment, get_actor_snapshot()
         )
         log_create(
@@ -1975,6 +1992,18 @@ class PaymentPlanManagerialViewSet(
             old_object=old_payment_plan,
             new_object=payment_plan,
         )
+        if action_name == PaymentList.Action.AUTHORIZE.value:
+            return {
+                "id": str(payment_plan.pk),
+                "unicef_id": payment_plan.unicef_id,
+                "name": payment_plan.name,
+                "program_code": program_code,
+                "currency_vision_code": currency_vision_code,
+                "custom_exchange_rate": payment_plan.custom_exchange_rate,
+                "authorization_rate_update": service.authorization_rate_update,
+                "authorization_rate_lookup_failed": service.authorization_rate_lookup_failed,
+            }
+        return None
 
 
 class AccountViewSet(

@@ -1303,6 +1303,21 @@ class PaymentPlanBulkActionSerializer(serializers.Serializer):
     comment = serializers.CharField(max_length=COMMENT_MAX_LENGTH, required=False, allow_blank=True)
 
 
+class PaymentPlanBulkAuthorizationResultSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    unicef_id = serializers.CharField(allow_null=True)
+    name = serializers.CharField()
+    program_code = serializers.CharField()
+    currency_vision_code = serializers.CharField(allow_null=True)
+    custom_exchange_rate = serializers.BooleanField()
+    authorization_rate_update = AuthorizationRateUpdateSerializer(allow_null=True)
+    authorization_rate_lookup_failed = serializers.BooleanField()
+
+
+class PaymentPlanBulkAuthorizationResponseSerializer(serializers.Serializer):
+    results = PaymentPlanBulkAuthorizationResultSerializer(many=True)
+
+
 class TargetPopulationDetailSerializer(AdminUrlSerializerMixin, PaymentListListSerializer):
     start_date = UTCDateField(read_only=True, allow_null=True)
     end_date = UTCDateField(read_only=True, allow_null=True)
