@@ -125,18 +125,17 @@ def test_authorizer_applies_latest_rate(mock_unore_rate, authorization_instructi
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
 def test_authorize_response_includes_changed_rate_details(
-    mock_unore_rate, authorization_instruction, authorized_client, authorize_instruction_url, django_assert_num_queries
+    mock_unore_rate, authorization_instruction, authorized_client, authorize_instruction_url
 ):
     instruction, _, _ = authorization_instruction
 
     response = authorized_client.post(authorize_instruction_url, {"comment": "approved"}, format="json")
 
-    with django_assert_num_queries(1):
-        rate_logs = list(
-            LogEntry.objects.filter(object_id=instruction.pk).filter(
-                Q(changes__has_key="exchange_rate") | Q(changes__has_key="Latest UN exchange rate applied")
-            )
+    rate_logs = list(
+        LogEntry.objects.filter(object_id=instruction.pk).filter(
+            Q(changes__has_key="exchange_rate") | Q(changes__has_key="Latest UN exchange rate applied")
         )
+    )
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["authorization_rate_update"] == {
         "original_rate": "70.00000000",
@@ -172,15 +171,14 @@ def test_authorize_response_has_null_original_rate(
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=70.0)
 def test_authorize_view_skips_unchanged_rate_log(
-    mock_unore_rate, authorization_instruction, authorized_client, authorize_instruction_url, django_assert_num_queries
+    mock_unore_rate, authorization_instruction, authorized_client, authorize_instruction_url
 ) -> None:
     instruction, _, _ = authorization_instruction
 
     response = authorized_client.post(authorize_instruction_url, {"comment": "approved"}, format="json")
 
     assert response.status_code == status.HTTP_200_OK
-    with django_assert_num_queries(1):
-        assert not LogEntry.objects.filter(object_id=instruction.pk, changes__has_key="exchange_rate").exists()
+    assert not LogEntry.objects.filter(object_id=instruction.pk, changes__has_key="exchange_rate").exists()
     mock_unore_rate.assert_called_once()
 
 

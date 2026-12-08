@@ -127,7 +127,6 @@ def test_legacy_top_up_copy_uses_rate_saved_during_lookup(
     source_pp: PaymentList,
     three_payments: list[Payment],
     django_capture_on_commit_callbacks: Any,
-    django_assert_num_queries: Any,
     top_up_group: PaymentPlan,
 ) -> None:
     def save_other_rate() -> float:
@@ -142,9 +141,8 @@ def test_legacy_top_up_copy_uses_rate_saved_during_lookup(
         source_pp, top_up_group, user, django_capture_on_commit_callbacks, fixed_amount=Decimal("20.00")
     )
 
-    with django_assert_num_queries(2):
-        top_up_group.refresh_from_db()
-        copied = top_up.payment_items.first()
+    top_up_group.refresh_from_db()
+    copied = top_up.payment_items.first()
     assert top_up_group.exchange_rate == Decimal("2.00000000")
     assert copied.entitlement_quantity_usd == Decimal("10.00")
     mock_get_exchange_rate.assert_called_once()

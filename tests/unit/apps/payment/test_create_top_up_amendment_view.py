@@ -111,7 +111,6 @@ def test_create_top_up_amendment_view_arrange_permissions_act_post_assert_status
 def test_create_top_up_amendment_view_arrange_eligible_top_up_group_act_post_assert_linked_group_payload(
     amendment_view_context: dict[str, Any],
     create_user_role_with_permissions: Any,
-    django_assert_num_queries: Any,
 ) -> None:
     create_user_role_with_permissions(
         amendment_view_context["user"],
@@ -131,8 +130,7 @@ def test_create_top_up_amendment_view_arrange_eligible_top_up_group_act_post_ass
     assert data["plan_type"] == PaymentList.PlanType.TOP_UP_AMENDMENT
     assert data["name"] == "Standard Group Top Up 1 Top Up Amendment 1"
     assert data["source_payment_plan"]["id"] == str(amendment_view_context["top_up_group"].id)
-    with django_assert_num_queries(1):
-        amendment_group = PaymentPlan.objects.get(pk=data["id"])
+    amendment_group = PaymentPlan.objects.get(pk=data["id"])
     assert amendment_group.exchange_rate is not None
     amendment_pp = PaymentList.objects.get(payment_plan_id=data["id"])
     assert amendment_pp.name == "Standard PP Top Up Amendment"

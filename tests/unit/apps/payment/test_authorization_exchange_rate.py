@@ -223,19 +223,17 @@ def test_authorization_logs_rate_change_once(
     authorized_plan_client,
     authorization_request,
     first_authorizer,
-    django_assert_num_queries,
 ) -> None:
     plan, _, _ = authorization_plan
     url, payload, expected_status = authorization_request
 
     response = authorized_plan_client.post(url, payload, format="json")
 
-    with django_assert_num_queries(1):
-        rate_logs = list(
-            LogEntry.objects.filter(object_id=plan.pk).filter(
-                Q(changes__has_key="exchange_rate") | Q(changes__has_key="Latest UN exchange rate applied")
-            )
+    rate_logs = list(
+        LogEntry.objects.filter(object_id=plan.pk).filter(
+            Q(changes__has_key="exchange_rate") | Q(changes__has_key="Latest UN exchange rate applied")
         )
+    )
     assert response.status_code == expected_status
     assert len(rate_logs) == 1
     assert Decimal(rate_logs[0].changes["exchange_rate"]["from"]) == Decimal(70)
@@ -261,16 +259,15 @@ def test_legacy_authorization_has_no_original_rate_date(
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
 def test_authorization_with_no_original_rate_returns_null(
-    mock_unore_rate, authorization_plan_without_rate, first_authorizer, django_assert_num_queries
+    mock_unore_rate, authorization_plan_without_rate, first_authorizer
 ) -> None:
     plan, _, payment = authorization_plan_without_rate
 
     service = PaymentPlanService(plan)
     service.acceptance_process(PaymentList.Action.AUTHORIZE.value, first_authorizer)
 
-    with django_assert_num_queries(2):
-        plan.refresh_from_db()
-        payment.refresh_from_db()
+    plan.refresh_from_db()
+    payment.refresh_from_db()
     assert service.authorization_rate_update["original_rate"] is None
     assert service.authorization_rate_update["last_changed_on"] is None
     assert service.authorization_rate_update["original_total_usd"] == "10000.00"

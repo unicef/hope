@@ -989,7 +989,6 @@ def test_vision_release_sends_gateway_eligible_list_and_logs_it(
     mock_gateway_send,
     gateway_ready_vision_group,
     django_capture_on_commit_callbacks,
-    django_assert_num_queries,
 ):
     group, payment_list = gateway_ready_vision_group
 
@@ -1004,8 +1003,7 @@ def test_vision_release_sends_gateway_eligible_list_and_logs_it(
     sent_list, user_id = mock_gateway_send.call_args.args
     assert sent_list.pk == payment_list.pk
     assert user_id == str(payment_list.created_by_id)
-    with django_assert_num_queries(1):
-        log = LogEntry.objects.get(object_id=payment_list.pk, changes__has_key="background_action_status")
+    log = LogEntry.objects.get(object_id=payment_list.pk, changes__has_key="background_action_status")
     assert log.changes["background_action_status"] == {
         "from": None,
         "to": PaymentList.BackgroundActionStatus.SEND_TO_PAYMENT_GATEWAY,
@@ -1542,7 +1540,7 @@ def test_create_top_up_from_amount_file_only_creates_children_for_funded_plans(
 
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=2.0)
 def test_create_top_up_with_fixed_amount_creates_child_for_every_eligible_plan(
-    mock_unore_rate, accepted_group, delivered_payment, second_plan_payment, user, django_assert_num_queries
+    mock_unore_rate, accepted_group, delivered_payment, second_plan_payment, user
 ):
     top_up_group = PaymentPlanService(accepted_group).create_linked_payment_plan(
         PaymentList.PlanType.TOP_UP, user, date(2099, 1, 1), date(2099, 12, 31), Decimal("10.00")
@@ -1551,10 +1549,9 @@ def test_create_top_up_with_fixed_amount_creates_child_for_every_eligible_plan(
     assert top_up_group.payment_lists.count() == 2
     assert top_up_group.exchange_rate == Decimal("2.00000000")
     assert top_up_group.exchange_rate_last_changed_on == date.today()
-    with django_assert_num_queries(1):
-        child_rates = list(
-            top_up_group.payment_lists.order_by().values_list("payment_plan__exchange_rate", flat=True).distinct()
-        )
+    child_rates = list(
+        top_up_group.payment_lists.order_by().values_list("payment_plan__exchange_rate", flat=True).distinct()
+    )
     assert child_rates == [Decimal(2)]
     mock_unore_rate.assert_called_once()
 
