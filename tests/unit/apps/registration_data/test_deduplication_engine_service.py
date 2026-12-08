@@ -4,6 +4,7 @@ import uuid
 import pytest
 
 from extras.test_utils.factories import (
+    BiometricDeduplicationEngineSimilarityPairFactory,
     BusinessAreaFactory,
     IndividualFactory,
     ProgramFactory,
@@ -223,7 +224,7 @@ def merged_rdi_with_withdrawn_population_biometric_match(
         business_area=program.business_area,
         withdrawn=True,
     )
-    BiometricDedupeSimilarityPair.objects.create(
+    BiometricDeduplicationEngineSimilarityPairFactory(
         program=program,
         individual1=rdi_individual,
         individual2=withdrawn_population_individual,
