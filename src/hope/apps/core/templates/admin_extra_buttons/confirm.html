@@ -27,7 +27,7 @@
         </div>
         <form method="post" class="aeb-confirm-actions">
             {% csrf_token %}
-            <input type="button" class="btn btn-large btn-success"
+            <input type="button" class="btn btn-large btn-default"
                    onclick="javascript:history.back()"
                    value="{% translate 'Go Back' %}">
             <input type="submit" class="btn btn-large btn-danger" value="{% translate 'Confirm' %}">
@@ -75,6 +75,7 @@
             display: flex;
             flex-wrap: wrap;
             gap: 12px;
+            justify-content: flex-end;
         }
         .aeb-confirm-actions .btn {
             padding: 10px 22px;
