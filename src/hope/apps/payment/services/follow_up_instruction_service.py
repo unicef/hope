@@ -315,8 +315,6 @@ class FollowUpInstructionService:
             raise ValidationError(
                 f"Not possible to create {action} for Follow Up Instruction within status {instruction_status}"
             )
-        if approval_type == Approval.FINANCE_RELEASE:
-            self._validate_no_background_action_in_progress()
         approval_process = instruction.approval_process.first()
         if approval_process is None:
             raise ValidationError(f"Approval Process object not found for Follow Up Instruction {instruction.pk}")

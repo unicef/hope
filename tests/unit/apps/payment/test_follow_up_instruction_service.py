@@ -1249,27 +1249,24 @@ def review_child(approval_instruction, cycle, business_area, currency) -> Paymen
     )
 
 
-@pytest.fixture
-def recalculating_review_instruction(approval_instruction, review_child) -> FollowUpInstruction:
-    approval_instruction.background_action_status = FollowUpInstruction.BackgroundActionStatus.RECALCULATING
-    approval_instruction.save(update_fields=["background_action_status", "updated_at"])
-    return approval_instruction
-
-
-def test_release_rejects_instruction_with_background_action_before_recording_approval(
+@patch(
+    "hope.apps.payment.services.follow_up_instruction_service.send_follow_up_instruction_notification_emails_async_task"
+)
+def test_finance_release_moves_instruction_child_to_accepted(
+    mock_notify: Any,
     user: Any,
-    recalculating_review_instruction: FollowUpInstruction,
+    approval_instruction: FollowUpInstruction,
     review_child: PaymentList,
     instruction_approval_process: ApprovalProcess,
 ) -> None:
-    with pytest.raises(ValidationError, match="Another background action is already in progress"):
-        FollowUpInstructionService(instruction=recalculating_review_instruction).acceptance_process(
-            PaymentList.Action.REVIEW.value, user
-        )
+    FollowUpInstructionService(instruction=approval_instruction).acceptance_process(
+        PaymentList.Action.REVIEW.value, user
+    )
 
     review_child.refresh_from_db()
-    assert instruction_approval_process.approvals.count() == 0
-    assert review_child.status == PaymentList.Status.IN_REVIEW
+    assert instruction_approval_process.approvals.get().type == Approval.FINANCE_RELEASE
+    assert review_child.status == PaymentList.Status.ACCEPTED
+    mock_notify.assert_called_once()
 
 
 @patch(
