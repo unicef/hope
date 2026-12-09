@@ -73,21 +73,22 @@ class DeduplicationEngineService:
     ) -> None:
         BiometricDedupeSimilarityPair.bulk_add_pairs(program, similarity_pairs, id_field_name=id_field_name)
 
-    def _get_self_match_pair_ids(self, rdi: RegistrationDataImport) -> list[int]:
+    def _get_finding_ids_merged_by_collision_detection(
+        self,
+        rdi: RegistrationDataImport,
+        population_duplicates: QuerySet[BiometricDedupeSimilarityPair, BiometricDedupeSimilarityPair],
+    ) -> list[int]:
         """Ids of pairs between an incoming member and the population member the collision merge will overwrite.
 
         The merge copies the incoming member onto that population member, so such a pair is the person matching
         themselves, not a duplicate.
         """
-        collision_detector = rdi.program.collision_detector
-        collisions = {}
-        for household in PendingHousehold.objects.filter(registration_data_import=rdi):
-            collisions.update(collision_detector.detect_individual_collisions(household))
-        if not collisions:
+        pairs = list(population_duplicates.values_list("id", "individual1_id", "individual2_id"))
+        if not pairs:
             return []
-        pairs = BiometricDedupeSimilarityPair.objects.filter(
-            Q(individual1_id__in=collisions) | Q(individual2_id__in=collisions)
-        ).values_list("id", "individual1_id", "individual2_id")
+        collisions = rdi.program.collision_detector.detect_individual_collisions_in(
+            PendingHousehold.objects.filter(registration_data_import=rdi)
+        )
         return [
             pair_id
             for pair_id, individual1_id, individual2_id in pairs
@@ -105,8 +106,9 @@ class DeduplicationEngineService:
             batch_unique_individuals.add(pair.individual2_id)
         rdi.dedup_engine_batch_duplicates = len(batch_unique_individuals)
 
-        population_duplicates = self.get_duplicates_for_rdi_against_population(rdi, rdi_merged=False).exclude(
-            id__in=self._get_self_match_pair_ids(rdi)
+        population_duplicates = self.get_duplicates_for_rdi_against_population(rdi, rdi_merged=False)
+        population_duplicates = population_duplicates.exclude(
+            id__in=self._get_finding_ids_merged_by_collision_detection(rdi, population_duplicates)
         )
         population_unique_individuals = set()
         for pair in population_duplicates:

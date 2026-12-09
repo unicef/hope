@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from django.db import models
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.db.transaction import atomic
 from django.forms.models import model_to_dict
 from strategy_field.registry import Registry
@@ -27,6 +27,10 @@ class AbstractCollisionDetector:
     def detect_individual_collisions(self, household: Household) -> dict[Any, Any]:
         """Map each incoming member id to the id of the population member it would overwrite, without merging."""
         raise NotImplementedError("Subclasses should implement this method")
+
+    def detect_individual_collisions_in(self, households: QuerySet[Household]) -> dict[Any, Any]:
+        """detect_individual_collisions for many households at once."""
+        raise NotImplementedError("Subclasses should implement this method")  # pragma: no cover
 
     def _update_roles_in_household(self, household_id_destination: str, roles_by_id: dict[int, str]) -> None:
         """Clean Roles.
@@ -371,6 +375,9 @@ class NoopCollisionDetector(AbstractCollisionDetector):
     def detect_individual_collisions(self, household: Household) -> dict[Any, Any]:
         return {}
 
+    def detect_individual_collisions_in(self, households: QuerySet[Household]) -> dict[Any, Any]:
+        return {}
+
     @atomic
     def update_household(self, household_to_merge: Household) -> None:
         pass
@@ -400,15 +407,39 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         return self.unique_identification_keys_dict.get(household.identification_key, None)
 
     def detect_individual_collisions(self, household: Household) -> dict[Any, Any]:
-        old_household_id = self.detect_collision(household)
-        if old_household_id is None:
-            return {}
+        return self._detect_individual_collisions([(household.id, household.identification_key)])
+
+    def detect_individual_collisions_in(self, households: QuerySet[Household]) -> dict[Any, Any]:
+        return self._detect_individual_collisions(households.values_list("id", "identification_key"))
+
+    def _detect_individual_collisions(self, household_keys: Iterable[tuple[Any, str | None]]) -> dict[Any, Any]:
+        """Match members by identification key within each colliding household, as update_household does.
+
+        Reads only ids and keys, in two queries whatever the number of households: the population members
+        of the destinations (default manager, like Household.individuals) and the incoming members (all_objects).
+        """
+        self.initialize()
+        index = self.unique_identification_keys_dict or {}
+        destination_by_source = {
+            str(household_id): destination_id
+            for household_id, key in household_keys
+            if key is not None and (destination_id := index.get(key))
+        }
+        # with no colliding household both filters get an empty __in, which Django answers without a query
+        population_members = {
+            (str(household_id), key): individual_id
+            for individual_id, household_id, key in Individual.objects.filter(
+                household_id__in=destination_by_source.values(), identification_key__isnull=False
+            ).values_list("id", "household_id", "identification_key")
+            if key
+        }
+        incoming_members = Individual.all_objects.filter(
+            household_id__in=destination_by_source.keys(), identification_key__isnull=False
+        ).values_list("id", "household_id", "identification_key")
         return {
-            individual_source.id: individual_original.id
-            for individual_original, individual_source in self._match_individuals(
-                Household.objects.get(id=old_household_id).individuals.all(),
-                household.individuals(manager="all_objects").all(),
-            )
+            individual_id: population_members[member_key]
+            for individual_id, household_id, key in incoming_members
+            if (member_key := (destination_by_source[str(household_id)], key)) in population_members
         }
 
     def _match_individuals(
