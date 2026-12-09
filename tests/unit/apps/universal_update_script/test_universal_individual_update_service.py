@@ -1,4 +1,5 @@
 from io import BytesIO
+from typing import Any
 from unittest.mock import patch
 
 from constance.test import override_config
@@ -19,9 +20,21 @@ from hope.apps.universal_update_script.universal_individual_update_service.unive
 )
 from hope.apps.universal_update_script.universal_individual_update_service.validator_and_handlers import (
     get_generator_handler,
+    handle_country_field,
     handle_currency_field,
+    handle_datetime_field,
+    handle_integer_field,
+    handle_multiselect_field,
+    validate_birth_date,
+    validate_country,
     validate_currency,
+    validate_date,
+    validate_email,
+    validate_integer,
     validate_latin_name,
+    validate_multiselect_choices,
+    validate_non_negative_integer,
+    validate_positive_integer,
 )
 from hope.models import (
     FEMALE,
@@ -1361,3 +1374,230 @@ def test_handle_update_rejects_an_individual_without_a_household(
 
     with pytest.raises(ValueError, match=f"Household not found for individual with unicef_id {individual.unicef_id}"):
         service.handle_update(ws, ["unicef_id"])
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_validate_country_accepts_empty(business_area: object, program: Program, value: str | None) -> None:
+    assert validate_country(value, "country_origin", Household, business_area, program) is None
+
+
+def test_validate_country_accepts_existing_country(business_area: object, program: Program, poland: Country) -> None:
+    assert validate_country("Poland", "country_origin", Household, business_area, program) is None
+
+
+def test_validate_country_rejects_unknown_country(business_area: object, program: Program) -> None:
+    error = validate_country("Atlantis", "country_origin", Household, business_area, program)
+    assert error == "Country not found for column country_origin and value Atlantis"
+
+
+def test_handle_country_field_resolves_country_or_none(
+    business_area: object, program: Program, individual: Individual, poland: Country
+) -> None:
+    assert handle_country_field(None, "country_origin", individual.household, business_area, program) is None
+    assert handle_country_field("", "country_origin", individual.household, business_area, program) is None
+    assert handle_country_field("Poland", "country_origin", individual.household, business_area, program) == poland
+
+
+def test_get_generator_handler_renders_country_name_and_list(poland: Country) -> None:
+    assert get_generator_handler(poland)(poland) == "Poland"
+    assert get_generator_handler(["SEEING", "HEARING"])(["SEEING", "HEARING"]) == "SEEING,HEARING"
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_validate_email_accepts_empty(business_area: object, program: Program, value: str | None) -> None:
+    assert validate_email(value, "email", Individual, business_area, program) is None
+
+
+def test_validate_email_accepts_valid_address(business_area: object, program: Program) -> None:
+    assert validate_email("person@example.org", "email", Individual, business_area, program) is None
+
+
+def test_validate_email_rejects_invalid_address(business_area: object, program: Program) -> None:
+    error = validate_email("not-an-email", "email", Individual, business_area, program)
+    assert error == "not-an-email for column email is not a valid email address"
+
+
+@pytest.mark.parametrize("value", ["", None, "2024-05-01"])
+def test_validate_date_accepts_empty_and_valid_date(business_area: object, program: Program, value: str | None) -> None:
+    assert validate_date(value, "first_registration_date", Individual, business_area, program) is None
+
+
+def test_validate_date_rejects_invalid_string_and_type(business_area: object, program: Program) -> None:
+    assert (
+        validate_date("not-a-date", "first_registration_date", Individual, business_area, program)
+        == "not-a-date for column first_registration_date is not a valid date"
+    )
+    bad_obj = object()
+    assert (
+        validate_date(bad_obj, "first_registration_date", Individual, business_area, program)
+        == f"{bad_obj} for column first_registration_date is not a valid date"
+    )
+
+
+def test_handle_datetime_field_parses_or_returns_none(
+    business_area: object, program: Program, individual: Individual
+) -> None:
+    assert handle_datetime_field(None, "first_registration_date", individual.household, business_area, program) is None
+    assert handle_datetime_field("", "first_registration_date", individual.household, business_area, program) is None
+    parsed = handle_datetime_field(
+        "2024-05-01", "first_registration_date", individual.household, business_area, program
+    )
+    assert parsed is not None
+    assert parsed.year == 2024
+    assert parsed.month == 5
+    assert parsed.day == 1
+
+
+@pytest.mark.parametrize("value", ["", None, "1995-03-10"])
+def test_validate_birth_date_accepts_empty_and_past_date(
+    business_area: object, program: Program, value: str | None
+) -> None:
+    assert validate_birth_date(value, "birth_date", Individual, business_area, program) is None
+
+
+def test_validate_birth_date_rejects_future_and_invalid_date(business_area: object, program: Program) -> None:
+    assert (
+        validate_birth_date("2999-01-01", "birth_date", Individual, business_area, program)
+        == "2999-01-01 for column birth_date: Birth date must be in the past"
+    )
+    assert (
+        validate_birth_date("bad-date", "birth_date", Individual, business_area, program)
+        == "bad-date for column birth_date is not a valid date"
+    )
+
+
+@pytest.mark.parametrize("value", ["", None, 0, 5, 5.0, " 12 "])
+def test_validate_integer_accepts_strict_integers(business_area: object, program: Program, value: Any) -> None:
+    assert validate_integer(value, "size", Household, business_area, program) is None
+
+
+@pytest.mark.parametrize("value", [True, False, 12.7, "12.7", "abc", object()])
+def test_validate_integer_rejects_booleans_fractions_and_non_integers(
+    business_area: object, program: Program, value: Any
+) -> None:
+    assert (
+        validate_integer(value, "size", Household, business_area, program)
+        == f"{value} for column size is not a valid integer"
+    )
+
+
+def test_validate_positive_integer_bounds_household_size(business_area: object, program: Program) -> None:
+    assert validate_positive_integer(None, "size", Household, business_area, program) is None
+    assert validate_positive_integer(1, "size", Household, business_area, program) is None
+    assert (
+        validate_positive_integer(0, "size", Household, business_area, program)
+        == "0 for column size must be at least 1"
+    )
+    assert (
+        validate_positive_integer(2147483648, "size", Household, business_area, program)
+        == "2147483648 for column size must be at most 2147483647"
+    )
+
+
+def test_validate_non_negative_integer_respects_model_field_bounds(business_area: object, program: Program) -> None:
+    assert validate_non_negative_integer(0, "children_count", Household, business_area, program) is None
+    assert validate_non_negative_integer(40000, "children_count", Household, business_area, program) is None
+    assert (
+        validate_non_negative_integer(-1, "children_count", Household, business_area, program)
+        == "-1 for column children_count must be at least 0"
+    )
+    assert validate_non_negative_integer(0, "age_at_registration", Individual, business_area, program) is None
+    assert validate_non_negative_integer(32767, "age_at_registration", Individual, business_area, program) is None
+    assert (
+        validate_non_negative_integer(40000, "age_at_registration", Individual, business_area, program)
+        == "40000 for column age_at_registration must be at most 32767"
+    )
+
+
+def test_handle_integer_field_parses_strict_values(
+    business_area: object, program: Program, individual: Individual
+) -> None:
+    assert handle_integer_field(None, "size", individual.household, business_area, program) is None
+    assert handle_integer_field(5.0, "size", individual.household, business_area, program) == 5
+    assert handle_integer_field(" 7 ", "size", individual.household, business_area, program) == 7
+
+
+def test_validate_and_handle_multiselect_choices(
+    business_area: object, program: Program, individual: Individual
+) -> None:
+    assert validate_multiselect_choices(None, "observed_disability", Individual, business_area, program) is None
+    assert (
+        validate_multiselect_choices("SEEING, HEARING", "observed_disability", Individual, business_area, program)
+        is None
+    )
+    assert validate_multiselect_choices(["SEEING"], "observed_disability", Individual, business_area, program) is None
+    invalid_error = validate_multiselect_choices(
+        "SEEING,UNKNOWN", "observed_disability", Individual, business_area, program
+    )
+    assert invalid_error is not None
+    assert "Invalid value SEEING,UNKNOWN for column observed_disability" in invalid_error
+    empty_tokens_error = validate_multiselect_choices(",", "observed_disability", Individual, business_area, program)
+    assert empty_tokens_error is not None
+    assert handle_multiselect_field(None, "observed_disability", individual, business_area, program) is None
+    assert handle_multiselect_field("SEEING, HEARING", "observed_disability", individual, business_area, program) == [
+        "SEEING",
+        "HEARING",
+    ]
+    assert handle_multiselect_field(["SEEING"], "observed_disability", individual, business_area, program) == ["SEEING"]
+
+
+@override_config(IS_ELASTICSEARCH_ENABLED=True)
+def test_update_fixed_core_fields_end_to_end(individual: Individual, program: Program, poland: Country) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        unicef_ids=individual.unicef_id,
+        individual_fields=[
+            "email",
+            "age_at_registration",
+            "observed_disability",
+            "seeing_disability",
+            "first_registration_date",
+        ],
+        household_fields=[
+            "country_origin",
+            "children_count",
+            "first_registration_date",
+        ],
+    )
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(
+        [
+            "unicef_id",
+            "email",
+            "age_at_registration",
+            "observed_disability",
+            "seeing_disability",
+            "first_registration_date",
+            "country_origin",
+            "children_count",
+        ]
+    )
+    ws.append(
+        [
+            individual.unicef_id,
+            "updated@example.org",
+            0,
+            "SEEING,HEARING",
+            "SOME_DIFFICULTY",
+            "2024-06-15",
+            "Poland",
+            0,
+        ]
+    )
+    buf = BytesIO()
+    wb.save(buf)
+    universal_update.update_file.save("fixed_core.xlsx", ContentFile(buf.getvalue()))
+
+    UniversalIndividualUpdateService(universal_update).execute()
+
+    individual.refresh_from_db()
+    individual.household.refresh_from_db()
+    assert individual.email == "updated@example.org"
+    assert individual.age_at_registration == 0
+    assert list(individual.observed_disability) == ["SEEING", "HEARING"]
+    assert individual.seeing_disability == "SOME_DIFFICULTY"
+    assert str(individual.first_registration_date) == "2024-06-15"
+    assert individual.household.country_origin == poland
+    assert individual.household.children_count == 0
+    assert individual.household.first_registration_date.date().isoformat() == "2024-06-15"
