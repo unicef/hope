@@ -23,7 +23,6 @@ from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
-from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
 from e2e.page_object.grievance.new_ticket import NewTicket
 from e2e.page_object.programme_population.households import Households
@@ -389,11 +388,6 @@ def page_grievance_details_page(request: FixtureRequest, browser: Chrome) -> Gri
 @pytest.fixture
 def page_grievance_new_ticket(request: FixtureRequest, browser: Chrome) -> NewTicket:
     return NewTicket(browser)
-
-
-@pytest.fixture
-def page_grievance_dashboard(request: FixtureRequest, browser: Chrome) -> GrievanceDashboard:
-    return GrievanceDashboard(browser)
 
 
 @pytest.fixture
