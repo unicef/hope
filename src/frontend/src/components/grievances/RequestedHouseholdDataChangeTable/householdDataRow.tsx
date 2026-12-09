@@ -75,7 +75,7 @@ export const householdDataRow = (
           )
         )}
       </TableCell>
-      <TableCell id={labelId} scope="row" align="left">
+      <TableCell id={labelId} scope="row" align="left" data-cy="field-name">
         <Capitalize>
           {snakeCase(row[0]).replaceAll('_h_f', '').replaceAll('_', ' ')}
         </Capitalize>

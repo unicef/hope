@@ -38,7 +38,7 @@ def test_approved_group_data_update_updates_household(login: HopeTestBrowser, ti
     give_consent(login)
     login.type(DESCRIPTION, "Update males age 0 - 5")
     login.click('div[data-cy="select-householdDataUpdateFields[0].fieldName"]')
-    login.select_option_by_name("Males Age 0 - 5")
+    login.select_listbox_element("Males Age 0 - 5")
     login.type('input[data-cy="input-householdDataUpdateFields[0].fieldValue"]', "5")
     login.click(NEXT)
 

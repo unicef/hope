@@ -96,6 +96,7 @@ def test_create_new_ticket_referral(
 )
 def test_create_new_ticket(
     login: HopeTestBrowser,
+    me: User,
     ticket_household: Household,
     category: str,
     issue_type: str,
@@ -113,7 +114,7 @@ def test_create_new_ticket(
 
     login.assert_exact_text("Happy path test 1234!", 'div[data-cy="label-Description"]')
     login.assert_exact_text(GRIEVANCE_PROGRAM_NAME, 'div[data-cy="label-Programme"]')
-    login.assert_exact_text("Test Selenium", 'div[data-cy="label-Created By"]')
+    login.assert_exact_text(f"{me.first_name} {me.last_name}", 'div[data-cy="label-Created By"]')
     login.assert_exact_text(category, 'div[data-cy="label-Category"]')
     login.assert_exact_text(issue_type, 'div[data-cy="label-Issue Type"]')
     login.assert_exact_text("New", 'div[data-cy="label-Status"]')
@@ -122,7 +123,7 @@ def test_create_new_ticket(
     login.assert_exact_text("Call Center", 'div[data-cy="label-Submission Channel"]')
 
 
-@pytest.mark.usefixtures("social_worker_household")
+@pytest.mark.usefixtures("social_worker_program")
 def test_social_worker_programme_disables_household_data_change_types(login: HopeTestBrowser) -> None:
     login.select_global_program("Social Program")
     start_new_ticket(login)
@@ -140,12 +141,12 @@ def test_social_worker_programme_disables_household_data_change_types(login: Hop
     login.assert_attribute(option.format(1), "aria-disabled", "true")
     login.assert_attribute(option.format(4), "aria-disabled", "true")
     login.assert_attribute(option.format(5), "aria-disabled", "true")
-    login.assert_element_absent('ul[role="listbox"] li[aria-disabled="true"]:nth-of-type(2)')
-    login.assert_element_absent('ul[role="listbox"] li[aria-disabled="true"]:nth-of-type(3)')
-    login.assert_element_absent('ul[role="listbox"] li[aria-disabled="true"]:nth-of-type(6)')
+    login.assert_attribute_not_present(option.format(2), "aria-disabled")
+    login.assert_attribute_not_present(option.format(3), "aria-disabled")
+    login.assert_attribute_not_present(option.format(6), "aria-disabled")
 
 
-@pytest.mark.usefixtures("ticket_household")
+@pytest.mark.usefixtures("grievance_program")
 def test_create_partner_related_complaint(login: HopeTestBrowser) -> None:
     start_new_ticket(login)
     choose_ticket_type(login, "Grievance Complaint", "Partner Related Complaint")
@@ -181,7 +182,6 @@ def test_create_payment_related_complaint(
     assert ticket.complaint_ticket_details.payment == ticket_payment
 
 
-@pytest.mark.usefixtures("ticket_household")
 def test_create_ticket_with_linked_ticket(login: HopeTestBrowser, linkable_referral: GrievanceTicket) -> None:
     start_new_ticket(login)
     login.select_dropdown_option("category", "Referral")
@@ -210,7 +210,7 @@ def test_create_ticket_with_linked_ticket(login: HopeTestBrowser, linkable_refer
     assert list(ticket.linked_tickets.all()) == [linkable_referral]
 
 
-@pytest.mark.usefixtures("ticket_household")
+@pytest.mark.usefixtures("grievance_program")
 def test_create_ticket_with_supporting_document(login: HopeTestBrowser) -> None:
     start_new_ticket(login)
     login.select_dropdown_option("category", "Referral")

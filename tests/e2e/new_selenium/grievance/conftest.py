@@ -766,11 +766,6 @@ def linkable_referral(grievance_program: Program) -> GrievanceTicket:
 
 
 @pytest.fixture
-def social_worker_household(social_worker_program: Program) -> Household:
-    return HouseholdFactory(program=social_worker_program, business_area=social_worker_program.business_area)
-
-
-@pytest.fixture
 def na_ticket_on_details(grievance_program: Program, me: User) -> TicketNeedsAdjudicationDetails:
     """A Needs Adjudication ticket for approval, decided on the ticket details page.
 
