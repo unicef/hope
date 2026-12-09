@@ -13,6 +13,7 @@ from extras.test_utils.factories import (
     CurrencyFactory,
     FacilityFactory,
     HouseholdFactory,
+    IndividualFactory,
     ProgramFactory,
 )
 from hope.apps.universal_update_script.universal_individual_update_service.universal_individual_update_service import (
@@ -1965,3 +1966,224 @@ def test_validation_context_eliminates_db_queries_in_validators_and_handlers(
         )
         assert validate_flex_field("15", "muac", Individual, service.business_area, program, ctx=service.ctx) is None
         assert isinstance(service.ctx, ValidationContext)
+
+
+@pytest.fixture
+def second_member_in_same_household(individual: Individual) -> Individual:
+    return IndividualFactory(
+        household=individual.household,
+        program=individual.program,
+        business_area=individual.business_area,
+        registration_data_import=individual.registration_data_import,
+        unicef_id="IND-00-0000.0099",
+        given_name="Second",
+        family_name="Member",
+        sex=FEMALE,
+        rdi_merge_status=Individual.MERGED,
+    )
+
+
+def test_validate_headers_reports_missing_required_columns(
+    program: Program,
+    national_id_type: DocumentType,
+    account_type: AccountType,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        individual_fields=["given_name"],
+        household_fields=["facility"],
+    )
+    universal_update.document_types.add(national_id_type)
+    universal_update.account_types.add(account_type)
+    service = UniversalIndividualUpdateService(universal_update)
+
+    errors = service.validate_headers(["other_col"])
+
+    assert "Missing required column header: unicef_id" in errors
+    assert "Missing required column header: given_name" in errors
+    assert "Missing required column header: facility" in errors
+    assert "Missing required column header: facility_admin_p_code" in errors
+    assert "Missing required column header: national_id_no_i_c" in errors
+    assert "Missing required column header: national_id_country_i_c" in errors
+    assert "Missing required column header: account__mobile__financial_institution_pk" in errors
+    assert "Missing required column header: account__mobile__number" in errors
+
+
+def test_validate_workbook_and_execute_handle_corrupted_xlsx(program: Program) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program)
+    universal_update.update_file.save("corrupt.xlsx", ContentFile(b"not a valid zip file"))
+    service = UniversalIndividualUpdateService(universal_update)
+
+    assert service.validate_workbook() == ["Invalid or corrupted .xlsx file"]
+
+    universal_update.clear_logs()
+    service.execute()
+    universal_update.refresh_from_db()
+    assert "Validation failed" in universal_update.saved_logs
+    assert "Invalid or corrupted .xlsx file" in universal_update.saved_logs
+
+
+@override_config(IS_ELASTICSEARCH_ENABLED=True)
+def test_validate_discards_empty_unicef_id_rows_and_updates_valid_rows(
+    individual: Individual, program: Program
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        individual_fields=["given_name"],
+    )
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["unicef_id", "given_name"])
+    ws.append([individual.unicef_id, "Updated Name"])
+    ws.append([None, "Ignored Row Without ID"])
+    ws.append(["   ", "Ignored Whitespace ID"])
+    buf = BytesIO()
+    wb.save(buf)
+    universal_update.update_file.save("empty_ids.xlsx", ContentFile(buf.getvalue()))
+
+    service = UniversalIndividualUpdateService(universal_update)
+    assert service.validate_workbook() == []
+    service.execute()
+    individual.refresh_from_db()
+    assert individual.given_name == "Updated Name"
+
+
+def test_validate_reports_duplicate_unicef_id_explicitly(individual: Individual, program: Program) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program, individual_fields=["given_name"])
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["unicef_id", "given_name"])
+    ws.append([individual.unicef_id, "First"])
+    ws.append([individual.unicef_id, "Second"])
+    service = UniversalIndividualUpdateService(universal_update)
+
+    errors = service.validate(ws, ["unicef_id", "given_name"])
+
+    assert errors == [
+        f"Row: 2 - Duplicate unicef_id '{individual.unicef_id}' found on rows 2, 3",
+        f"Row: 3 - Duplicate unicef_id '{individual.unicef_id}' found on rows 2, 3",
+    ]
+
+
+def test_validate_household_conflicts_distinguishes_blank_matching_and_conflicting_values(
+    individual: Individual,
+    second_member_in_same_household: Individual,
+    program: Program,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["address", "returnee"])
+    service = UniversalIndividualUpdateService(universal_update)
+    headers = ["unicef_id", "address", "returnee"]
+
+    # Blank + non-blank -> no conflict
+    wb_ok = openpyxl.Workbook()
+    ws_ok = wb_ok.active
+    ws_ok.append(headers)
+    ws_ok.append([individual.unicef_id, "Main St", True])
+    ws_ok.append([second_member_in_same_household.unicef_id, None, "TRUE"])
+    assert service.validate(ws_ok, headers) == []
+
+    # Distinct non-blank values -> conflict attributed to both rows
+    wb_conflict = openpyxl.Workbook()
+    ws_conflict = wb_conflict.active
+    ws_conflict.append(headers)
+    ws_conflict.append([individual.unicef_id, "Main St", "TRUE"])
+    ws_conflict.append([second_member_in_same_household.unicef_id, "Other St", "TRUE"])
+    errors = service.validate(ws_conflict, headers)
+
+    hh_uid = individual.household.unicef_id
+    assert errors == [
+        f"Row: 2 - Conflicting household value for address across rows 2, 3 (household {hh_uid})",
+        f"Row: 3 - Conflicting household value for address across rows 2, 3 (household {hh_uid})",
+    ]
+
+
+def test_validate_documents_checks_paired_number_and_multiple_existing_docs(
+    universal_update_with_documents: UniversalUpdate,
+    individual: Individual,
+    two_national_id_documents: list[Document],
+    poland: Country,
+) -> None:
+    service = UniversalIndividualUpdateService(universal_update_with_documents)
+    headers = ["unicef_id", "national_id_no_i_c", "national_id_country_i_c"]
+
+    missing_num_errors = service.validate_documents((individual.unicef_id, None, "Poland"), headers, individual, 2)
+    assert any("Document number is required for field national_id_no_i_c" in e for e in missing_num_errors)
+
+    dup_doc_errors = service.validate_documents((individual.unicef_id, "DOC-99", "Poland"), headers, individual, 2)
+    assert any("Multiple documents with document type" in e for e in dup_doc_errors)
+
+
+def test_validate_accounts_accepts_numeric_string_and_rejects_unknown_fi(
+    universal_update_with_accounts: UniversalUpdate,
+    individual: Individual,
+    financial_institution: FinancialInstitution,
+) -> None:
+    service = UniversalIndividualUpdateService(universal_update_with_accounts)
+    headers = [
+        "unicef_id",
+        "account__mobile__financial_institution_pk",
+        "account__mobile__number",
+    ]
+
+    assert (
+        service.validate_accounts((individual.unicef_id, str(financial_institution.id), "555"), headers, individual, 2)
+        == []
+    )
+    unknown_errors = service.validate_accounts((individual.unicef_id, 999999, "555"), headers, individual, 2)
+    assert unknown_errors == [
+        "Row: 2 - Financial institution with ID 999999 not found for field account__mobile__financial_institution_pk"
+    ]
+
+
+def test_get_individual_row_dict_matches_template_columns(
+    individual: Individual, program: Program, admin1: Area
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        individual_fields=["given_name"],
+        household_fields=["admin1", "size"],
+    )
+    service = UniversalIndividualUpdateService(universal_update)
+    row_dict = service.get_individual_row_dict(individual)
+
+    assert row_dict == {
+        "unicef_id": individual.unicef_id,
+        "given_name": individual.given_name,
+        "admin1": admin1.p_code,
+        "size": individual.household.size,
+    }
+
+
+def test_validate_wrapper_methods_and_missing_individual_or_household(
+    individual: Individual,
+    program: Program,
+    flexible_attribute_individual: FlexibleAttribute,
+    flexible_attribute_household: FlexibleAttribute,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        individual_fields=["sex"],
+        individual_flex_fields_fields=["muac"],
+        household_flex_fields_fields=["eggs"],
+    )
+    service = UniversalIndividualUpdateService(universal_update)
+    assert service.validate_individual_fields(("BAD",), ["sex"], 2) != []
+    assert service.validate_individual_flex_fields(("BAD",), ["flex_ind__muac"], 2) != []
+    assert service.validate_household_flex_fields(("OK",), ["flex_hh__eggs"], 2) == []
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    headers = ["unicef_id", "sex", "flex_ind__muac", "flex_hh__eggs"]
+    ws.append(headers)
+    ws.append(["IND-MISSING", "MALE", 10, "OK"])
+    assert service.validate(ws, headers) == ["Row: 2 - Individual with unicef_id IND-MISSING not found"]
+
+    individual.household = None
+    individual.save(update_fields=["household"])
+    wb_no_hh = openpyxl.Workbook()
+    ws_no_hh = wb_no_hh.active
+    ws_no_hh.append(headers)
+    ws_no_hh.append([individual.unicef_id, "MALE", 10, "OK"])
+    assert service.validate(ws_no_hh, headers) == [
+        f"Row: 2 - Household not found for individual with unicef_id {individual.unicef_id}"
+    ]

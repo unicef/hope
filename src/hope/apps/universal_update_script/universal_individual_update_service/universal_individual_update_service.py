@@ -1,10 +1,13 @@
+from collections import Counter, defaultdict
 from io import BytesIO
 import logging
 from typing import Any
+from zipfile import BadZipFile
 
 from django.db import transaction
 import openpyxl
 from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.worksheet import Worksheet
 
 from hope.apps.household.celery_tasks import recalculate_population_fields_async_task
@@ -30,6 +33,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     ADMIN_LEVEL_BY_FIELD,
     FACILITY_ADMIN_P_CODE_COLUMN,
     ValidationContext,
+    _parse_strict_integer,
     get_generator_handler,
     validate_admin_hierarchy,
 )
@@ -150,12 +154,52 @@ class UniversalIndividualUpdateService:
         self.universal_update.save_logs(text)
         logger.info(text)
 
-    def validate_household_fields(
-        self, row: tuple[Any, ...], headers: list[str], household: Any, row_index: int
-    ) -> list[str]:
+    def get_template_columns(self) -> list[str]:
+        columns = ["unicef_id"]
+        columns += list(self.individual_fields)
+        columns += list(self.individual_flex_fields)
+        for field_name in self.household_fields:
+            columns.append(field_name)
+            if field_name == "facility":
+                columns.append(FACILITY_ADMIN_P_CODE_COLUMN)
+        columns += list(self.household_flex_fields)
+        for col_pair in self.document_fields:
+            columns.extend(col_pair)
+        for lists in self.account_data_fields.values():
+            for pair in lists:
+                columns.append(pair[0])
+        return columns
+
+    def get_individual_row_dict(self, individual: Individual) -> dict[str, Any]:
+        return dict(zip(self.get_template_columns(), self.get_individual_row(individual), strict=True))
+
+    def validate_headers(self, headers: list[Any]) -> list[str]:
+        header_set = set(headers)
+        errors: list[str] = []
+        if "unicef_id" not in header_set:
+            errors.append("Missing required column header: unicef_id")
+        required_columns = [
+            *self.individual_fields,
+            *self.individual_flex_fields,
+            *self.household_fields,
+            *self.household_flex_fields,
+        ]
+        if "facility" in self.household_fields:
+            required_columns.append(FACILITY_ADMIN_P_CODE_COLUMN)
+        for number_col, country_col in self.document_fields:
+            required_columns.extend((number_col, country_col))
+        for account_type, account_columns_mapping in self.account_data_fields.items():
+            wildcard = f"account__{account_type}__*"
+            required_columns.extend(col for col, _ in account_columns_mapping if col != wildcard)
+        errors.extend(f"Missing required column header: {col}" for col in required_columns if col not in header_set)
+        return errors
+
+    def _validate_household_fields_dict(
+        self, row: tuple[Any, ...], headers: list[str], household: Any
+    ) -> dict[str, str]:
         if self.household_fields is None:
-            return []  # pragma: no cover
-        errors = []
+            return {}
+        field_errors: dict[str, str] = {}
         row_admin_values: dict[str, Any] = {}
         for field, (name, validator, _handler) in self.household_fields.items():
             value = row[headers.index(field)]
@@ -166,38 +210,83 @@ class UniversalIndividualUpdateService:
                 kwargs["admin_p_code"] = row[headers.index(FACILITY_ADMIN_P_CODE_COLUMN)]
             error = validator(value, name, Household, self.business_area, self.program, ctx=self.ctx, **kwargs)
             if error:
-                errors.append(f"Row: {row_index} - {error}")
+                field_errors[field] = error
         if row_admin_values:
-            hierarchy_errors = validate_admin_hierarchy(row_admin_values, household, self.business_area, ctx=self.ctx)
-            errors.extend(f"Row: {row_index} - {error}" for error in hierarchy_errors.values())
-        return errors
+            field_errors.update(validate_admin_hierarchy(row_admin_values, household, self.business_area, ctx=self.ctx))
+        return field_errors
 
-    def validate_individual_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
-        errors = []
+    def validate_household_fields(
+        self, row: tuple[Any, ...], headers: list[str], household: Any, row_index: int
+    ) -> list[str]:
+        field_errors = self._validate_household_fields_dict(row, headers, household)
+        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
+
+    def _validate_individual_fields_dict(self, row: tuple[Any, ...], headers: list[str]) -> dict[str, str]:
+        field_errors: dict[str, str] = {}
         for field, (name, validator, _handler) in self.individual_fields.items():
             value = row[headers.index(field)]
             error = validator(value, name, Individual, self.business_area, self.program, ctx=self.ctx)
-            if error:  # pragma: no cover
-                errors.append(f"Row: {row_index} - {error}")
-        return errors
+            if error:
+                field_errors[field] = error
+        return field_errors
 
-    def validate_individual_flex_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
-        errors = []
+    def validate_individual_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
+        field_errors = self._validate_individual_fields_dict(row, headers)
+        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
+
+    def _validate_individual_flex_fields_dict(self, row: tuple[Any, ...], headers: list[str]) -> dict[str, str]:
+        field_errors: dict[str, str] = {}
         for field, (name, validator, _handler) in self.individual_flex_fields.items():
             value = row[headers.index(field)]
             error = validator(value, name, Individual, self.business_area, self.program, ctx=self.ctx)
-            if error:  # pragma: no cover
-                errors.append(f"Row: {row_index} - {error}")
-        return errors
+            if error:
+                field_errors[field] = error
+        return field_errors
 
-    def validate_household_flex_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
-        errors = []
+    def validate_individual_flex_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
+        field_errors = self._validate_individual_flex_fields_dict(row, headers)
+        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
+
+    def _validate_household_flex_fields_dict(self, row: tuple[Any, ...], headers: list[str]) -> dict[str, str]:
+        field_errors: dict[str, str] = {}
         for field, (name, validator, _handler) in self.household_flex_fields.items():
             value = row[headers.index(field)]
             error = validator(value, name, Household, self.business_area, self.program, ctx=self.ctx)
-            if error:  # pragma: no cover
-                errors.append(f"Row: {row_index} - {error}")
-        return errors
+            if error:
+                field_errors[field] = error
+        return field_errors
+
+    def validate_household_flex_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
+        field_errors = self._validate_household_flex_fields_dict(row, headers)
+        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
+
+    def _validate_documents_dict(
+        self,
+        row: tuple[Any, ...],
+        headers: list[str],
+        individual: Individual,
+    ) -> dict[str, str]:
+        field_errors: dict[str, str] = {}
+        individual_docs = list(individual.documents.all())
+        for number_column_name, country_column_name in self.document_fields:
+            document_type = self.document_types.get(number_column_name)
+            number_text = row[headers.index(number_column_name)]
+            country_text = row[headers.index(country_column_name)]
+            number_empty = number_text is None or number_text == ""
+            country_empty = country_text is None or country_text == ""
+            if number_empty and country_empty:
+                continue
+            if number_empty:
+                field_errors[number_column_name] = (
+                    f"Document number is required for field {number_column_name} when {country_column_name} is set"
+                )
+            elif document_type is not None and sum(1 for d in individual_docs if d.type_id == document_type.id) > 1:
+                field_errors[number_column_name] = f"Multiple documents with document type {document_type} found"
+            if country_empty or country_text not in self.countries:
+                field_errors[country_column_name] = (
+                    f"Country not found for field {country_column_name} and value {country_text}"
+                )
+        return field_errors
 
     def validate_documents(
         self,
@@ -206,25 +295,59 @@ class UniversalIndividualUpdateService:
         individual: Individual,
         row_index: int,
     ) -> list[str]:
-        errors = []
-        for number_column_name, country_column_name in self.document_fields:
-            document_type = self.document_types.get(number_column_name)
-            number_text = row[headers.index(number_column_name)]
-            country_text = row[headers.index(country_column_name)]
-            if country_text is None and number_text is None:
+        field_errors = self._validate_documents_dict(row, headers, individual)
+        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
+
+    def _validate_account_type_dict(
+        self,
+        row: tuple[Any, ...],
+        headers: list[str],
+        account_type: str,
+        account_columns_mapping: Any,
+    ) -> dict[str, str]:
+        field_errors: dict[str, str] = {}
+        columns_from_header = self.get_all_account_columns(
+            account_type, headers, [x for x, _y in account_columns_mapping]
+        )
+        all_account_fields = [*account_columns_mapping, *columns_from_header]
+        updating_anything = False
+        had_financial_institution = False
+        fi_column_name = f"account__{account_type}__financial_institution_pk"
+        for column_name, field_name in all_account_fields:
+            if column_name == f"account__{account_type}__*" or column_name not in headers:
                 continue
-            country = Country.objects.filter(name=country_text).first()
-            if country is None:
-                errors.append(
-                    f"Row: {row_index} - Country not found for field {country_column_name} and value {country_text}"
-                )
-            if document_type is None:
-                errors.append(
-                    f"Row: {row_index} - Document type not found for field {number_column_name}"
-                )  # pragma: no cover
-            if individual.documents.filter(type=document_type).count() > 1:  # pragma: no cover
-                errors.append(f"Row: {row_index} - Multiple documents with document type {document_type} found")
-        return errors
+            value = row[headers.index(column_name)]
+            if value is None or value == "":
+                continue
+            updating_anything = True
+            if field_name == "financial_institution":
+                fi_column_name = column_name
+                had_financial_institution = True
+                try:
+                    fi_id = _parse_strict_integer(value)
+                except (ValueError, TypeError):
+                    field_errors[column_name] = f"Financial institution ID must be a number for field {column_name}"
+                else:
+                    if fi_id not in self.ctx.financial_institutions_by_id:
+                        field_errors[column_name] = (
+                            f"Financial institution with ID {fi_id} not found for field {column_name}"
+                        )
+        if updating_anything and not had_financial_institution:
+            field_errors[fi_column_name] = (
+                f"Financial institution ID must be provided for account type {account_type}"
+                f" if any other field is updated"
+            )
+        return field_errors
+
+    def _validate_accounts_dict(
+        self,
+        row: tuple[Any, ...],
+        headers: list[str],
+    ) -> dict[str, str]:
+        field_errors: dict[str, str] = {}
+        for account_type, account_columns_mapping in self.account_data_fields.items():
+            field_errors.update(self._validate_account_type_dict(row, headers, account_type, account_columns_mapping))
+        return field_errors
 
     def validate_accounts(
         self,
@@ -233,37 +356,88 @@ class UniversalIndividualUpdateService:
         individual: Individual,
         row_index: int,
     ) -> list[str]:
-        errors = []
-        for account_type, account_columns_mapping in self.account_data_fields.items():
-            columns_from_header = self.get_all_account_columns(
-                account_type, headers, [x for x, y in account_columns_mapping]
-            )  # this gets columns starting with account__{account_type}__ and not in the mapping
-            all_account_fields = []
-            all_account_fields.extend(account_columns_mapping)
-            all_account_fields.extend(columns_from_header)
-            updating_anything = False
-            had_financial_institution = False
-            for column_name, field_name in all_account_fields:
-                if column_name == f"account__{account_type}__*":
-                    continue
-                value = row[headers.index(column_name)]
-                if not (value is None or value == ""):
-                    updating_anything = True
-                    if field_name == "financial_institution":
-                        if not isinstance(value, int):
-                            errors.append(
-                                f"Row: {row_index} - Financial institution ID must be a number for field {column_name}"
-                            )
-                        had_financial_institution = True
-            if updating_anything and not had_financial_institution:
-                errors.append(
-                    f"Row: {row_index} - Financial institution ID must be provided for account type {account_type}"
-                    f" if any other field is updated"
+        field_errors = self._validate_accounts_dict(row, headers)
+        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
+
+    def _validate_row_dict(
+        self,
+        row: tuple[Any, ...],
+        headers: list[str],
+        individual: Individual,
+        household: Household,
+    ) -> tuple[dict[str, str], list[str]]:
+        field_errors: dict[str, str] = {}
+        field_errors.update(self._validate_household_fields_dict(row, headers, household))
+        field_errors.update(self._validate_individual_fields_dict(row, headers))
+        field_errors.update(self._validate_individual_flex_fields_dict(row, headers))
+        field_errors.update(self._validate_household_flex_fields_dict(row, headers))
+        field_errors.update(self._validate_documents_dict(row, headers, individual))
+        field_errors.update(self._validate_accounts_dict(row, headers))
+        return field_errors, []
+
+    def _get_household_conflict_columns(self, headers: list[str]) -> list[str]:
+        cols = [*self.household_fields, *self.household_flex_fields]
+        if "facility" in self.household_fields and FACILITY_ADMIN_P_CODE_COLUMN in headers:
+            cols.append(FACILITY_ADMIN_P_CODE_COLUMN)
+        return cols
+
+    @staticmethod
+    def _normalize_conflict_value(value: Any) -> str:
+        if isinstance(value, bool):
+            return "TRUE" if value else "FALSE"
+        return str(value).strip()
+
+    @staticmethod
+    def _collect_duplicate_unicef_id_errors(row_numbers_by_uid: dict[str, list[int]]) -> list[str]:
+        errors: list[str] = []
+        counts = Counter({uid: len(rows) for uid, rows in row_numbers_by_uid.items()})
+        for uid, count in counts.items():
+            if count > 1:
+                rows_list = ", ".join(str(r) for r in row_numbers_by_uid[uid])
+                errors.extend(
+                    f"Row: {row_num} - Duplicate unicef_id '{uid}' found on rows {rows_list}"
+                    for row_num in row_numbers_by_uid[uid]
                 )
         return errors
 
+    @staticmethod
+    def _collect_household_conflict_errors(
+        hh_values: dict[tuple[Any, str], list[tuple[int, str]]],
+        hh_unicef_ids: dict[Any, str],
+    ) -> list[str]:
+        errors: list[str] = []
+        for (household_id, col_name), entries in hh_values.items():
+            distinct_values = {val for _, val in entries}
+            if len(distinct_values) > 1:
+                rows_list = ", ".join(str(row_num) for row_num, _ in entries)
+                hh_uid = hh_unicef_ids[household_id]
+                errors.extend(
+                    f"Row: {row_num} - Conflicting household value for {col_name} across rows "
+                    f"{rows_list} (household {hh_uid})"
+                    for row_num, _ in entries
+                )
+        return errors
+
+    @staticmethod
+    def _extract_unicef_id(row: tuple[Any, ...], uid_idx: int) -> str | None:
+        raw_uid = row[uid_idx]
+        if raw_uid is None:
+            return None
+        cleaned = str(raw_uid).strip()
+        return cleaned or None
+
     def validate(self, sheet: Worksheet, headers: list[str]) -> list[str]:
-        errors = []
+        header_errors = self.validate_headers(headers)
+        if header_errors:
+            return header_errors
+
+        errors: list[str] = []
+        uid_idx = headers.index("unicef_id")
+        hh_conflict_cols = self._get_household_conflict_columns(headers)
+        row_numbers_by_uid: dict[str, list[int]] = defaultdict(list)
+        hh_values: dict[tuple[Any, str], list[tuple[int, str]]] = defaultdict(list)
+        hh_unicef_ids: dict[Any, str] = {}
+
         row_index = 1
         for row in sheet.iter_rows(min_row=2, values_only=True):
             row_index += 1
@@ -272,30 +446,47 @@ class UniversalIndividualUpdateService:
                     f"Validating row {row_index - 2} to {min(row_index - 2 + self.batch_size, sheet.max_row - 1)}"
                     f" Indivduals"
                 )
-            unicef_id = row[headers.index("unicef_id")]
+            unicef_id = self._extract_unicef_id(row, uid_idx)
+            if unicef_id is None:
+                continue
+            row_numbers_by_uid[unicef_id].append(row_index)
             individuals_queryset = Individual.objects.filter(
                 unicef_id=unicef_id,
                 business_area=self.business_area,
                 program=self.program,
             )
-            if not individuals_queryset.exists():  # pragma: no cover
+            if not individuals_queryset.exists():
                 errors.append(f"Row: {row_index} - Individual with unicef_id {unicef_id} not found")
                 continue
-            if individuals_queryset.count() > 1:  # pragma: no cover
+            if individuals_queryset.count() > 1:
                 errors.append(f"Row: {row_index} - Multiple individuals with unicef_id {unicef_id} found")
                 continue
             individual: Individual = individuals_queryset.first() or Individual()
             household = individual.household
-            if household is None:  # pragma: no cover
+            if household is None:
                 errors.append(f"Row: {row_index} - Household not found for individual with unicef_id {unicef_id}")
                 continue
-            errors.extend(self.validate_household_fields(row, headers, household, row_index))
-            errors.extend(self.validate_individual_fields(row, headers, row_index))
-            errors.extend(self.validate_individual_flex_fields(row, headers, row_index))
-            errors.extend(self.validate_household_flex_fields(row, headers, row_index))
-            errors.extend(self.validate_documents(row, headers, individual, row_index))
-            errors.extend(self.validate_accounts(row, headers, individual, row_index))
+            hh_unicef_ids[household.id] = household.unicef_id or str(household.id)
+            for col_name in hh_conflict_cols:
+                cell_val = row[headers.index(col_name)]
+                if cell_val is not None and cell_val != "":
+                    hh_values[(household.id, col_name)].append((row_index, self._normalize_conflict_value(cell_val)))
+            field_errors, row_errors = self._validate_row_dict(row, headers, individual, household)
+            errors.extend(f"Row: {row_index} - {error}" for error in field_errors.values())
+            errors.extend(f"Row: {row_index} - {error}" for error in row_errors)
+
+        errors.extend(self._collect_duplicate_unicef_id_errors(row_numbers_by_uid))
+        errors.extend(self._collect_household_conflict_errors(hh_values, hh_unicef_ids))
         return errors
+
+    def validate_workbook(self) -> list[str]:
+        try:
+            workbook = load_workbook(filename=self.file_path, data_only=True)
+        except (BadZipFile, InvalidFileException, OSError):
+            return ["Invalid or corrupted .xlsx file"]
+        sheet = workbook.active
+        headers = [cell.value for cell in sheet[1]]
+        return self.validate(sheet, headers)
 
     def handle_household_update(self, row: tuple[Any, ...], headers: list[str], household: Any) -> None:
         for field, (_name, _validator, handler) in self.household_fields.items():
@@ -407,7 +598,7 @@ class UniversalIndividualUpdateService:
                         single_data_object.number = value
                         continue
                     if field_name == "financial_institution":
-                        single_data_object.financial_institution_id = value
+                        single_data_object.financial_institution_id = _parse_strict_integer(value)
                         continue
                     single_data_object.data[field_name] = value
             if single_data_object:
@@ -428,6 +619,7 @@ class UniversalIndividualUpdateService:
         households_to_update = []
         documents_to_update = []
         documents_to_create = []
+        uid_idx = headers.index("unicef_id")
         for row in sheet.iter_rows(min_row=2, values_only=True):
             row_index += 1
             if (row_index - 2) % self.batch_size == 0:
@@ -435,7 +627,9 @@ class UniversalIndividualUpdateService:
                     f"Updating row {row_index - 2} to {min(row_index - 2 + self.batch_size, sheet.max_row - 1)}"
                     f" Individuals"
                 )
-            unicef_id = row[headers.index("unicef_id")]
+            unicef_id = self._extract_unicef_id(row, uid_idx)
+            if unicef_id is None:
+                continue
             individual = (
                 Individual.objects.select_related("household__currency")
                 .prefetch_related("documents", "accounts")
@@ -594,21 +788,7 @@ class UniversalIndividualUpdateService:
         return row
 
     def generate_xlsx_template(self) -> BytesIO:
-        columns = ["unicef_id"]
-
-        columns += list(self.individual_fields)
-        columns += list(self.individual_flex_fields)
-        for field_name in self.household_fields:
-            columns.append(field_name)
-            if field_name == "facility":
-                columns.append(FACILITY_ADMIN_P_CODE_COLUMN)
-        columns += list(self.household_flex_fields)
-
-        for col_pair in self.document_fields:
-            columns.extend(col_pair)
-        for lists in self.account_data_fields.values():
-            for pair in lists:
-                columns.append(pair[0])
+        columns = self.get_template_columns()
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.append(columns)
@@ -633,17 +813,23 @@ class UniversalIndividualUpdateService:
         return output
 
     @transaction.atomic
-    def execute(self) -> None:
-        workbook = load_workbook(filename=self.file_path)
+    def execute(self, *, skip_validation: bool = False) -> None:
+        try:
+            workbook = load_workbook(filename=self.file_path, data_only=True)
+        except (BadZipFile, InvalidFileException, OSError):
+            self.print_message("Validation failed")
+            self.print_message("Invalid or corrupted .xlsx file")
+            return
         sheet = workbook.active
         headers = [cell.value for cell in sheet[1]]
-        errors = self.validate(sheet, headers)
-        if errors:
-            self.print_message("Validation failed")
-            for error in errors:
-                self.print_message(error)
-            return
-        self.print_message("Validation successful")
+        if not skip_validation:
+            errors = self.validate(sheet, headers)
+            if errors:
+                self.print_message("Validation failed")
+                for error in errors:
+                    self.print_message(error)
+                return
+            self.print_message("Validation successful")
         processed_individuals_ids = self.handle_update(sheet, headers)
         self.schedule_population_recalculation(processed_individuals_ids)
         if self.deduplicate_es:
