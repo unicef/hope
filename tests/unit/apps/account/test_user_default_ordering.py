@@ -52,7 +52,7 @@ def client(api_client: Any, user: User) -> Any:
 
 @pytest.fixture
 def anna() -> User:
-    # Last by user id, first by name once case is ignored.
+    # Highest user id and a lowercase first name: first only under case-insensitive name ordering.
     return UserFactory(pk="ffffffff-ffff-ffff-ffff-ffffffffffff", first_name="anna", last_name="Brown")
 
 
