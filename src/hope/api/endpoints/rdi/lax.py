@@ -169,7 +169,7 @@ class AccountLaxSerializer(serializers.ModelSerializer):
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         attrs = super().validate(attrs)
         if not attrs.get("financial_institution"):
-            account_type = attrs["account_type"]
+            account_type = attrs["account_type"].key
             number = attrs.get("number")
             attrs["financial_institution"] = FinancialInstitution.get_generic_one(
                 account_type, Account.is_valid_iban(number)

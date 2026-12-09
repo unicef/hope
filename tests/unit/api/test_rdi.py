@@ -3,7 +3,7 @@ from rest_framework import status
 from rest_framework.reverse import reverse
 from rest_framework.test import APIClient
 
-from extras.test_utils.factories import RoleFactory, UserFactory
+from extras.test_utils.factories import AccountTypeFactory, FinancialInstitutionFactory, RoleFactory, UserFactory
 from extras.test_utils.factories.api import APITokenFactory
 from extras.test_utils.factories.core import BusinessAreaFactory
 from extras.test_utils.factories.household import IndividualFactory
@@ -19,6 +19,7 @@ from hope.apps.household.const import (
 )
 from hope.models import (
     AccountAttachment,
+    AccountType,
     BusinessArea,
     FinancialInstitution,
     PendingAccount,
@@ -40,6 +41,23 @@ def business_area(business_area: BusinessArea) -> BusinessArea:
     business_area.ingest_source = BusinessArea.IngestSource.COUNTRY_WORKSPACE_ONLY
     business_area.save(update_fields=["ingest_source"])
     return business_area
+
+
+@pytest.fixture
+def mobile_account_type() -> AccountType:
+    return AccountTypeFactory(key="mobile", label="Mobile")
+
+
+@pytest.fixture
+def generic_telco() -> FinancialInstitution:
+    return FinancialInstitutionFactory(
+        name="Generic Telco Company", type=FinancialInstitution.FinancialInstitutionType.TELCO
+    )
+
+
+@pytest.fixture
+def iban_provider_bank() -> FinancialInstitution:
+    return FinancialInstitutionFactory(name="IBAN Provider Bank")
 
 
 def test_create_rdi(
@@ -526,6 +544,65 @@ def test_push_without_accounts_creates_no_attachments(
     assert response.status_code == status.HTTP_201_CREATED, str(response.json())
     hh = PendingHousehold.objects.get(registration_data_import_id=response.json()["id"], village="village_no_accounts")
     assert not AccountAttachment.objects.filter(account__individual=hh.head_of_household).exists()
+
+
+@pytest.mark.parametrize(
+    ("account", "expected_fi_name"),
+    [
+        pytest.param({"type": "bank"}, "Generic Bank", id="bank-without-number"),
+        pytest.param({"type": "mobile", "number": "48123456789"}, "Generic Telco Company", id="mobile"),
+        pytest.param({"type": "bank", "number": "DE89370400440532013000"}, "IBAN Provider Bank", id="bank-with-iban"),
+    ],
+)
+def test_push_account_without_fi_gets_the_generic_fi_of_its_type(
+    token_api_client: APIClient,
+    user_business_area: BusinessArea,
+    program: Program,
+    rdi_loading: RegistrationDataImport,
+    afghanistan_country,
+    bank_account_type,
+    mobile_account_type: AccountType,
+    generic_bank: FinancialInstitution,
+    generic_telco: FinancialInstitution,
+    iban_provider_bank: FinancialInstitution,
+    account: dict,
+    expected_fi_name: str,
+) -> None:
+    url = reverse("api:rdi-push", args=[user_business_area.slug, str(rdi_loading.id)])
+    input_data = [
+        {
+            "residence_status": "",
+            "village": "village_generic_fi",
+            "country": "AF",
+            "members": [
+                {
+                    "relationship": HEAD,
+                    "full_name": "James Head #3",
+                    "birth_date": "2000-01-01",
+                    "sex": "MALE",
+                    "role": "",
+                    "country_workspace_id": "CW-GENERIC-FI-HEAD",
+                    "accounts": [account],
+                },
+                {
+                    "relationship": NON_BENEFICIARY,
+                    "full_name": "Mary Primary #3",
+                    "birth_date": "2000-01-01",
+                    "role": ROLE_PRIMARY,
+                    "sex": "FEMALE",
+                    "country_workspace_id": "CW-GENERIC-FI-PRIMARY",
+                },
+            ],
+            "size": 1,
+        }
+    ]
+
+    response = token_api_client.post(url, input_data, format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED, str(response.json())
+    hh = PendingHousehold.objects.get(registration_data_import_id=response.json()["id"], village="village_generic_fi")
+    saved_account = PendingAccount.objects.get(individual=hh.head_of_household)
+    assert saved_account.financial_institution.name == expected_fi_name
 
 
 def test_account_upload_serializer_rejects_too_many_attachments(

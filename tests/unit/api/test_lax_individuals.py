@@ -9,6 +9,7 @@ from rest_framework.reverse import reverse
 from rest_framework.test import APIClient
 
 from extras.test_utils.factories import (
+    AccountTypeFactory,
     APITokenFactory,
     BusinessAreaFactory,
     DocumentTypeFactory,
@@ -83,6 +84,23 @@ def generic_bank() -> FinancialInstitution:
 def bank_account_type() -> Any:
     account_type, _ = AccountType.objects.get_or_create(key="bank")
     return account_type
+
+
+@pytest.fixture
+def mobile_account_type() -> AccountType:
+    return AccountTypeFactory(key="mobile", label="Mobile")
+
+
+@pytest.fixture
+def generic_telco() -> FinancialInstitution:
+    return FinancialInstitutionFactory(
+        name="Generic Telco Company", type=FinancialInstitution.FinancialInstitutionType.TELCO
+    )
+
+
+@pytest.fixture
+def iban_provider_bank() -> FinancialInstitution:
+    return FinancialInstitutionFactory(name="IBAN Provider Bank")
 
 
 @pytest.fixture
@@ -371,6 +389,43 @@ def test_create_single_individual_account_without_number_defaults_to_generic_ban
     account = PendingAccount.objects.get()
     assert account.number is None
     assert account.financial_institution.name == "Generic Bank"
+
+
+@pytest.mark.parametrize(
+    ("account_type_key", "number", "expected_fi_name"),
+    [
+        pytest.param("mobile", "48123456789", "Generic Telco Company", id="mobile"),
+        pytest.param("bank", "DE89370400440532013000", "IBAN Provider Bank", id="bank-with-iban"),
+    ],
+)
+def test_create_single_individual_account_without_fi_gets_the_generic_fi_of_its_type(
+    lax_api_client,
+    lax_push_url,
+    bank_account_type,
+    mobile_account_type,
+    generic_bank,
+    generic_telco,
+    iban_provider_bank,
+    account_type_key,
+    number,
+    expected_fi_name,
+):
+    individual_data = {
+        "country_workspace_id": "IND001",
+        "full_name": "John Doe",
+        "given_name": "John",
+        "family_name": "Doe",
+        "birth_date": "1990-01-01",
+        "sex": "MALE",
+        "accounts": [{"type": account_type_key, "number": number}],
+    }
+
+    response = lax_api_client.post(lax_push_url, [individual_data], format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED, str(response.json())
+    assert response.data["accepted"] == 1
+    account = PendingAccount.objects.get()
+    assert account.financial_institution.name == expected_fi_name
 
 
 def test_create_multiple_individuals_success(lax_api_client, lax_push_url):
