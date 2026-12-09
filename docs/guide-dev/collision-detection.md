@@ -76,7 +76,7 @@ class AbstractCollisionDetector:
 - `AbstractCollisionDetector` also provides the helpers used by the identification key
   detector: `_update_roles_in_household`, `_update_individual_identities`,
   `_update_documents`, `_update_accounts`, `_update_individual`, `_update_biometric_pairs`,
-  `_update_household`, `_get_update_data`, `_record_replaced_ids`,
+  `_update_household`, `_get_update_data`, `_record_replaced_ids_in_internal_data`,
   `_restore_removed_by_collision`, and `_process_removed_individual`.
 
 ## Detection

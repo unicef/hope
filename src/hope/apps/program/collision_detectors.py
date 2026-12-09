@@ -161,7 +161,9 @@ class AbstractCollisionDetector:
             "sanction_list_confirmed_match",
         }
         data = self._get_update_data(individual_source, exclude)
-        self._record_replaced_ids(individual_destination, data, ("country_workspace_id", "originating_id"))
+        self._record_replaced_ids_in_internal_data(
+            individual_destination, data, ("country_workspace_id", "originating_id")
+        )
         self._restore_removed_by_collision(individual_destination, data)
         self._update_biometric_pairs(individual_destination, individual_source)
         # The source still holds the country_workspace_id and originating_id the destination takes over,
@@ -257,7 +259,7 @@ class AbstractCollisionDetector:
             "flex_registrations_record_id",
         }
         data = self._get_update_data(household_source, exclude)
-        self._record_replaced_ids(household_destination, data, ("originating_id",))
+        self._record_replaced_ids_in_internal_data(household_destination, data, ("originating_id",))
         # need to set None because of protected FK
         household_source.head_of_household = None
         household_source.save()
@@ -266,13 +268,15 @@ class AbstractCollisionDetector:
         household_source.delete(soft=False)
         Household.objects.filter(id=household_destination.id).update(**data, head_of_household=head_of_household)
 
-    def _record_replaced_ids(self, destination: models.Model, data: dict[str, Any], fields: tuple[str, ...]) -> None:
+    def _record_replaced_ids_in_internal_data(
+        self, destination: models.Model, data: dict[str, Any], fields: tuple[str, ...]
+    ) -> None:
         """Append the ids the destination held before this collision to internal_data, one entry per collision."""
-        previous = {
-            name: getattr(destination, name)
-            for name in fields
-            if getattr(destination, name) is not None and getattr(destination, name) != data.get(name)
-        }
+        previous = {}
+        for name in fields:
+            value = getattr(destination, name)
+            if value is not None and value != data.get(name):
+                previous[name] = value
         if not previous:
             return
         internal_data = data.get("internal_data", dict(destination.internal_data or {}))
