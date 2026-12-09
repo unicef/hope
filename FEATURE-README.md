@@ -77,3 +77,53 @@ In HOPE we put logic into services. Since biographic deduplication for country w
 2. `src/hope/apps/registration_data/services/deduplication_engine.py` - storing deduplication statistics in both RDI and Individual attributes.
 3. `src/hope/apps/registration_data/tasks/rdi_merge.py` - wire logic in merge.
 4.
+
+## Branch `346504-export-population-to-hde-es`
+
+### Summary
+
+`export_population_to_hde_es` is a one-off management command that copies the merged population of a business area into HDE's biographic Elasticsearch, so new CW registrations are deduplicated against people registered before the BA switched to CW. It writes straight to that ES. It does not call the HDE API and computes no findings.
+
+```
+HDE_ELASTICSEARCH_HOST=https://user:pass@hde-es:9200 HDE_ELASTICSEARCH_PREFIX=<HDE's ELASTICSEARCH_PREFIX> \
+  manage.py export_population_to_hde_es --business-area afghanistan [ukraine ...] [--program abcd] [--dry-run] [--chunk-size 2000]
+```
+
+### Document contract
+
+Follows HDE `apps/biographic/search/index.py` and `schemas.py` on `feature/324-biographic-dedup` (PR #341, not merged).
+
+- Index `{prefix}biographic_{ba_slug}_{program_code}`, one per program, so the command loops over the BA's programs.
+- `_id = "0:{reference_pk}"`, `dataset_id = "0"`, `status = "approved"`. HDE reserves set `0` for documents HOPE writes itself, and `process.rebuild` keeps them.
+- Payload: `given_name`, `family_name`, `full_name`, `middle_name`, `birth_date` (ISO), `phone_no`, `phone_no_alternative` (E164, empty as `""`), `sex`, `relationship`.
+
+### Behaviour
+
+- HDE creates the index, not HOPE. If any program's index is missing, does not map every field the command writes, or maps `dataset_id`/`status` other than as `keyword`, the command stops before writing anything, also when several business areas are given. Writing to a missing index would let ES create it with a dynamic mapping, without HDE's analyzers or similarity script. HDE's mapping is not strict, so a field HDE renamed would be added on write and never read.
+- Population: `Individual.available_objects` (merged, not removed) of `ACTIVE` programs. Programs without a population are skipped and their index is not checked.
+- Withdrawn individuals are exported too. HOPE stores pairs against them and `BusinessArea.deduplication_ignore_withdraw` filters them on read, as in legacy dedup (PR #6552; until this branch has it, the lookup still skips withdrawn individuals).
+- A withdrawn individual releases its `country_workspace_id` (`country_workspace_id_ind_unique_constraint`), so CW can push the same person again and several individuals share one `_id`. They are written in the order HOPE resolves findings in (`_resolve_id_to_hope_pk`: the live one, or else the newest withdrawn one, is written last), so the document kept is the one findings resolve to.
+
+### Blockers / open questions
+
+For HDE. The document contract comes from PR #341, which is not merged and has changed once already (`dataset_id` from `long` to `keyword`).
+
+1. **ID contract.** `reference_pk = country_workspace_id or str(Individual.id)` (`hde_reference_pk`, marked TODO): individuals registered before the BA moved to CW have no CW id and go under their HOPE id, as the help text of HDE `BiographicRecord.reference_pk` describes. HOPE resolves biographic findings by `country_workspace_id` only, so a finding pointing at such an individual is dropped. Needed: HDE confirms this is the contract, then HOPE extends the lookup to HOPE ids (separate PR).
+2. **Index name.** `{ba}` is `BusinessArea.slug`. Is it the slug or the BA code? With a mismatch the command finds no index and stops.
+3. **Program without CW RDIs.** HDE creates the index ("Rebuild index" on `BiographicGroup`) only once the group exists, and the first `create_dataset` creates the group. The population has to be in the index before the first CW set is processed, or that set is not compared against it. How does such a program get its group and index?
+4. **Phone format.** Phones are sent in E164, as in HOPE's own index, and HDE matches them exactly. If CW sends phones to HDE in another format, they will not match. What format do CW payloads use?
+
+Access:
+
+5. Which ES host and user can write to `biographic_*` indexes, can HOPE pods reach that ES, and how is the command run on prod (job or pod)?
+
+Procedure:
+
+6. **Order against the switch to `COUNTRY_WORKSPACE_ONLY`.** Exported before the switch, legacy RDIs merged after the export do not reach HDE. Exported after it, CW individuals merged in between are already in HDE under their set and are exported again as `0:{cw_id}`.
+7. **Per business area or all at once.** The command stops if any program with a population has no index. Will HDE create indexes for every active program of the BAs that move to CW, or should the command skip programs without one?
+
+### For reviewers
+
+1. The export is a snapshot. Later changes in HOPE (withdrawals, grievance updates) do not reach HDE.
+2. Individuals with only `full_name` (empty `given_name`/`family_name`) do not match CW records by name: the query compares `full_name` only when the CW record lacks `given_name` or `family_name`. HOPE's legacy dedup does the same (`deduplicate.py`), but CW sends split names, so these individuals are matched only by birth date, sex and phones. To discuss with HDE.
+3. `*/management/commands/*` is omitted in `.coveragerc`, so patch coverage does not count the command. It is covered by `tests/unit/apps/registration_data/test_export_population_to_hde_es_command.py`.
