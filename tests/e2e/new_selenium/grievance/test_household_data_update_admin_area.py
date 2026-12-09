@@ -7,7 +7,8 @@ pytestmark = pytest.mark.django_db()
 
 
 ADMIN_AREA_FIELD_LABEL = "Household resides in which Admin 2?"
-ADMIN_AREA_OPTION = "Dehsabz-AF0102"
+ADMIN_AREA_VALUE = "AF0102"
+ADMIN_AREA_LABEL = "Dehsabz-AF0102"
 
 
 def test_household_data_update_admin_area_resolves_pcode_to_label(
@@ -38,9 +39,9 @@ def test_household_data_update_admin_area_resolves_pcode_to_label(
     browser.type('textarea[name="description"]', "Admin area update regression #6006")
     browser.select_dropdown_option("householdDataUpdateFields[0].fieldName", ADMIN_AREA_FIELD_LABEL)
 
-    browser.select_dropdown_option("householdDataUpdateFields[0].fieldValue", ADMIN_AREA_OPTION)
+    browser.select_dropdown_option("householdDataUpdateFields[0].fieldValue", ADMIN_AREA_VALUE)
 
     browser.click('button[data-cy="button-submit"]')
 
     browser.wait_for_element_visible('[data-cy="table-cell-new-value"]', timeout=60)
-    browser.assert_text(ADMIN_AREA_OPTION)
+    browser.assert_text(ADMIN_AREA_LABEL)
