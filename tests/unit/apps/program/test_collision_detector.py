@@ -1268,7 +1268,7 @@ def test_detect_individual_collisions_maps_incoming_member_to_population_member_
 ) -> None:
     detector = IdentificationKeyCollisionDetector(program)
 
-    collisions = detector.detect_individual_collisions(source_household[0])
+    collisions = detector.detect_individual_collisions(Household.all_objects.filter(pk=source_household[0].pk))
 
     assert collisions == {source_household[1].id: merge_destination_individual.id}
     merge_destination_individual.refresh_from_db()
@@ -1281,7 +1281,7 @@ def test_detect_individual_collisions_returns_nothing_for_household_without_coll
 ) -> None:
     detector = IdentificationKeyCollisionDetector(program)
 
-    assert detector.detect_individual_collisions(source_household[0]) == {}
+    assert detector.detect_individual_collisions(Household.all_objects.filter(pk=source_household[0].pk)) == {}
 
 
 def test_noop_detector_detects_no_individual_collisions(
@@ -1291,7 +1291,7 @@ def test_noop_detector_detects_no_individual_collisions(
 ) -> None:
     detector = NoopCollisionDetector(program)
 
-    assert detector.detect_individual_collisions(source_household[0]) == {}
+    assert detector.detect_individual_collisions(Household.all_objects.filter(pk=source_household[0].pk)) == {}
 
 
 def test_get_update_data_leaves_out_many_to_many_fields(
@@ -1313,4 +1313,4 @@ def test_abstract_detector_requires_subclass_to_detect_individual_collisions(
     detector = AbstractCollisionDetector(program)
 
     with pytest.raises(NotImplementedError):
-        detector.detect_individual_collisions(source_household[0])
+        detector.detect_individual_collisions(Household.all_objects.filter(pk=source_household[0].pk))

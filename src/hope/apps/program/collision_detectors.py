@@ -24,13 +24,9 @@ class AbstractCollisionDetector:
     def detect_collision(self, household: Household) -> str | None:
         raise NotImplementedError("Subclasses should implement this method")  # pragma: no cover
 
-    def detect_individual_collisions(self, household: Household) -> dict[Any, Any]:
+    def detect_individual_collisions(self, households: QuerySet[Household]) -> dict[Any, Any]:
         """Map each incoming member id to the id of the population member it would overwrite, without merging."""
         raise NotImplementedError("Subclasses should implement this method")
-
-    def detect_individual_collisions_in(self, households: QuerySet[Household]) -> dict[Any, Any]:
-        """detect_individual_collisions for many households at once."""
-        raise NotImplementedError("Subclasses should implement this method")  # pragma: no cover
 
     def _update_roles_in_household(self, household_id_destination: str, roles_by_id: dict[int, str]) -> None:
         """Clean Roles.
@@ -372,10 +368,7 @@ class NoopCollisionDetector(AbstractCollisionDetector):
     def detect_collision(self, household: Household) -> str | None:
         pass
 
-    def detect_individual_collisions(self, household: Household) -> dict[Any, Any]:
-        return {}
-
-    def detect_individual_collisions_in(self, households: QuerySet[Household]) -> dict[Any, Any]:
+    def detect_individual_collisions(self, households: QuerySet[Household]) -> dict[Any, Any]:
         return {}
 
     @atomic
@@ -406,13 +399,7 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
             return None
         return self.unique_identification_keys_dict.get(household.identification_key, None)
 
-    def detect_individual_collisions(self, household: Household) -> dict[Any, Any]:
-        return self._detect_individual_collisions([(household.id, household.identification_key)])
-
-    def detect_individual_collisions_in(self, households: QuerySet[Household]) -> dict[Any, Any]:
-        return self._detect_individual_collisions(households.values_list("id", "identification_key"))
-
-    def _detect_individual_collisions(self, household_keys: Iterable[tuple[Any, str | None]]) -> dict[Any, Any]:
+    def detect_individual_collisions(self, households: QuerySet[Household]) -> dict[Any, Any]:
         """Match members by identification key within each colliding household, as update_household does.
 
         Reads only ids and keys, in two queries whatever the number of households: the population members
@@ -422,7 +409,7 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         index = self.unique_identification_keys_dict or {}
         destination_by_source = {
             str(household_id): destination_id
-            for household_id, key in household_keys
+            for household_id, key in households.values_list("id", "identification_key")
             if key is not None and (destination_id := index.get(key))
         }
         # with no colliding household both filters get an empty __in, which Django answers without a query

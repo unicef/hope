@@ -86,7 +86,7 @@ class DeduplicationEngineService:
         pairs = list(population_duplicates.values_list("id", "individual1_id", "individual2_id"))
         if not pairs:
             return []
-        collisions = rdi.program.collision_detector.detect_individual_collisions_in(
+        collisions = rdi.program.collision_detector.detect_individual_collisions(
             PendingHousehold.objects.filter(registration_data_import=rdi)
         )
         return [
