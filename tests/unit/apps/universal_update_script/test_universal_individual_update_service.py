@@ -82,7 +82,7 @@ def state(poland: Country) -> AreaType:
 
 @pytest.fixture
 def district(poland: Country, state: AreaType) -> AreaType:
-    return AreaType.objects.create(name="District", parent=state, country=poland)
+    return AreaType.objects.create(name="District", parent=state, country=poland, area_level=2)
 
 
 @pytest.fixture
@@ -91,8 +91,8 @@ def admin1(state: AreaType) -> Area:
 
 
 @pytest.fixture
-def admin2(district: AreaType) -> Area:
-    return Area.objects.create(name="Kabul1", area_type=district, p_code="AF1115")
+def admin2(district: AreaType, admin1: Area) -> Area:
+    return Area.objects.create(name="Kabul1", area_type=district, parent=admin1, p_code="AF1115")
 
 
 @pytest.fixture
@@ -1601,3 +1601,137 @@ def test_update_fixed_core_fields_end_to_end(individual: Individual, program: Pr
     assert individual.household.country_origin == poland
     assert individual.household.children_count == 0
     assert individual.household.first_registration_date.date().isoformat() == "2024-06-15"
+
+
+@pytest.fixture
+def subdistrict(poland: Country, district: AreaType) -> AreaType:
+    return AreaType.objects.create(name="Subdistrict", parent=district, country=poland, area_level=3)
+
+
+@pytest.fixture
+def village_area_type(poland: Country, subdistrict: AreaType) -> AreaType:
+    return AreaType.objects.create(name="Village", parent=subdistrict, country=poland, area_level=4)
+
+
+@pytest.fixture
+def admin3(subdistrict: AreaType, admin2: Area) -> Area:
+    return Area.objects.create(name="Kabul1-Sub", area_type=subdistrict, parent=admin2, p_code="AF111501")
+
+
+@pytest.fixture
+def admin4(village_area_type: AreaType, admin3: Area) -> Area:
+    return Area.objects.create(name="Kabul1-Vil", area_type=village_area_type, parent=admin3, p_code="AF11150101")
+
+
+@pytest.fixture
+def other_admin1(state: AreaType) -> Area:
+    return Area.objects.create(name="Herat", area_type=state, p_code="AF22")
+
+
+@pytest.fixture
+def other_admin2(district: AreaType, other_admin1: Area) -> Area:
+    return Area.objects.create(name="Herat1", area_type=district, parent=other_admin1, p_code="AF2215")
+
+
+@override_config(IS_ELASTICSEARCH_ENABLED=True)
+def test_update_admin_hierarchy_four_levels_valid(
+    individual: Individual,
+    program: Program,
+    admin1: Area,
+    admin2: Area,
+    admin3: Area,
+    admin4: Area,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        household_fields=["admin1", "admin2", "admin3", "admin4"],
+    )
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["unicef_id", "admin1", "admin2", "admin3", "admin4"])
+    ws.append([individual.unicef_id, admin1.p_code, admin2.p_code, admin3.p_code, admin4.p_code])
+    buf = BytesIO()
+    wb.save(buf)
+    universal_update.update_file.save("admins_ok.xlsx", ContentFile(buf.getvalue()))
+
+    UniversalIndividualUpdateService(universal_update).execute()
+
+    individual.household.refresh_from_db()
+    assert individual.household.admin1 == admin1
+    assert individual.household.admin2 == admin2
+    assert individual.household.admin3 == admin3
+    assert individual.household.admin4 == admin4
+
+
+def test_update_admin2_rejects_wrong_level(individual: Individual, program: Program, admin1: Area) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin2"])
+    service = UniversalIndividualUpdateService(universal_update)
+
+    errors = service.validate_household_fields((admin1.p_code,), ["admin2"], individual.household, row_index=2)
+
+    assert errors == [f"Row: 2 - Administrative area admin2 with p_code {admin1.p_code} has level 1, expected level 2"]
+
+
+def test_update_admin2_rejects_parent_mismatch_with_incoming_admin1(
+    individual: Individual, program: Program, other_admin1: Area, admin2: Area
+) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin1", "admin2"])
+    service = UniversalIndividualUpdateService(universal_update)
+
+    errors = service.validate_household_fields(
+        (other_admin1.p_code, admin2.p_code), ["admin1", "admin2"], individual.household, row_index=2
+    )
+
+    assert errors == [
+        (
+            f"Row: 2 - Administrative area admin2 ({admin2.p_code}) does not belong to "
+            f"parent admin1 ({other_admin1.p_code})"
+        )
+    ]
+
+
+def test_update_admin2_rejects_parent_mismatch_with_existing_household_admin1(
+    individual: Individual, program: Program, admin1: Area, other_admin2: Area
+) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin2"])
+    service = UniversalIndividualUpdateService(universal_update)
+
+    errors = service.validate_household_fields((other_admin2.p_code,), ["admin2"], individual.household, row_index=2)
+
+    assert errors == [
+        (
+            f"Row: 2 - Administrative area admin2 ({other_admin2.p_code}) does not belong to "
+            f"parent admin1 ({admin1.p_code})"
+        )
+    ]
+
+
+def test_update_admin2_rejects_when_parent_admin1_missing(
+    individual: Individual, program: Program, admin2: Area
+) -> None:
+    individual.household.admin1 = None
+    individual.household.save(update_fields=["admin1"])
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin2"])
+    service = UniversalIndividualUpdateService(universal_update)
+
+    errors = service.validate_household_fields((admin2.p_code,), ["admin2"], individual.household, row_index=2)
+
+    assert errors == [f"Row: 2 - Administrative area admin2 ({admin2.p_code}) requires parent admin1 to be set"]
+
+
+def test_update_admin1_rejects_conflict_with_existing_household_admin2(
+    individual: Individual, program: Program, admin2: Area, other_admin1: Area
+) -> None:
+    individual.household.admin2 = admin2
+    individual.household.save(update_fields=["admin2"])
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin1"])
+    service = UniversalIndividualUpdateService(universal_update)
+
+    errors = service.validate_household_fields((other_admin1.p_code,), ["admin1"], individual.household, row_index=2)
+
+    assert errors == [
+        (
+            f"Row: 2 - Administrative area admin1 ({other_admin1.p_code}) does not match "
+            f"existing child admin2 ({admin2.p_code})"
+        )
+    ]

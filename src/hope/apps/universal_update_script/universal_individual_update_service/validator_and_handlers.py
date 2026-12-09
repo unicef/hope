@@ -99,12 +99,21 @@ def handle_multiselect_field(
     return [item.strip() for item in str(value).split(",") if item.strip()]
 
 
+ADMIN_LEVEL_BY_FIELD: dict[str, int] = {
+    "admin1": 1,
+    "admin2": 2,
+    "admin3": 3,
+    "admin4": 4,
+}
+
+
 def handle_admin_field(
     value: Any, name: str, household: Any, business_area: BusinessArea, program: Program
 ) -> Area | None:
     if value is None or value == "":
         return None
-    return Area.objects.get(p_code=value)
+    countries = business_area.countries.all()
+    return Area.objects.get(p_code=value, area_type__country__in=countries)
 
 
 def validate_admin(
@@ -117,9 +126,85 @@ def validate_admin(
     if value is None or value == "":
         return None
     countries = business_area.countries.all()
-    if not Area.objects.filter(p_code=value, area_type__country__in=countries).exists():
+    area = Area.objects.select_related("area_type").filter(p_code=value, area_type__country__in=countries).first()
+    if area is None:
         return f"Administrative area {name} with p_code {value} not found"
+    expected_level = ADMIN_LEVEL_BY_FIELD.get(name)
+    if expected_level is not None and area.area_type.area_level != expected_level:
+        return (
+            f"Administrative area {name} with p_code {value} has level {area.area_type.area_level}, "
+            f"expected level {expected_level}"
+        )
     return None
+
+
+def _resolve_effective_admin_areas(
+    row_admin_values: dict[str, Any],
+    household: Household,
+    business_area: BusinessArea,
+) -> tuple[dict[int, Area | None], set[int], set[int]]:
+    countries = business_area.countries.all()
+    effective_areas: dict[int, Area | None] = {}
+    updated_levels: set[int] = set()
+    invalid_levels: set[int] = set()
+
+    for field_name, level in ADMIN_LEVEL_BY_FIELD.items():
+        incoming = row_admin_values.get(field_name)
+        if incoming is None or incoming == "":
+            effective_areas[level] = getattr(household, field_name, None)
+            continue
+        updated_levels.add(level)
+        area = (
+            Area.objects.select_related("area_type").filter(p_code=incoming, area_type__country__in=countries).first()
+        )
+        if area is None or area.area_type.area_level != level:
+            invalid_levels.add(level)
+            effective_areas[level] = None
+        else:
+            effective_areas[level] = area
+
+    return effective_areas, updated_levels, invalid_levels
+
+
+def validate_admin_hierarchy(
+    row_admin_values: dict[str, Any],
+    household: Household,
+    business_area: BusinessArea,
+) -> dict[str, str]:
+    """Validate parent-child consistency across admin1..admin4 using effective row + household values."""
+    effective_areas, updated_levels, invalid_levels = _resolve_effective_admin_areas(
+        row_admin_values, household, business_area
+    )
+
+    errors: dict[str, str] = {}
+    for level in (2, 3, 4):
+        parent_level = level - 1
+        if (level not in updated_levels and parent_level not in updated_levels) or (
+            level in invalid_levels or parent_level in invalid_levels
+        ):
+            continue
+        child_area = effective_areas[level]
+        parent_area = effective_areas[parent_level]
+        if child_area is None:
+            continue
+        child_field = f"admin{level}"
+        parent_field = f"admin{parent_level}"
+        if parent_area is None:
+            errors[child_field] = (
+                f"Administrative area {child_field} ({child_area.p_code}) requires parent {parent_field} to be set"
+            )
+        elif child_area.parent_id != parent_area.id:
+            if level in updated_levels:
+                errors[child_field] = (
+                    f"Administrative area {child_field} ({child_area.p_code}) does not belong to "
+                    f"parent {parent_field} ({parent_area.p_code})"
+                )
+            else:
+                errors[parent_field] = (
+                    f"Administrative area {parent_field} ({parent_area.p_code}) does not match "
+                    f"existing child {child_field} ({child_area.p_code})"
+                )
+    return errors
 
 
 FACILITY_ADMIN_P_CODE_COLUMN = "facility_admin_p_code"

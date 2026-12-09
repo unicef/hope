@@ -126,9 +126,9 @@ household_fields: dict[str, tuple[str, Any, Any]] = {
     "address": ("address", validate_string, handle_simple_field),
     "zip_code": ("zip_code", validate_string, handle_simple_field),
     "admin1": ("admin1", validate_admin, handle_admin_field),
-    "admin2": ("admin2", validate_string, handle_admin_field),
-    "admin3": ("admin3", validate_string, handle_admin_field),
-    "admin4": ("admin4", validate_string, handle_admin_field),
+    "admin2": ("admin2", validate_admin, handle_admin_field),
+    "admin3": ("admin3", validate_admin, handle_admin_field),
+    "admin4": ("admin4", validate_admin, handle_admin_field),
     "facility": ("facility", validate_facility, handle_facility_field),
     "size": ("size", validate_positive_integer, handle_integer_field),
     "female_age_group_0_5_count": (

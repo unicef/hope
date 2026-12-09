@@ -27,8 +27,10 @@ from hope.apps.universal_update_script.universal_individual_update_service.all_u
     individual_fields,
 )
 from hope.apps.universal_update_script.universal_individual_update_service.validator_and_handlers import (
+    ADMIN_LEVEL_BY_FIELD,
     FACILITY_ADMIN_P_CODE_COLUMN,
     get_generator_handler,
+    validate_admin_hierarchy,
 )
 from hope.apps.utils.elasticsearch_utils import populate_index
 from hope.models import Account, AccountType, Country, Document, DocumentType, Household, Individual, UniversalUpdate
@@ -98,14 +100,20 @@ class UniversalIndividualUpdateService:
         if self.household_fields is None:
             return []  # pragma: no cover
         errors = []
+        row_admin_values: dict[str, Any] = {}
         for field, (name, validator, _handler) in self.household_fields.items():
             value = row[headers.index(field)]
+            if name in ADMIN_LEVEL_BY_FIELD:
+                row_admin_values[name] = value
             kwargs: dict[str, Any] = {}
             if name == "facility" and FACILITY_ADMIN_P_CODE_COLUMN in headers:
                 kwargs["admin_p_code"] = row[headers.index(FACILITY_ADMIN_P_CODE_COLUMN)]
             error = validator(value, name, Household, self.business_area, self.program, **kwargs)
             if error:
                 errors.append(f"Row: {row_index} - {error}")
+        if row_admin_values:
+            hierarchy_errors = validate_admin_hierarchy(row_admin_values, household, self.business_area)
+            errors.extend(f"Row: {row_index} - {error}" for error in hierarchy_errors.values())
         return errors
 
     def validate_individual_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
