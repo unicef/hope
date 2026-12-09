@@ -8,6 +8,7 @@ from extras.test_utils.factories import (
     BusinessAreaFactory,
     CommunicationMessageFactory,
     FeedbackFactory,
+    GrievanceTicketFactory,
     PartnerFactory,
     PaymentPlanFactory,
     ProgramFactory,
@@ -16,6 +17,7 @@ from extras.test_utils.factories import (
     UserFactory,
 )
 from hope.apps.account.permissions import Permissions
+from hope.apps.grievance.models import GrievanceTicket
 from hope.models import (
     BusinessArea,
     Feedback,
@@ -190,6 +192,20 @@ def rdi_by_anna(program: Program, anna: User) -> RegistrationDataImport:
 @pytest.fixture
 def rdi_by_zed(program: Program, zed: User) -> RegistrationDataImport:
     return RegistrationDataImportFactory(business_area=program.business_area, program=program, imported_by=zed)
+
+
+@pytest.fixture
+def ticket_assigned_to_anna(program: Program, anna: User) -> GrievanceTicket:
+    ticket = GrievanceTicketFactory(business_area=program.business_area, assigned_to=anna)
+    ticket.programs.add(program)
+    return ticket
+
+
+@pytest.fixture
+def ticket_assigned_to_zed(program: Program, zed: User) -> GrievanceTicket:
+    ticket = GrievanceTicketFactory(business_area=program.business_area, assigned_to=zed)
+    ticket.programs.add(program)
+    return ticket
 
 
 def test_target_population_list_orders_created_by_by_user_name(
@@ -422,3 +438,28 @@ def test_registration_data_import_list_orders_imported_by_by_user_name(
     results = response.json()["results"]
     assert results[0]["id"] == str(rdi_by_anna.id)
     assert results[1]["id"] == str(rdi_by_zed.id)
+
+
+def test_grievance_ticket_list_orders_assigned_to_by_user_name(
+    create_user_role_with_permissions: Any,
+    client: Any,
+    user: User,
+    business_area: BusinessArea,
+    program: Program,
+    ticket_assigned_to_zed: GrievanceTicket,
+    ticket_assigned_to_anna: GrievanceTicket,
+) -> None:
+    create_user_role_with_permissions(
+        user, [Permissions.GRIEVANCES_VIEW_LIST_EXCLUDING_SENSITIVE], business_area, program
+    )
+    url = reverse(
+        "api:grievance:grievance-tickets-list",
+        kwargs={"business_area_slug": business_area.slug, "program_code": program.code},
+    )
+
+    response = client.get(url, {"ordering": "assigned_to"})
+
+    assert response.status_code == status.HTTP_200_OK
+    results = response.json()["results"]
+    assert results[0]["id"] == str(ticket_assigned_to_anna.id)
+    assert results[1]["id"] == str(ticket_assigned_to_zed.id)
