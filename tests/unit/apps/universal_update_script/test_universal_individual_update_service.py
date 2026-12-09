@@ -2323,3 +2323,86 @@ def test_handle_update_recalculates_phone_validity_when_phone_fields_updated(
     assert individual.phone_no == "+48501234567"
     assert individual.phone_no_valid is True
     assert individual.phone_no_alternative_valid is False
+
+
+def test_admin_validator_and_handler_fallback_without_validation_context(
+    program: Program,
+    admin1: Area,
+    individual: Individual,
+) -> None:
+    assert validate_admin(admin1.p_code, "admin1", Household, program.business_area, program) is None
+    assert handle_admin_field(admin1.p_code, "admin1", individual.household, program.business_area, program) == admin1
+
+
+def test_pdu_flex_field_handles_missing_pdu_data_and_string_subtype(
+    program: Program,
+    individual: Individual,
+) -> None:
+    FlexibleAttribute.objects.create(
+        name="pdu_no_meta",
+        type=FlexibleAttribute.PDU,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "PDU No Meta"},
+    )
+    pdu_str = PeriodicFieldData.objects.create(
+        subtype=PeriodicFieldData.STRING,
+        number_of_rounds=1,
+        rounds_names=["R1"],
+    )
+    FlexibleAttribute.objects.create(
+        name="pdu_str_field",
+        type=FlexibleAttribute.PDU,
+        pdu_data=pdu_str,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "PDU String"},
+    )
+
+    assert validate_flex_field("raw", "pdu_no_meta", Individual, program.business_area, program) is None
+    assert handle_flex_field(42, "pdu_no_meta", individual, program.business_area, program) == "42"
+    assert handle_flex_field(99, "pdu_str_field", individual, program.business_area, program) == "99"
+
+
+def test_validate_reports_header_errors_household_flex_errors_and_multiple_individuals(
+    individual: Individual,
+    second_member_in_same_household: Individual,
+    program: Program,
+) -> None:
+    FlexibleAttribute.objects.create(
+        name="hh_count",
+        type=FlexibleAttribute.INTEGER,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
+        label={"English(EN)": "HH Count"},
+    )
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        household_flex_fields_fields=["hh_count"],
+    )
+    service = UniversalIndividualUpdateService(universal_update)
+
+    # Household flex field validation error
+    assert service.validate_household_flex_fields(("not_an_int",), ["flex_hh__hh_count"], 2) == [
+        "Row: 2 - not_an_int for column hh_count is not a valid integer"
+    ]
+
+    # Missing required column short-circuits validate()
+    wb_missing = openpyxl.Workbook()
+    ws_missing = wb_missing.active
+    ws_missing.append(["unicef_id"])
+    assert service.validate(ws_missing, ["unicef_id"]) == [
+        "Missing required column header: flex_hh__hh_count",
+    ]
+
+    # Multiple individuals matching same unicef_id
+    wb_multi = openpyxl.Workbook()
+    ws_multi = wb_multi.active
+    headers = ["unicef_id", "flex_hh__hh_count"]
+    ws_multi.append(headers)
+    ws_multi.append([individual.unicef_id, 5])
+    with patch.object(
+        service,
+        "_fetch_individuals_by_unicef_id",
+        return_value={individual.unicef_id: [individual, second_member_in_same_household]},
+    ):
+        assert service.validate(ws_multi, headers) == [
+            f"Row: 2 - Multiple individuals with unicef_id {individual.unicef_id} found"
+        ]

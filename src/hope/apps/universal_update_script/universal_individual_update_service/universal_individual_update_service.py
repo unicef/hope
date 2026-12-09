@@ -199,8 +199,6 @@ class UniversalIndividualUpdateService:
     def _validate_household_fields_dict(
         self, row: tuple[Any, ...], headers: list[str], household: Any
     ) -> dict[str, str]:
-        if self.household_fields is None:
-            return {}
         field_errors: dict[str, str] = {}
         row_admin_values: dict[str, Any] = {}
         for field, (name, validator, _handler) in self.household_fields.items():
