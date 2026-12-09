@@ -434,7 +434,7 @@ class GrievanceTicketGlobalViewSet(
             # The comparison panel renders active_individuals_count per household, and
             # Household.active_individuals is a property, so DRF would otherwise issue one COUNT
             # per rendered household.
-            households = Household.objects.annotate(
+            households = Household.objects.select_related("facility__admin_area").annotate(
                 active_individuals_count_annotated=Count(
                     "individuals",
                     filter=Q(individuals__withdrawn=False, individuals__duplicate=False)
@@ -452,6 +452,12 @@ class GrievanceTicketGlobalViewSet(
             # the loop above already asks for some of these as plain lookups, which would clash
             to_prefetch = [path for path in to_prefetch if path not in annotated_paths]
             to_prefetch += [Prefetch(path, queryset=households) for path in annotated_paths]
+            to_prefetch += [
+                "needs_adjudication_ticket_details__selected_distinct__household__facility__admin_area",
+                "needs_adjudication_ticket_details__selected_individuals__household__facility__admin_area",
+                "needs_adjudication_ticket_details__selected_individuals__households_and_roles__household__facility__admin_area",
+                "needs_adjudication_ticket_details__selected_individual__household__facility__admin_area",
+            ]
 
         if self.action == "list":
             # only the fields get_related_tickets_count reads, mirroring the program-scoped list

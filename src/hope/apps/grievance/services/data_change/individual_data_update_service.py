@@ -24,7 +24,6 @@ from hope.apps.grievance.services.data_change.utils import (
     apply_admin_area_changes,
     cast_flex_fields,
     convert_to_empty_string_if_null,
-    get_admin_area_p_code,
     handle_add_account,
     handle_add_document,
     handle_add_identity,
@@ -39,6 +38,7 @@ from hope.apps.grievance.services.data_change.utils import (
     prepare_edit_identities,
     prepare_previous_documents,
     prepare_previous_identities,
+    resolve_facility,
     save_images,
     to_date_string,
     to_phone_number_str,
@@ -59,6 +59,14 @@ from hope.models import Account, Country, Document, Household, Individual, Indiv
 # core field names picked in the UI that differ from the model attribute they update
 INDIVIDUAL_FIELD_NAME_MAP = {"ind_identification_key": "identification_key"}
 HOUSEHOLD_FIELD_NAME_MAP = {"hh_identification_key": "identification_key"}
+HOUSEHOLD_PREVIOUS_VALUE_PATHS: dict[str, tuple[str, ...]] = {
+    **{field: (field, "p_code") for field in ADMIN_AREA_FIELDS},
+    "facility": ("facility", "name"),
+    "facility_admin_area": ("facility", "admin_area", "p_code"),
+    "country": ("country", "iso_code3"),
+    "country_origin": ("country_origin", "iso_code3"),
+    "currency": ("currency", "code"),
+}
 PEOPLE_UPDATE_HOUSEHOLD_FIELDS = (
     "consent",
     "residence_status",
@@ -76,6 +84,8 @@ PEOPLE_UPDATE_HOUSEHOLD_FIELDS = (
     *ADMIN_AREA_FIELDS,
     "consent_sign",
     "hh_identification_key",
+    "facility",
+    "facility_admin_area",
 )
 
 
@@ -84,18 +94,21 @@ def _validate_identification_key(model: type[Household] | type[Individual], obj:
         raise ValidationError(f"Ticket cannot be closed, identification key {key} is already used in this programme")
 
 
+def _get_nested_value(obj: Any, path: tuple[str, ...]) -> Any:
+    for attribute in path:
+        if obj is None:
+            return None
+        obj = getattr(obj, attribute)
+    return obj
+
+
 def _get_previous_value(individual: Individual, field: str) -> Any:
     if field in PEOPLE_UPDATE_HOUSEHOLD_FIELDS:
         household = individual.household
         if household is None:
             return None
-        if field in ADMIN_AREA_FIELDS:
-            return get_admin_area_p_code(household, field)
-        current_value = getattr(household, HOUSEHOLD_FIELD_NAME_MAP.get(field, field))
-        if field in ("country", "country_origin"):
-            current_value = current_value.iso_code3 if current_value else None
-        elif field == "currency":
-            current_value = current_value.code if current_value else None
+        path = HOUSEHOLD_PREVIOUS_VALUE_PATHS.get(field, (HOUSEHOLD_FIELD_NAME_MAP.get(field, field),))
+        current_value = _get_nested_value(household, path)
     else:
         current_value = getattr(individual, INDIVIDUAL_FIELD_NAME_MAP.get(field, field), None)
     if isinstance(current_value, datetime | date):
@@ -294,6 +307,15 @@ class IndividualDataUpdateService(DataChangeService):
         if hh_approved_data:
             if household is None:
                 raise ValidationError("Individual has no household to update")
+            facility_requested = "facility" in hh_approved_data
+            facility_name = hh_approved_data.pop("facility", None)
+            facility_admin_area = hh_approved_data.pop("facility_admin_area", None)
+            if facility_requested:
+                hh_approved_data["facility"] = resolve_facility(household, facility_name, facility_admin_area)
+            elif facility_admin_area:
+                if household.facility is None:
+                    raise ValidationError("Ticket cannot be closed, the household has no facility to move")
+                hh_approved_data["facility"] = resolve_facility(household, household.facility.name, facility_admin_area)
             if "identification_key" in hh_approved_data:
                 hh_approved_data["identification_key"] = hh_approved_data["identification_key"] or None
                 _validate_identification_key(Household, household, hh_approved_data["identification_key"])
@@ -368,7 +390,7 @@ class IndividualDataUpdateService(DataChangeService):
 
         self._validate_phone_numbers(only_approved_data)
         self._prepare_identification_key(new_individual, only_approved_data)
-        self._update_household_fields(household, only_approved_data)  # type: ignore[arg-type]
+        self._update_household_fields(household, only_approved_data)
 
         # upd Individual
         Individual.objects.filter(id=new_individual.id).update(

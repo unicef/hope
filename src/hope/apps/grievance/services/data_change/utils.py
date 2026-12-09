@@ -35,6 +35,7 @@ from hope.models import (
     Country,
     Document,
     DocumentType,
+    Facility,
     FlexibleAttribute,
     Household,
     Individual,
@@ -50,6 +51,22 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ADMIN_AREA_FIELDS = ("admin1", "admin2", "admin3", "admin4")
+
+
+def resolve_facility(household: Household, name: str | None, admin_area_p_code: str | None) -> Facility | None:
+    if not name:
+        return None
+    facilities = Facility.objects.filter(name=name.upper(), business_area=household.business_area)
+    if admin_area_p_code:
+        facilities = facilities.filter(admin_area__p_code=admin_area_p_code)
+    if len(facilities) != 1:
+        scope = f" in admin area {admin_area_p_code}" if admin_area_p_code else ""
+        raise ValidationError(f"Ticket cannot be closed, {name} does not match exactly one facility{scope}")
+    return facilities[0]
+
+
+def facility_admin_area_p_code(household: Household) -> str | None:
+    return household.facility.admin_area.p_code if household.facility else None
 
 
 def get_admin_area_p_code(household: Household, field_name: str) -> str | None:

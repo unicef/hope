@@ -587,6 +587,8 @@ class IndividualUpdateDataSerializer(serializers.Serializer):
     hh_identification_key = serializers.CharField(
         required=False, allow_blank=True, max_length=255, help_text="People update"
     )
+    facility = serializers.CharField(required=False, allow_blank=True, help_text="People update")
+    facility_admin_area = serializers.CharField(required=False, allow_blank=True, help_text="People update")
 
 
 class PositiveFeedbackTicketExtras(serializers.Serializer):

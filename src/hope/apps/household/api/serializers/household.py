@@ -113,6 +113,8 @@ class HouseholdSimpleSerializer(serializers.ModelSerializer):
     admin2 = AreaSimpleSerializer()
     admin3 = AreaSimpleSerializer()
     admin4 = AreaSimpleSerializer()
+    facility = serializers.CharField(source="facility.name", read_only=True, default="")
+    facility_admin_area = serializers.CharField(source="facility.admin_area.p_code", read_only=True, default="")
     country = serializers.CharField(source="country.name", default="")
     country_origin = serializers.CharField(source="country_origin.name", default="")
     total_cash_received = serializers.DecimalField(max_digits=64, decimal_places=2)
@@ -131,6 +133,8 @@ class HouseholdSimpleSerializer(serializers.ModelSerializer):
             "admin2",
             "admin3",
             "admin4",
+            "facility",
+            "facility_admin_area",
             "first_registration_date",
             "last_registration_date",
             "total_cash_received",
@@ -255,6 +259,8 @@ class HouseholdDetailSerializer(AdminUrlSerializerMixin, serializers.ModelSerial
     residence_status = serializers.CharField(source="get_residence_status_display")
     roles_in_household = serializers.SerializerMethodField()
     facility_name = serializers.CharField(source="facility.name", read_only=True)
+    facility = serializers.CharField(source="facility.name", read_only=True, default="")
+    facility_admin_area = serializers.CharField(source="facility.admin_area.p_code", read_only=True, default="")
 
     class Meta:
         model = Household
@@ -356,6 +362,8 @@ class HouseholdDetailSerializer(AdminUrlSerializerMixin, serializers.ModelSerial
             "program_registration_id",
             "delivered_quantities",
             "facility_name",
+            "facility",
+            "facility_admin_area",
             # for grievance table
             "consent",
             "name_enumerator",

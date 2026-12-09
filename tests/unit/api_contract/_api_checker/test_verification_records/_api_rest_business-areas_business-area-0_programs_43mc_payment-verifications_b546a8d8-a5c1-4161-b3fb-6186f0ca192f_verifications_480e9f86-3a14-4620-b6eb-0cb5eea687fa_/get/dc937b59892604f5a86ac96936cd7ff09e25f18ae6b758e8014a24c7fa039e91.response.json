@@ -357,7 +357,9 @@
                     },
                     "role": "PRIMARY"
                 }
-            ]
+            ],
+            "facility": "",
+            "facility_admin_area": ""
         },
         "delivery_mechanism": null,
         "collector": {
@@ -406,7 +408,9 @@
                 "village": "",
                 "geopoint": null,
                 "import_id": "HH-25-0000.1833",
-                "program_code": "43mc"
+                "program_code": "43mc",
+                "facility": "",
+                "facility_admin_area": ""
             },
             "role": "PRIMARY",
             "relationship": "",
@@ -464,7 +468,9 @@
                         "village": "",
                         "geopoint": null,
                         "import_id": "HH-25-0000.1833",
-                        "program_code": "43mc"
+                        "program_code": "43mc",
+                        "facility": "",
+                        "facility_admin_area": ""
                     },
                     "role": "PRIMARY"
                 }

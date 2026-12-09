@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { LabelizedField } from '@core/LabelizedField';
 import { GrievanceFlexFieldPhotoModal } from '../GrievancesPhotoModals/GrievanceFlexFieldPhotoModal';
 import { GrievanceFlexFieldPhotoModalNewIndividual } from '../GrievancesPhotoModals/GrievanceFlexFieldPhotoModalNewIndividual';
+import { GrievanceIndividualPhotoModal } from '../GrievancesPhotoModals/GrievanceIndividualPhotoModal';
 import type { ReactElement } from 'react';
 import { ResponsiveGrid } from 'src/responsive';
 import { getSelectOneDisplayValue } from '../utils/helpers';
@@ -11,6 +12,7 @@ export interface CurrentValueProps {
   field: {
     name?: string;
     type?: string;
+    isFlexField?: boolean;
     choices?: Array<{
       value: any;
       labelEn?: string;
@@ -51,6 +53,16 @@ export function CurrentValue({
       displayValue = value === null ? '-' : value ? t('Yes') : t('No');
       break;
     case 'IMAGE':
+      if (field.name === 'photo' && !field.isFlexField) {
+        return (
+          <ResponsiveGrid size="quarter">
+            <GrievanceIndividualPhotoModal
+              isCurrent
+              individualId={values?.selectedIndividual?.id || undefined}
+            />
+          </ResponsiveGrid>
+        );
+      }
       return isNewTicket ? (
         <ResponsiveGrid size="quarter">
           <GrievanceFlexFieldPhotoModalNewIndividual

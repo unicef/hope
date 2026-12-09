@@ -219,7 +219,9 @@
                     },
                     "role": "PRIMARY"
                 }
-            ]
+            ],
+            "facility": "",
+            "facility_admin_area": ""
         },
         "delivery_mechanism": null,
         "collector": {
@@ -272,7 +274,9 @@
                 "village": "",
                 "geopoint": null,
                 "import_id": "HH-25-0000.0002",
-                "program_code": "pd2p"
+                "program_code": "pd2p",
+                "facility": "",
+                "facility_admin_area": ""
             },
             "role": "PRIMARY",
             "relationship": "",
@@ -330,7 +334,9 @@
                         "village": "",
                         "geopoint": null,
                         "import_id": "HH-25-0000.0002",
-                        "program_code": "pd2p"
+                        "program_code": "pd2p",
+                        "facility": "",
+                        "facility_admin_area": ""
                     },
                     "role": "PRIMARY"
                 }

@@ -36,6 +36,8 @@ const PEOPLE_UPDATE_HOUSEHOLD_FIELDS = [
   'admin3',
   'admin4',
   'zip_code',
+  'facility',
+  'facility_admin_area',
 ];
 
 export const isPeopleUpdateHouseholdField = (fieldName?: string): boolean =>

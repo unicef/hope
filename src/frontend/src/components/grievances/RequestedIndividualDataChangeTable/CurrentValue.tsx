@@ -18,6 +18,7 @@ export interface CurrentValueProps {
   value;
   individualId?: string;
   fieldName?: string;
+  isClosed?: boolean;
 }
 
 export function CurrentValue({
@@ -25,6 +26,7 @@ export function CurrentValue({
   value,
   individualId,
   fieldName,
+  isClosed,
 }: CurrentValueProps): ReactElement {
   const { t } = useTranslation();
   // Handle core photo field - check both field.name and passed fieldName as fallback
@@ -32,6 +34,11 @@ export function CurrentValue({
     field?.name === 'photo' || (fieldName === 'photo' && !field?.isFlexField);
 
   if (isPhotoField && (field?.type === 'IMAGE' || !field)) {
+    if (isClosed) {
+      return (
+        <>{value ? <GrievanceIndividualPhotoModal photoPath={value} /> : '-'}</>
+      );
+    }
     return (
       <>
         {individualId ? (

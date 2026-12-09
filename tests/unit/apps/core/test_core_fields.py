@@ -10,6 +10,14 @@ from hope.apps.core.field_attributes.core_fields_attributes import (
 from hope.apps.core.field_attributes.fields_types import TYPE_STRING, Scope
 
 
+@pytest.mark.parametrize("field_name", ["photo", "facility", "facility_admin_area"])
+def test_people_data_change_offers_selected_rdi_core_fields(field_name: str) -> None:
+    field = next(field for field in get_core_fields_attributes() if field["name"] == field_name)
+
+    assert Scope.XLSX_PEOPLE in field["scope"]
+    assert Scope.PEOPLE_UPDATE in field["scope"]
+
+
 def test_all_core_fields_have_lookup_attribute():
     fields = get_core_fields_attributes()
 

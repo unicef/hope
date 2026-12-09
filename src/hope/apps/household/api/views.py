@@ -167,6 +167,7 @@ class HouseholdViewSet(
         members = (
             Individual.all_merge_status_objects.filter(id__in=ids)
             .order_by("created_at")
+            .select_related("household__facility__admin_area")
             .prefetch_related(
                 Prefetch(
                     "households_and_roles",
@@ -429,6 +430,7 @@ class IndividualViewSet(
                 "household__admin4",
                 "household__country",
                 "household__country_origin",
+                "household__facility__admin_area",
                 "household__head_of_household",
                 "program",
             )

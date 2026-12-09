@@ -101,6 +101,7 @@ export const individualDataRow = (
           value={currentValue}
           individualId={individual?.id}
           fieldName={row[0]}
+          isClosed={ticket.status === GRIEVANCE_TICKET_STATES.CLOSED}
         />
       </TableCell>
       <TableCell align="left" data-cy="new-value">

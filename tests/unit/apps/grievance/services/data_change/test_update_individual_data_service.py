@@ -17,6 +17,7 @@ from extras.test_utils.factories import (
     CurrencyFactory,
     DocumentFactory,
     DocumentTypeFactory,
+    FacilityFactory,
     FinancialInstitutionFactory,
     GrievanceTicketFactory,
     HouseholdFactory,
@@ -31,7 +32,11 @@ from hope.apps.grievance.services.data_change.individual_data_update_service imp
     _get_previous_value,
 )
 from hope.apps.household.api.caches import get_household_list_program_key, get_individual_list_program_key
-from hope.models import Currency, Document, Individual
+from hope.apps.household.api.serializers.household import (
+    HouseholdDetailSerializer,
+    HouseholdSimpleSerializer,
+)
+from hope.models import Currency, Document, Household, Individual
 
 pytestmark = [
     pytest.mark.usefixtures("mock_elasticsearch"),
@@ -978,3 +983,131 @@ def test_people_update_household_previous_value_is_none_without_household(
 
     with django_assert_num_queries(0):
         assert _get_previous_value(individual, "zip_code") is None
+
+
+@pytest.fixture
+def people_facilities(update_context: dict[str, Any]) -> dict[str, Any]:
+    first_area = AreaFactory(p_code="FAC-A1")
+    second_area = AreaFactory(p_code="FAC-A2")
+    original = FacilityFactory(
+        name="Original Clinic", business_area=update_context["business_area"], admin_area=first_area
+    )
+    replacement = FacilityFactory(
+        name="Replacement Clinic", business_area=update_context["business_area"], admin_area=second_area
+    )
+    moved = FacilityFactory(
+        name="Original Clinic", business_area=update_context["business_area"], admin_area=second_area
+    )
+    household = update_context["household"]
+    household.facility = original
+    household.save(update_fields=["facility"])
+    return {"original": original, "replacement": replacement, "moved": moved}
+
+
+@pytest.mark.parametrize(("field", "expected"), [("facility", "ORIGINAL CLINIC"), ("facility_admin_area", "FAC-A1")])
+def test_people_facility_previous_value_comes_from_household(
+    update_context: dict[str, Any],
+    people_facilities: dict[str, Any],
+    field: str,
+    expected: str,
+    django_assert_num_queries: Any,
+) -> None:
+    individual = Individual.objects.select_related("household__facility__admin_area").get(
+        pk=update_context["individual"].pk
+    )
+
+    with django_assert_num_queries(0):
+        assert _get_previous_value(individual, field) == expected
+
+
+@pytest.mark.parametrize("field", ["facility", "facility_admin_area"])
+def test_people_facility_previous_value_is_none_without_facility(
+    update_context: dict[str, Any], field: str, django_assert_num_queries: Any
+) -> None:
+    individual = Individual.objects.select_related("household__facility__admin_area").get(
+        pk=update_context["individual"].pk
+    )
+
+    with django_assert_num_queries(0):
+        assert _get_previous_value(individual, field) is None
+
+
+def test_update_people_facility_records_household_previous_values(
+    update_context: dict[str, Any], people_facilities: dict[str, Any]
+) -> None:
+    service = IndividualDataUpdateService(
+        update_context["ticket"],
+        {
+            "individual_data_update_issue_type_extras": {
+                "individual_data": {"facility": "Replacement Clinic", "facility_admin_area": "FAC-A2"}
+            }
+        },
+    )
+
+    ticket = service.update()
+
+    assert ticket.individual_data_update_ticket_details.individual_data["facility"] == {
+        "value": "Replacement Clinic",
+        "approve_status": False,
+        "previous_value": "ORIGINAL CLINIC",
+    }
+    assert ticket.individual_data_update_ticket_details.individual_data["facility_admin_area"] == {
+        "value": "FAC-A2",
+        "approve_status": False,
+        "previous_value": "FAC-A1",
+    }
+
+
+@pytest.mark.parametrize("serializer_class", [HouseholdDetailSerializer, HouseholdSimpleSerializer])
+def test_facility_current_values_are_available_in_detail_responses(
+    update_context: dict[str, Any],
+    people_facilities: dict[str, Any],
+    serializer_class: Any,
+    django_assert_num_queries: Any,
+) -> None:
+    household = Household.objects.select_related("facility__admin_area").get(pk=update_context["household"].pk)
+    serializer = serializer_class()
+
+    with django_assert_num_queries(0):
+        assert serializer.fields["facility"].get_attribute(household) == "ORIGINAL CLINIC"
+        assert serializer.fields["facility_admin_area"].get_attribute(household) == "FAC-A1"
+
+
+def test_close_people_update_rejects_admin_area_without_facility(update_context: dict[str, Any]) -> None:
+    details = update_context["ticket"].individual_data_update_ticket_details
+    details.individual_data = {"facility_admin_area": {"value": "FAC-A2", "approve_status": True}}
+    details.save(update_fields=["individual_data"])
+
+    with pytest.raises(ValidationError, match="has no facility to move"):
+        IndividualDataUpdateService(update_context["ticket"], {}).close(update_context["user"])
+
+
+def test_close_people_update_changes_facility_by_name_and_admin_area(
+    update_context: dict[str, Any], people_facilities: dict[str, Any]
+) -> None:
+    details = update_context["ticket"].individual_data_update_ticket_details
+    details.individual_data = {
+        "facility": {"value": "Replacement Clinic", "approve_status": True},
+        "facility_admin_area": {"value": "FAC-A2", "approve_status": True},
+    }
+    details.save(update_fields=["individual_data"])
+
+    IndividualDataUpdateService(update_context["ticket"], {}).close(update_context["user"])
+
+    household = update_context["household"]
+    household.refresh_from_db()
+    assert household.facility == people_facilities["replacement"]
+
+
+def test_close_people_update_moves_facility_to_approved_admin_area(
+    update_context: dict[str, Any], people_facilities: dict[str, Any]
+) -> None:
+    details = update_context["ticket"].individual_data_update_ticket_details
+    details.individual_data = {"facility_admin_area": {"value": "FAC-A2", "approve_status": True}}
+    details.save(update_fields=["individual_data"])
+
+    IndividualDataUpdateService(update_context["ticket"], {}).close(update_context["user"])
+
+    household = update_context["household"]
+    household.refresh_from_db()
+    assert household.facility == people_facilities["moved"]

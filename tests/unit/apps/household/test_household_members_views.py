@@ -1,12 +1,16 @@
 from typing import Any
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 import pytest
 from rest_framework import status
 from rest_framework.reverse import reverse
 
 from extras.test_utils.factories import (
+    AreaFactory,
     BusinessAreaFactory,
+    FacilityFactory,
     HouseholdFactory,
     IndividualFactory,
     IndividualRoleInHouseholdFactory,
@@ -180,6 +184,8 @@ def test_household_members(create_user_role_with_permissions: Any, household_mem
                 "admin2": None,
                 "admin3": None,
                 "admin4": None,
+                "facility": "",
+                "facility_admin_area": "",
                 "first_registration_date": f"{household1.first_registration_date:%Y-%m-%d}",
                 "last_registration_date": f"{household1.last_registration_date:%Y-%m-%d}",
                 "total_cash_received": None,
@@ -216,6 +222,8 @@ def test_household_members(create_user_role_with_permissions: Any, household_mem
                 "admin2": None,
                 "admin3": None,
                 "admin4": None,
+                "facility": "",
+                "facility_admin_area": "",
                 "first_registration_date": f"{household1.first_registration_date:%Y-%m-%d}",
                 "last_registration_date": f"{household1.last_registration_date:%Y-%m-%d}",
                 "total_cash_received": None,
@@ -252,6 +260,8 @@ def test_household_members(create_user_role_with_permissions: Any, household_mem
                 "admin2": None,
                 "admin3": None,
                 "admin4": None,
+                "facility": "",
+                "facility_admin_area": "",
                 "first_registration_date": f"{household2.first_registration_date:%Y-%m-%d}",
                 "last_registration_date": f"{household2.last_registration_date:%Y-%m-%d}",
                 "total_cash_received": None,
@@ -272,3 +282,51 @@ def test_household_members(create_user_role_with_permissions: Any, household_mem
             },
         },
     ]
+
+
+@pytest.fixture
+def household_members_with_facilities(household_members_context: dict[str, Any]) -> dict[str, Any]:
+    business_area = household_members_context["afghanistan"]
+    first_area = AreaFactory(p_code="MEMBER-FAC-1")
+    second_area = AreaFactory(p_code="MEMBER-FAC-2")
+    first_facility = FacilityFactory(name="First Clinic", business_area=business_area, admin_area=first_area)
+    second_facility = FacilityFactory(name="Second Clinic", business_area=business_area, admin_area=second_area)
+    first_household = household_members_context["household1"]
+    second_household = household_members_context["household2"]
+    first_household.facility = first_facility
+    second_household.facility = second_facility
+    first_household.save(update_fields=["facility"])
+    second_household.save(update_fields=["facility"])
+    return household_members_context
+
+
+def test_household_members_facility_fields_do_not_add_per_member_queries(
+    create_user_role_with_permissions: Any, household_members_with_facilities: dict[str, Any]
+) -> None:
+    context = household_members_with_facilities
+    create_user_role_with_permissions(
+        user=context["user"],
+        permissions=[Permissions.POPULATION_VIEW_HOUSEHOLDS_DETAILS],
+        business_area=context["afghanistan"],
+        program=context["program"],
+    )
+    url = reverse(
+        context["members_url_name"],
+        kwargs={
+            "business_area_slug": context["afghanistan"].slug,
+            "program_code": context["program"].code,
+            "pk": str(context["household1"].id),
+        },
+    )
+
+    with CaptureQueriesContext(connection) as queries:
+        response = context["api_client"].get(url)
+
+    assert response.status_code == status.HTTP_200_OK
+    results = response.json()["results"]
+    assert [(item["household"]["facility"], item["household"]["facility_admin_area"]) for item in results] == [
+        ("FIRST CLINIC", "MEMBER-FAC-1"),
+        ("FIRST CLINIC", "MEMBER-FAC-1"),
+        ("SECOND CLINIC", "MEMBER-FAC-2"),
+    ]
+    assert sum('FROM "household_facility"' in query["sql"] for query in queries) == 0
