@@ -108,6 +108,62 @@ describe('RequestedHouseholdDataChange', () => {
     await waitFor(() => expect(getCheckboxes()).toHaveLength(count));
   };
 
+  it.each([1, 2, 3, 4])(
+    'shows and approves Admin %i with its RDI label',
+    async (level) => {
+      const fieldName = `admin${level}`;
+      const label = `Household resides in which Admin ${level}?`;
+      mocked(
+        RestService.restBusinessAreasProgramsHouseholdsRetrieve,
+      ).mockResolvedValue({
+        id: 'hh-1',
+        [fieldName]: { name: `Current Admin ${level}` },
+      });
+      mocked(
+        RestService.restBusinessAreasGrievanceTicketsAllEditHouseholdFieldsAttributesList,
+      ).mockResolvedValue([
+        {
+          name: fieldName,
+          labelEn: label,
+          type: 'SELECT_ONE',
+          isFlexField: false,
+          choices: [{ value: `NEW${level}`, labelEn: `New Admin ${level}` }],
+        },
+      ]);
+
+      renderComponent(
+        makeTicket({
+          [fieldName]: {
+            value: `NEW${level}`,
+            previous_value: `OLD${level}`,
+            approve_status: false,
+          },
+        }),
+      );
+      await waitForRows(1);
+
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText(`Current Admin ${level}`)).toBeTruthy();
+      expect(screen.getByText(`New Admin ${level}`)).toBeTruthy();
+
+      fireEvent.click(getCheckboxes()[0]);
+      fireEvent.click(screen.getByTestId('button-approve'));
+
+      await waitFor(() =>
+        expect(
+          RestService.restBusinessAreasGrievanceTicketsApproveHouseholdDataChangeCreate,
+        ).toHaveBeenCalledWith({
+          businessAreaSlug: 'afghanistan',
+          id: 'ticket-1',
+          formData: {
+            householdApproveData: { [fieldName]: true, roles: [] },
+            flexFieldsApproveData: {},
+          },
+        }),
+      );
+    },
+  );
+
   it('sends approved flex fields in flexFieldsApproveData', async () => {
     renderComponent(
       makeTicket({ flex_fields: { [FLEX_FIELD]: flexFieldChange } }),

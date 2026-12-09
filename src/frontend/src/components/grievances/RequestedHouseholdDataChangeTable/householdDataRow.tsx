@@ -27,7 +27,7 @@ export const householdDataRow = (
   handleSelectBioData,
   household: HouseholdDetail | undefined,
 ): ReactElement => {
-  const fieldName = snakeCase(row[0]);
+  const fieldName = row[0];
   const field = fieldsDict[fieldName];
 
   const isItemSelected = isSelected(fieldName);

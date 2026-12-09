@@ -36,7 +36,7 @@ export const individualDataRow = (
     previousValue: string;
     approveStatus: boolean;
   };
-  const field = fieldsDict[snakeCase(row[0])];
+  const field = fieldsDict[row[0]] ?? fieldsDict[snakeCase(row[0])];
 
   const isCountryFieldName =
     fieldName === 'country' ||
@@ -49,7 +49,7 @@ export const individualDataRow = (
 
   const individualValue = field?.isFlexField
     ? individual?.flexFields[row[0]]
-    : isPeopleUpdateHouseholdField(snakeCase(row[0]))
+    : isPeopleUpdateHouseholdField(field?.name ?? snakeCase(row[0]))
       ? individual?.household?.[camelCase(row[0])]
       : isCountryFieldName
         ? countriesDict[individual?.[camelCase(fieldName)]]

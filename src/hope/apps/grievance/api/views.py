@@ -50,7 +50,7 @@ from hope.apps.core.api.mixins import (
 from hope.apps.core.api.parsers import DictDrfNestedParser
 from hope.apps.core.api.serializers import FieldAttributeSerializer
 from hope.apps.core.field_attributes.core_fields_attributes import FieldFactory
-from hope.apps.core.field_attributes.fields_types import Scope
+from hope.apps.core.field_attributes.fields_types import TYPE_SELECT_ONE, Scope
 from hope.apps.core.utils import check_concurrency_version_in_mutation, sort_by_attr
 from hope.apps.grievance.api.caches import GrievanceTicketListKeyConstructor
 from hope.apps.grievance.api.mixins import (
@@ -123,6 +123,7 @@ from hope.apps.household.const import HEAD, NON_BENEFICIARY
 from hope.apps.utils.exceptions import log_and_raise
 from hope.models import (
     DataCollectingType,
+    Facility,
     FlexibleAttribute,
     Household,
     Individual,
@@ -130,6 +131,43 @@ from hope.models import (
     Program,
     log_create,
 )
+
+
+def _with_facility_admin_area_choices(fields: FieldFactory, business_area_slug: str | None) -> FieldFactory:
+    for field in fields:
+        if field["name"] == "facility":
+            facilities = (
+                Facility.objects.filter(business_area__slug=business_area_slug)
+                .select_related("admin_area")
+                .order_by("name", "admin_area__p_code")
+            )
+            field["type"] = TYPE_SELECT_ONE
+            field["choices"] = [
+                {
+                    "label": {
+                        "English(EN)": f"{facility.name} ({facility.admin_area.p_code})"
+                        if facility.admin_area
+                        else facility.name
+                    },
+                    "value": facility.name,
+                }
+                for facility in facilities
+            ]
+        elif field["name"] == "facility_admin_area":
+            areas = (
+                Facility.objects.filter(business_area__slug=business_area_slug)
+                .exclude(admin_area__p_code__isnull=True)
+                .exclude(admin_area__p_code="")
+                .order_by("admin_area__name", "admin_area__p_code")
+                .values_list("admin_area__name", "admin_area__p_code")
+                .distinct()
+            )
+            field["type"] = TYPE_SELECT_ONE
+            field["choices"] = [
+                {"label": {"English(EN)": f"{name}-{p_code}"}, "value": p_code} for name, p_code in areas
+            ]
+    return fields
+
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -1405,10 +1443,11 @@ class GrievanceTicketGlobalViewSet(
     )
     @action(detail=False, methods=["get"], url_path="all-edit-household-fields-attributes")
     def all_edit_household_fields_attributes(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        fields = (
+        fields = _with_facility_admin_area_choices(
             FieldFactory.from_scope(Scope.HOUSEHOLD_UPDATE)
             .associated_with_household()
-            .apply_business_area(self.business_area_slug)
+            .apply_business_area(self.business_area_slug),
+            self.business_area_slug,
         )
         all_options = list(fields) + list(
             FlexibleAttribute.objects.filter(associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD)
@@ -1426,7 +1465,10 @@ class GrievanceTicketGlobalViewSet(
     )
     @action(detail=False, methods=["get"], url_path="all-edit-people-fields-attributes")
     def all_edit_people_fields_attributes(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        fields = FieldFactory.from_scope(Scope.PEOPLE_UPDATE).apply_business_area(self.business_area_slug)
+        fields = _with_facility_admin_area_choices(
+            FieldFactory.from_scope(Scope.PEOPLE_UPDATE).apply_business_area(self.business_area_slug),
+            self.business_area_slug,
+        )
         all_options = list(fields) + list(
             FlexibleAttribute.objects.filter(
                 associated_with__in=[
