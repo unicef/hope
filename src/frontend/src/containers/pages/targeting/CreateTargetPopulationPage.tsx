@@ -178,13 +178,13 @@ const CreateTargetPopulationPage = (): ReactElement => {
       validationSchema={validationSchema}
       onSubmit={handleSubmit}
     >
-      {({ submitForm, values, setFieldValue, errors }) => {
+      {({ submitForm, values, setFieldValue, errors, isSubmitting }) => {
         return (
           <Form>
             <AutoSubmitFormOnEnter />
             <CreateTargetPopulationHeader
               handleSubmit={submitForm}
-              loading={loadingCreate}
+              loading={loadingCreate || isSubmitting}
               values={values}
               baseUrl={baseUrl}
               permissions={permissions}

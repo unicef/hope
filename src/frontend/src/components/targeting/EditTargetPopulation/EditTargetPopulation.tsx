@@ -272,13 +272,13 @@ const EditTargetPopulation = ({
       validationSchema={validationSchema}
       onSubmit={handleSubmit}
     >
-      {({ values, submitForm, errors, setFieldValue }) => (
+      {({ values, submitForm, errors, setFieldValue, isSubmitting }) => (
         <Form data-cy="edit-target-population-form">
           <AutoSubmitFormOnEnter />
           <EditTargetPopulationHeader
             handleSubmit={submitForm}
             values={values}
-            loading={loadingUpdate}
+            loading={loadingUpdate || isSubmitting}
             baseUrl={baseUrl}
             targetPopulation={paymentPlan}
             data-cy="edit-target-population-header"
