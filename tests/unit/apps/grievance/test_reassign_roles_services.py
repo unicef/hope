@@ -1,5 +1,6 @@
 from typing import Any
 from unittest.mock import MagicMock
+from uuid import UUID
 
 import pytest
 from rest_framework.exceptions import ValidationError
@@ -92,6 +93,17 @@ def alternate_collector_of_household_without_primary(base_context: dict[str, Any
     )
     IndividualRoleInHouseholdFactory(household=household, individual=alternate_collector, role=ROLE_ALTERNATE)
     return alternate_collector
+
+
+@pytest.fixture
+def housemate_sorted_before_head(base_context: dict[str, Any]) -> Individual:
+    return IndividualFactory(
+        id=UUID("00000000-0000-0000-0000-000000000001"),
+        household=base_context["household"],
+        program=base_context["program_one"],
+        business_area=base_context["business_area"],
+        registration_data_import=base_context["household"].registration_data_import,
+    )
 
 
 def test_reassign_roles_on_marking_as_duplicate_individual_service(base_context: dict[str, Any]) -> None:
@@ -371,6 +383,34 @@ def test_reassign_roles_on_marking_as_duplicate_individual_service_reassign_hoh_
     base_context: dict[str, Any],
 ) -> None:
     duplicated_individuals = Individual.objects.filter(id__in=[base_context["primary_collector_individual"].id])
+    role_reassign_data = {
+        ROLE_PRIMARY: {
+            "role": ROLE_PRIMARY,
+            "new_individual": str(base_context["alternate_collector_individual"].id),
+            "household": str(base_context["household"].id),
+            "individual": str(base_context["primary_collector_individual"].id),
+        },
+    }
+    with pytest.raises(ValidationError) as error:
+        reassign_roles_on_marking_as_duplicate_individual_service(
+            role_reassign_data,
+            base_context["user"],
+            duplicated_individuals,
+        )
+    assert (
+        str(error.value.detail[0])
+        == f"Individual {base_context['primary_collector_individual'].unicef_id} is the head of household "
+        f"{base_context['household'].unicef_id}. Choose a new head of household before marking them as duplicate."
+    )
+
+
+def test_reassign_roles_on_marking_as_duplicate_individual_service_hoh_and_housemate_duplicated_names_hoh(
+    base_context: dict[str, Any],
+    housemate_sorted_before_head: Individual,
+) -> None:
+    duplicated_individuals = Individual.objects.filter(
+        id__in=[base_context["primary_collector_individual"].id, housemate_sorted_before_head.id]
+    )
     role_reassign_data = {
         ROLE_PRIMARY: {
             "role": ROLE_PRIMARY,

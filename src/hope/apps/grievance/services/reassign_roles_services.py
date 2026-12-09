@@ -66,8 +66,8 @@ def reassign_roles_on_marking_as_duplicate_individual_service(
             continue
         if str(household_to_check.head_of_household.id) in duplicated_individuals_ids:
             raise ValidationError(
-                f"Individual {individual.unicef_id} is the head of household {household_to_check.unicef_id}. "
-                "Choose a new head of household before marking them as duplicate."
+                f"Individual {household_to_check.head_of_household.unicef_id} is the head of household "
+                f"{household_to_check.unicef_id}. Choose a new head of household before marking them as duplicate."
             )
 
     # check if all households have primary role:
