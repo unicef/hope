@@ -129,7 +129,7 @@ Both endpoints share `AccountLaxSerializer` (`src/hope/api/endpoints/rdi/lax.py`
 - `file` is a `StoredFileField` (`src/hope/api/endpoints/rdi/stored_images.py`), which runs the same checks as `StoredImageField`: a plain relative name, under the RDI's `<year>/<business area slug>/<program code>/` directory, that exists in storage. The directory check stops a token from referencing files of another business area or program. The allowed extensions are `ATTACHMENT_ALLOWED_EXTENSIONS`.
 - The file name also has to start with `CW_` (`CW_FILE_NAME_PREFIX`), the prefix CW gives every file it writes for HOPE. HOPE keeps its own files (exports, supporting documents, imports) in the same directory, so without the prefix a token could attach one of them and expose it through the attachment download. The prefix is checked before the storage is asked, so the error doesn't reveal whether a HOPE file exists.
 - `title` is optional, may be blank and defaults to `""`.
-- Size (`FILE_SIZE_LIMIT`, read with `default_storage.size`) and count (`FILE_LIMIT`) are checked in the serializer too. A bad attachment comes back as a field error: per record in `results` on lax individuals, a 400 for the batch on push people.
+- Size (`FILE_SIZE_LIMIT`) is checked by `StoredFileField` (`max_size`) with the same `default_storage.size` call that confirms the file exists, and count (`FILE_LIMIT`) by the serializer. A bad attachment comes back as a field error: per record in `results` on lax individuals, a 400 for the batch on push people.
 
 `rdi-push-lax-households` carries no accounts. A re-push with the same `originating_id` deletes the old individual, and the delete cascades to its attachment rows. HOPE never deletes the files, so the new rows can point at the same names.
 

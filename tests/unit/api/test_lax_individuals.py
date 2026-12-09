@@ -350,6 +350,29 @@ def test_create_single_individual_account_defaults_to_generic_bank(
     assert account.financial_institution.name == "Generic Bank"
 
 
+def test_create_single_individual_account_without_number_defaults_to_generic_bank(
+    lax_api_client, lax_push_url, bank_account_type, generic_bank
+):
+    individual_data = {
+        "country_workspace_id": "IND001",
+        "full_name": "John Doe",
+        "given_name": "John",
+        "family_name": "Doe",
+        "birth_date": "1990-01-01",
+        "sex": "MALE",
+        "accounts": [{"type": bank_account_type.key}],
+    }
+
+    response = lax_api_client.post(lax_push_url, [individual_data], format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED, str(response.json())
+    assert response.data["accepted"] == 1
+    assert response.data["errors"] == 0
+    account = PendingAccount.objects.get()
+    assert account.number is None
+    assert account.financial_institution.name == "Generic Bank"
+
+
 def test_create_multiple_individuals_success(lax_api_client, lax_push_url):
     individuals_data = [
         {

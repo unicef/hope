@@ -4,6 +4,7 @@ import posixpath
 import re
 from typing import TYPE_CHECKING, Any
 
+from azure.core.exceptions import ResourceNotFoundError
 from django.core.exceptions import ImproperlyConfigured, SuspiciousOperation
 from django.core.files.storage import default_storage
 from django.core.files.utils import validate_file_name
@@ -80,12 +81,14 @@ def _get_file_name_error(
     return None
 
 
-def get_stored_image_error(
+def get_stored_image_error(  # noqa: PLR0913
     file_name: str,
     directory: str,
     max_length: int,
+    *,
     extensions: "Collection[str] | None" = None,
     name_prefix: str = "",
+    max_size: int | None = None,
 ) -> str | None:
     """Return why ``file_name`` can't be used as a reference to a file in the media storage, None if it can.
 
@@ -94,15 +97,20 @@ def get_stored_image_error(
     stored. The storage is asked only after the name is known to belong to ``directory``, so a client can't probe
     for files of other business areas or programs. ``extensions`` lists the allowed lowercase extensions,
     None allows the image types. ``name_prefix`` is required right after the directory, which keeps out
-    the files HOPE stores in the same directory.
+    the files HOPE stores in the same directory. ``max_size`` limits the file size in bytes. A single
+    ``size`` call both confirms the file exists and returns its size.
     """
     if error := _get_file_name_error(file_name, directory, max_length, extensions, name_prefix):
         return error
     try:
-        exists = default_storage.exists(file_name)
+        size = default_storage.size(file_name)
+    except (FileNotFoundError, ResourceNotFoundError):
+        return f"File '{file_name}' does not exist in storage."
     except (SuspiciousOperation, ValueError):
         return f"Invalid file name '{file_name}'."
-    return None if exists else f"File '{file_name}' does not exist in storage."
+    if max_size is not None and size > max_size:
+        return f"File size must be ≤ {max_size // (1024 * 1024)}MB."
+    return None
 
 
 class StoredFileField(serializers.CharField):
@@ -111,7 +119,8 @@ class StoredFileField(serializers.CharField):
     The validated name is returned as a string, ready to be assigned to the model file field given in
     ``model_field``, whose ``max_length`` limits the name. ``extensions`` lists the allowed lowercase
     extensions, None allows the image types. ``name_prefix`` is required at the start of the file name.
-    The serializer context has to provide the allowed directory under ``stored_image_directory``.
+    ``max_size`` limits the file size in bytes. The serializer context has to provide the allowed
+    directory under ``stored_image_directory``.
     """
 
     def __init__(
@@ -120,6 +129,7 @@ class StoredFileField(serializers.CharField):
         model_field: tuple[type[Model], str],
         extensions: "Collection[str] | None",
         name_prefix: str = "",
+        max_size: int | None = None,
         **kwargs: Any,
     ) -> None:
         model, field_name = model_field
@@ -129,6 +139,7 @@ class StoredFileField(serializers.CharField):
         self.file_name_max_length = max_length
         self.extensions = None if extensions is None else frozenset(extensions)
         self.name_prefix = name_prefix
+        self.max_size = max_size
         kwargs.setdefault(
             "help_text",
             "Name of a file in the media storage, relative to the container root, as "
@@ -142,8 +153,9 @@ class StoredFileField(serializers.CharField):
             file_name,
             self.context[STORED_IMAGE_DIRECTORY_CONTEXT_KEY],
             self.file_name_max_length,
-            self.extensions,
-            self.name_prefix,
+            extensions=self.extensions,
+            name_prefix=self.name_prefix,
+            max_size=self.max_size,
         ):
             raise ValidationError(error)
         return file_name

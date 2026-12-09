@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from unittest.mock import MagicMock, patch
 
+from azure.core.exceptions import ResourceNotFoundError
 from django.core.exceptions import ImproperlyConfigured, SuspiciousOperation
 import pytest
 from rest_framework import serializers
@@ -73,7 +74,7 @@ def test_get_stored_image_error_file_outside_the_directory_is_rejected_without_a
         error = get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH)
 
     assert error == f"File name must start with '<year>/{DIRECTORY}'."
-    storage.exists.assert_not_called()
+    storage.size.assert_not_called()
 
 
 @pytest.mark.parametrize("year", ["1999", "2025", "2031"])
@@ -99,7 +100,7 @@ def test_get_stored_image_error_requires_a_year_and_the_directory(file_name: str
         error = get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH)
 
     assert error == f"File name must start with '<year>/{DIRECTORY}'."
-    storage.exists.assert_not_called()
+    storage.size.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -153,7 +154,7 @@ def test_get_stored_image_error_custom_extensions_reject_unlisted_type(file_name
         error = get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH, extensions={"pdf", "xlsx"})
 
     assert error == f"File '{file_name}' is not a supported file type."
-    storage.exists.assert_not_called()
+    storage.size.assert_not_called()
 
 
 def test_get_stored_image_error_name_prefix_accepts_prefixed_name(store_image: Callable[[str], str]) -> None:
@@ -175,7 +176,7 @@ def test_get_stored_image_error_name_prefix_rejects_other_names_without_asking_t
         error = get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH, extensions={"pdf", "xlsx"}, name_prefix="CW_")
 
     assert error == f"File name must start with '<year>/{DIRECTORY}CW_'."
-    storage.exists.assert_not_called()
+    storage.size.assert_not_called()
 
 
 def test_get_stored_image_error_too_long() -> None:
@@ -188,10 +189,45 @@ def test_get_stored_image_error_too_long() -> None:
 @pytest.mark.parametrize("storage_error", [SuspiciousOperation, ValueError])
 @patch("hope.api.endpoints.rdi.stored_images.default_storage")
 def test_get_stored_image_error_storage_rejects_name(mock_storage: MagicMock, storage_error: type[Exception]) -> None:
-    mock_storage.exists.side_effect = storage_error
+    mock_storage.size.side_effect = storage_error
     file_name = f"{PREFIX}x.png"
 
     assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH) == f"Invalid file name '{file_name}'."
+
+
+@pytest.mark.parametrize(
+    "storage_error",
+    [
+        pytest.param(FileNotFoundError, id="file-system"),
+        pytest.param(ResourceNotFoundError, id="azure"),
+    ],
+)
+@patch("hope.api.endpoints.rdi.stored_images.default_storage")
+def test_get_stored_image_error_storage_reports_missing_file(
+    mock_storage: MagicMock, storage_error: type[Exception]
+) -> None:
+    mock_storage.size.side_effect = storage_error
+    file_name = f"{PREFIX}x.png"
+
+    assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH) == f"File '{file_name}' does not exist in storage."
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [
+        pytest.param(10 * 1024 * 1024, None, id="at-the-limit"),
+        pytest.param(10 * 1024 * 1024 + 1, "File size must be ≤ 10MB.", id="over-the-limit"),
+    ],
+)
+@patch("hope.api.endpoints.rdi.stored_images.default_storage")
+def test_get_stored_image_error_max_size(mock_storage: MagicMock, size: int, expected: str | None) -> None:
+    mock_storage.size.return_value = size
+
+    error = get_stored_image_error(
+        f"{PREFIX}CW_ind_1_attachment.pdf", DIRECTORY, MAX_LENGTH, extensions={"pdf"}, max_size=10 * 1024 * 1024
+    )
+
+    assert error == expected
 
 
 def test_stored_image_field_normalizes_the_name(store_image: Callable[[str], str]) -> None:

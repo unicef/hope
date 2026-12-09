@@ -5,7 +5,6 @@ from functools import cached_property, partial
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
-from django.core.files.storage import default_storage
 from django.db.models import Field, Model
 from django.db.transaction import atomic
 from django.http import Http404
@@ -133,6 +132,7 @@ class AccountAttachmentLaxSerializer(serializers.Serializer):
         model_field=(AccountAttachment, "file"),
         extensions=ATTACHMENT_ALLOWED_EXTENSIONS,
         name_prefix=CW_FILE_NAME_PREFIX,
+        max_size=AccountAttachment.FILE_SIZE_LIMIT,
         help_text=(
             "Name of a file in the media storage, relative to the container root, as "
             f"'<year>/<business area slug>/<program code>/{CW_FILE_NAME_PREFIX}<file name>'. "
@@ -141,11 +141,6 @@ class AccountAttachmentLaxSerializer(serializers.Serializer):
         ),
     )
     title = serializers.CharField(max_length=255, allow_blank=True, required=False, default="")
-
-    def validate_file(self, value: str) -> str:
-        if default_storage.size(value) > AccountAttachment.FILE_SIZE_LIMIT:
-            raise ValidationError(f"File size must be ≤ {AccountAttachment.FILE_SIZE_LIMIT // (1024 * 1024)}MB.")
-        return value
 
 
 class AccountLaxSerializer(serializers.ModelSerializer):
@@ -175,7 +170,7 @@ class AccountLaxSerializer(serializers.ModelSerializer):
         attrs = super().validate(attrs)
         if not attrs.get("financial_institution"):
             account_type = attrs["account_type"]
-            number = attrs["number"]
+            number = attrs.get("number")
             attrs["financial_institution"] = FinancialInstitution.get_generic_one(
                 account_type, Account.is_valid_iban(number)
             )
