@@ -34,7 +34,7 @@ from hope.api.endpoints.rdi.stored_images import (
     StoredImageField,
     get_stored_image_directory,
 )
-from hope.api.endpoints.rdi.upload import BirthDateValidator
+from hope.api.endpoints.rdi.upload import MEMBER_WITHOUT_IDENTIFICATION_KEY_ERROR, BirthDateValidator
 from hope.api.utils import CurrencySlugRelatedField, OnUnchangedCode
 from hope.apps.core.api.fields import ScopedSlugRelatedField, UTCDateField
 from hope.apps.household.const import (
@@ -638,6 +638,16 @@ class HouseholdSerializer(ImageFlexFieldsValidationMixin, serializers.ModelSeria
 
         if facility_name and not admin_area:
             raise ValidationError({"facility_admin_area": "This field is required when facility_name is provided."})
+
+        if (
+            attrs.get("identification_key")
+            and PendingIndividual.objects.filter(
+                registration_data_import=self.context["registration_data_import"],
+                unicef_id__in=attrs["members"],
+                identification_key__isnull=True,
+            ).exists()
+        ):
+            raise ValidationError({"members": MEMBER_WITHOUT_IDENTIFICATION_KEY_ERROR})
 
         return attrs
 

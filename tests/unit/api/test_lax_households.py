@@ -119,6 +119,17 @@ def head_of_household(rdi: RegistrationDataImport) -> PendingIndividual:
 
 
 @pytest.fixture
+def keyed_head_of_household(rdi: RegistrationDataImport) -> PendingIndividual:
+    return PendingIndividualFactory(
+        individual_id="IND003",
+        registration_data_import=rdi,
+        program=rdi.program,
+        business_area=rdi.business_area,
+        identification_key="IND-KEY-001",
+    )
+
+
+@pytest.fixture
 def primary_collector(rdi: RegistrationDataImport) -> PendingIndividual:
     return PendingIndividualFactory(
         individual_id="IND002",
@@ -395,7 +406,7 @@ def test_colliding_household_is_saved_as_pending_for_merge(
     api_client: APIClient,
     lax_households_url: str,
     afghanistan_country: Country,
-    head_of_household: PendingIndividual,
+    keyed_head_of_household: PendingIndividual,
     primary_collector: PendingIndividual,
     existing_collision_household: Household,
     rdi: RegistrationDataImport,
@@ -406,9 +417,9 @@ def test_colliding_household_is_saved_as_pending_for_merge(
         "size": 1,
         "consent_sharing": ["UNICEF"],
         "village": "Test Village",
-        "head_of_household_id": head_of_household.unicef_id,
+        "head_of_household_id": keyed_head_of_household.unicef_id,
         "primary_collector_id": primary_collector.unicef_id,
-        "members": [head_of_household.unicef_id],
+        "members": [keyed_head_of_household.unicef_id],
         "identification_key": "COLLISION-KEY-001",
     }
 
@@ -417,8 +428,8 @@ def test_colliding_household_is_saved_as_pending_for_merge(
     assert response.status_code == status.HTTP_201_CREATED, str(response.json())
     assert response.data["accepted"] == 1
     pending_hh = PendingHousehold.objects.get(registration_data_import=rdi, identification_key="COLLISION-KEY-001")
-    head_of_household.refresh_from_db()
-    assert head_of_household.household == pending_hh
+    keyed_head_of_household.refresh_from_db()
+    assert keyed_head_of_household.household == pending_hh
     existing_collision_household.refresh_from_db()
     assert existing_collision_household.village != "Test Village"
     assert not rdi.extra_hh_rdis.exists()
@@ -859,6 +870,35 @@ def test_create_household_with_blank_identification_key_is_rejected(
         "primary_collector_id": primary_collector.unicef_id,
         "members": [head_of_household.unicef_id],
         "identification_key": identification_key,
+    }
+
+    response = api_client.post(lax_households_url, [household_data], format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED, str(response.json())
+    assert response.data["accepted"] == 0
+    assert response.data["errors"] == 1
+    assert not PendingHousehold.objects.filter(registration_data_import=rdi).exists()
+
+
+def test_create_household_with_identification_key_and_member_without_one_is_rejected(
+    api_client: APIClient,
+    lax_households_url: str,
+    afghanistan_country: Country,
+    keyed_head_of_household: PendingIndividual,
+    head_of_household: PendingIndividual,
+    primary_collector: PendingIndividual,
+    rdi: RegistrationDataImport,
+) -> None:
+    household_data = {
+        "country": "AF",
+        "country_origin": "AF",
+        "size": 2,
+        "consent_sharing": ["UNICEF"],
+        "village": "Test Village",
+        "head_of_household_id": keyed_head_of_household.unicef_id,
+        "primary_collector_id": primary_collector.unicef_id,
+        "members": [keyed_head_of_household.unicef_id, head_of_household.unicef_id],
+        "identification_key": "HH-KEY-001",
     }
 
     response = api_client.post(lax_households_url, [household_data], format="json")

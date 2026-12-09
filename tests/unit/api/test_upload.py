@@ -1003,3 +1003,51 @@ def test_upload_household_with_null_identification_key_is_accepted(
     household = PendingHousehold.objects.get(registration_data_import_id=response.json()["id"])
     assert household.identification_key is None
     assert household.head_of_household.identification_key is None
+
+
+def test_upload_household_with_identification_key_and_member_without_one_is_rejected(
+    token_api_client: APIClient,
+    upload_url: str,
+    program: Program,
+    afghanistan_country: None,
+    mock_elasticsearch: None,
+) -> None:
+    payload = {
+        "name": "aaaa",
+        "program": str(program.id),
+        "households": [
+            {
+                "residence_status": "IDP",
+                "village": "village1",
+                "country": "AF",
+                "identification_key": "HH-KEY-001",
+                "members": [
+                    {
+                        "relationship": HEAD,
+                        "role": ROLE_PRIMARY,
+                        "full_name": "John Doe",
+                        "birth_date": "2000-01-01",
+                        "sex": "MALE",
+                        "identification_key": "IND-KEY-001",
+                    },
+                    {
+                        "relationship": SON_DAUGHTER,
+                        "full_name": "Mary Doe",
+                        "birth_date": "2010-01-01",
+                        "sex": "FEMALE",
+                    },
+                ],
+                "size": 2,
+            }
+        ],
+    }
+
+    response = token_api_client.post(upload_url, payload, format="json")
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST, response.json()
+    assert response.json() == {
+        "households": {
+            "Household #1": [{"members": ["Every member needs an identification_key when the household has one."]}]
+        }
+    }
+    assert RegistrationDataImport.objects.count() == 0

@@ -204,6 +204,10 @@ class IndividualSerializer(serializers.ModelSerializer):
         raise ValidationError("Invalid value %s. Check values at %s" % (value, reverse("api:role-list")))
 
 
+# the collision merge matches members by identification_key and fails on a member without one
+MEMBER_WITHOUT_IDENTIFICATION_KEY_ERROR = "Every member needs an identification_key when the household has one."
+
+
 class HouseholdSerializer(serializers.ModelSerializer):
     first_registration_date = serializers.DateTimeField(default=timezone.now)
     last_registration_date = serializers.DateTimeField(default=timezone.now)
@@ -269,6 +273,8 @@ class HouseholdSerializer(serializers.ModelSerializer):
         return ret
 
     def validate(self, attrs: dict) -> dict:
+        if attrs.get("identification_key") and any(not member.get("identification_key") for member in attrs["members"]):
+            raise ValidationError({"members": MEMBER_WITHOUT_IDENTIFICATION_KEY_ERROR})
         return attrs
 
 
