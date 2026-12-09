@@ -75,10 +75,18 @@
             display: flex;
             flex-wrap: wrap;
             gap: 12px;
-            justify-content: flex-end;
+            justify-content: space-between;
         }
         .aeb-confirm-actions .btn {
             padding: 10px 22px;
+        }
+        .aeb-confirm-actions .btn-danger {
+            background: var(--delete-button-bg);
+            color: var(--button-fg);
+        }
+        .aeb-confirm-actions .btn-danger:hover,
+        .aeb-confirm-actions .btn-danger:focus {
+            background: var(--delete-button-hover-bg);
         }
     </style>
 {% endblock extrastyle %}
