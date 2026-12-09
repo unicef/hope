@@ -405,7 +405,7 @@ class CustomOrderingFilter(OrderingFilter):
 
 
 def to_snake_case(camel_case_string: str) -> str:
-    if "_" in camel_case_string:
+    if "_" in camel_case_string or camel_case_string == camel_case_string.lower():
         return camel_case_string
     import re
 

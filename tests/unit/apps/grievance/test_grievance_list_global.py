@@ -887,7 +887,7 @@ def test_all_edit_people_fields_attributes(
 
     data = response.json()
     assert isinstance(data, list)
-    assert len(data) == 49
+    assert len(data) == 52
 
     first_field = data[0]
     assert "id" in first_field
@@ -905,7 +905,9 @@ def test_all_edit_people_fields_attributes(
     assert "birth_date" in field_names
     assert "sex" in field_names
     assert "relationship" in field_names
-    assert {"admin1", "admin2", "admin3", "admin4"}.issubset(field_names)
+    assert {"admin1", "admin2", "admin3", "admin4", "zip_code", "photo", "facility", "facility_admin_area"}.issubset(
+        field_names
+    )
 
 
 def test_all_add_individuals_fields_attributes(

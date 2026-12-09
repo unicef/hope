@@ -1078,7 +1078,7 @@ def test_close_people_update_rejects_admin_area_without_facility(update_context:
     details.individual_data = {"facility_admin_area": {"value": "FAC-A2", "approve_status": True}}
     details.save(update_fields=["individual_data"])
 
-    with pytest.raises(ValidationError, match="has no facility to move"):
+    with pytest.raises(DRFValidationError, match="has no facility to move"):
         IndividualDataUpdateService(update_context["ticket"], {}).close(update_context["user"])
 
 
