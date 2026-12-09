@@ -139,7 +139,9 @@ export function FormikSelectField({
           <MenuItem
             key={each.value ? each.value : each.name || ''}
             value={each.value ? each.value : each.name || ''}
-            data-cy={`select-option-${each.name || each.label || each.value}`}
+            data-cy={`select-option-${
+              each.labelEn || each.name || each.label || each.value
+            }`}
             disabled={each.disabled || false}
           >
             {each.description ? (

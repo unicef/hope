@@ -50,6 +50,8 @@ export function CurrentValue({
         displayValue =
           typeof value === 'object' && value !== null && 'value' in value
             ? value.value
+            : typeof value === 'object' && value !== null && 'name' in value
+              ? value.name
             : value;
     }
   }
