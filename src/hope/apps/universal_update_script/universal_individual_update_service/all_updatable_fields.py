@@ -10,6 +10,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     handle_date_field,
     handle_datetime_field,
     handle_facility_field,
+    handle_flex_field,
     handle_integer_field,
     handle_latin_name_field,
     handle_multiselect_field,
@@ -23,7 +24,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     validate_date,
     validate_email,
     validate_facility,
-    validate_flex_field_string,
+    validate_flex_field,
     validate_latin_name,
     validate_multiselect_choices,
     validate_non_negative_integer,
@@ -284,26 +285,30 @@ household_fields: dict[str, tuple[str, Any, Any]] = {
 
 def get_individual_flex_fields() -> dict[Any, Any]:
     flex_fields_dict = {}
-    for flexible_attribute in FlexibleAttribute.objects.filter(
-        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL
+    for flexible_attribute in (
+        FlexibleAttribute.objects.filter(associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL)
+        .select_related("pdu_data")
+        .prefetch_related("choices")
     ):
         flex_fields_dict[f"flex_ind__{flexible_attribute.name}"] = (
             flexible_attribute.name,
-            validate_flex_field_string,
-            handle_simple_field,
+            validate_flex_field,
+            handle_flex_field,
         )
     return flex_fields_dict
 
 
 def get_household_flex_fields() -> dict[Any, Any]:
     flex_fields_dict = {}
-    for flexible_attribute in FlexibleAttribute.objects.filter(
-        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD
+    for flexible_attribute in (
+        FlexibleAttribute.objects.filter(associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD)
+        .select_related("pdu_data")
+        .prefetch_related("choices")
     ):
         flex_fields_dict[f"flex_hh__{flexible_attribute.name}"] = (
             flexible_attribute.name,
-            validate_flex_field_string,
-            handle_simple_field,
+            validate_flex_field,
+            handle_flex_field,
         )
     return flex_fields_dict
 

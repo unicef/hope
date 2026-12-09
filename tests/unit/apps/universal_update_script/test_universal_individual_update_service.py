@@ -19,17 +19,24 @@ from hope.apps.universal_update_script.universal_individual_update_service.unive
     UniversalIndividualUpdateService,
 )
 from hope.apps.universal_update_script.universal_individual_update_service.validator_and_handlers import (
+    ValidationContext,
     get_generator_handler,
+    handle_admin_field,
     handle_country_field,
     handle_currency_field,
     handle_datetime_field,
+    handle_facility_field,
+    handle_flex_field,
     handle_integer_field,
     handle_multiselect_field,
+    validate_admin,
     validate_birth_date,
     validate_country,
     validate_currency,
     validate_date,
     validate_email,
+    validate_facility,
+    validate_flex_field,
     validate_integer,
     validate_latin_name,
     validate_multiselect_choices,
@@ -51,8 +58,10 @@ from hope.models import (
     Facility,
     FinancialInstitution,
     FlexibleAttribute,
+    FlexibleAttributeChoice,
     Household,
     Individual,
+    PeriodicFieldData,
     Program,
     UniversalUpdate,
 )
@@ -771,6 +780,7 @@ Row: 2 - Invalid currency code TEST String
 Row: 2 - Invalid value TEST String for column sex allowed values are ['MALE', 'FEMALE', 'OTHER', 'NOT_COLLECTED', 'NOT_ANSWERED']
 Row: 2 - TEST String for column birth_date is not a valid date
 Row: 2 - TEST String for column phone_no is not a valid phone number
+Row: 2 - TEST String for column muac is not a valid integer
 Row: 2 - Country not found for field national_id_country_i_c and value TEST String
 Row: 2 - Financial institution ID must be a number for field account__mobile__financial_institution_pk
 """  # noqa
@@ -1735,3 +1745,223 @@ def test_update_admin1_rejects_conflict_with_existing_household_admin2(
             f"existing child admin2 ({admin2.p_code})"
         )
     ]
+
+
+@pytest.fixture
+def flex_attrs_all_types(program: Program) -> dict[str, FlexibleAttribute]:
+    dec_attr = FlexibleAttribute.objects.create(
+        name="score_dec",
+        type=FlexibleAttribute.DECIMAL,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "Score"},
+    )
+    date_attr = FlexibleAttribute.objects.create(
+        name="visit_date",
+        type=FlexibleAttribute.DATE,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "Visit Date"},
+    )
+    one_attr = FlexibleAttribute.objects.create(
+        name="status_one",
+        type=FlexibleAttribute.SELECT_ONE,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "Status"},
+    )
+    many_attr = FlexibleAttribute.objects.create(
+        name="tags_many",
+        type=FlexibleAttribute.SELECT_MANY,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
+        label={"English(EN)": "Tags"},
+    )
+    img_attr = FlexibleAttribute.objects.create(
+        name="photo_flex",
+        type=FlexibleAttribute.IMAGE,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "Photo"},
+    )
+    c1 = FlexibleAttributeChoice.objects.create(list_name="l1", name="opt_a", label={"English(EN)": "A"})
+    c2 = FlexibleAttributeChoice.objects.create(list_name="l1", name="opt_b", label={"English(EN)": "B"})
+    one_attr.choices.add(c1, c2)
+    many_attr.choices.add(c1, c2)
+
+    pdu_dec_data = PeriodicFieldData.objects.create(
+        subtype=PeriodicFieldData.DECIMAL, rounds_names=["R1"], number_of_rounds=1
+    )
+    pdu_dec = FlexibleAttribute.objects.create(
+        name="pdu_dec",
+        type=FlexibleAttribute.PDU,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
+        program=program,
+        pdu_data=pdu_dec_data,
+        label={"English(EN)": "PDU Dec"},
+    )
+    pdu_date_data = PeriodicFieldData.objects.create(
+        subtype=PeriodicFieldData.DATE, rounds_names=["R1"], number_of_rounds=1
+    )
+    pdu_date = FlexibleAttribute.objects.create(
+        name="pdu_date",
+        type=FlexibleAttribute.PDU,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
+        program=program,
+        pdu_data=pdu_date_data,
+        label={"English(EN)": "PDU Date"},
+    )
+    pdu_bool_data = PeriodicFieldData.objects.create(
+        subtype=PeriodicFieldData.BOOL, rounds_names=["R1"], number_of_rounds=1
+    )
+    pdu_bool = FlexibleAttribute.objects.create(
+        name="pdu_bool",
+        type=FlexibleAttribute.PDU,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
+        program=program,
+        pdu_data=pdu_bool_data,
+        label={"English(EN)": "PDU Bool"},
+    )
+    return {
+        "score_dec": dec_attr,
+        "visit_date": date_attr,
+        "status_one": one_attr,
+        "tags_many": many_attr,
+        "photo_flex": img_attr,
+        "pdu_dec": pdu_dec,
+        "pdu_date": pdu_date,
+        "pdu_bool": pdu_bool,
+    }
+
+
+def test_validate_flex_field_handles_all_attribute_types(
+    business_area: object,
+    program: Program,
+    flexible_attribute_individual: FlexibleAttribute,
+    flexible_attribute_household: FlexibleAttribute,
+    flex_attrs_all_types: dict[str, FlexibleAttribute],
+) -> None:
+    assert validate_flex_field(None, "muac", Individual, business_area, program) is None
+    assert validate_flex_field("missing", "nonexistent_attr", Individual, business_area, program) == (
+        "Flex field nonexistent_attr not found"
+    )
+    assert validate_flex_field("pic.jpg", "photo_flex", Individual, business_area, program) == (
+        "Image flex field photo_flex cannot be updated via Universal Update"
+    )
+    assert validate_flex_field("42", "muac", Individual, business_area, program) is None
+    assert validate_flex_field("12.5", "score_dec", Individual, business_area, program) is None
+    assert validate_flex_field(True, "score_dec", Individual, business_area, program) == (
+        "True for column score_dec is not a valid decimal"
+    )
+    assert validate_flex_field("NaN", "score_dec", Individual, business_area, program) == (
+        "NaN for column score_dec is not a valid decimal"
+    )
+    assert validate_flex_field("bad", "score_dec", Individual, business_area, program) == (
+        "bad for column score_dec is not a valid decimal"
+    )
+    assert validate_flex_field("2024-05-01", "visit_date", Individual, business_area, program) is None
+    assert validate_flex_field("bad-date", "visit_date", Individual, business_area, program) == (
+        "bad-date for column visit_date is not a valid date"
+    )
+    assert validate_flex_field("opt_a", "status_one", Individual, business_area, program) is None
+    assert "Invalid value opt_z for column status_one" in (
+        validate_flex_field("opt_z", "status_one", Individual, business_area, program) or ""
+    )
+    assert validate_flex_field("opt_a, opt_b", "tags_many", Household, business_area, program) is None
+    assert validate_flex_field(["opt_a"], "tags_many", Household, business_area, program) is None
+    assert "Invalid value opt_z for column tags_many" in (
+        validate_flex_field("opt_z", "tags_many", Household, business_area, program) or ""
+    )
+    assert validate_flex_field("hello", "eggs", Household, business_area, program) is None
+    assert validate_flex_field("3.14", "pdu_dec", Household, business_area, program) is None
+    assert validate_flex_field("bad", "pdu_dec", Household, business_area, program) == (
+        "bad for column pdu_dec is not a valid decimal"
+    )
+    assert validate_flex_field("2024-05-01", "pdu_date", Household, business_area, program) is None
+    assert validate_flex_field("bad", "pdu_date", Household, business_area, program) == (
+        "bad for column pdu_date is not a valid date"
+    )
+    assert validate_flex_field("TRUE", "pdu_bool", Household, business_area, program) is None
+    assert validate_flex_field("MAYBE", "pdu_bool", Household, business_area, program) == (
+        "MAYBE for column pdu_bool is not a valid boolean allowed values are TRUE or FALSE"
+    )
+
+
+def test_handle_flex_field_casts_all_attribute_types(
+    business_area: object,
+    program: Program,
+    individual: Individual,
+    flexible_attribute_individual: FlexibleAttribute,
+    flexible_attribute_household: FlexibleAttribute,
+    flex_attrs_all_types: dict[str, FlexibleAttribute],
+) -> None:
+    hh = individual.household
+    assert handle_flex_field(None, "flex_ind__muac", individual, business_area, program) is None
+    assert handle_flex_field("raw", "flex_ind__unknown", individual, business_area, program) == "raw"
+    assert handle_flex_field("25", "flex_ind__muac", individual, business_area, program) == 25
+    assert handle_flex_field("12.5", "flex_ind__score_dec", individual, business_area, program) == 12.5
+    assert handle_flex_field("2024-05-01", "flex_ind__visit_date", individual, business_area, program) == "2024-05-01"
+    assert handle_flex_field("opt_a, opt_b", "flex_hh__tags_many", hh, business_area, program) == ["opt_a", "opt_b"]
+    assert handle_flex_field("3.5", "flex_hh__pdu_dec", hh, business_area, program) == 3.5
+    assert handle_flex_field("2024-05-01", "flex_hh__pdu_date", hh, business_area, program) == "2024-05-01"
+    assert handle_flex_field("TRUE", "flex_hh__pdu_bool", hh, business_area, program) is True
+    assert handle_flex_field("NEW", "flex_hh__eggs", hh, business_area, program) == "NEW"
+
+
+def test_validation_context_eliminates_db_queries_in_validators_and_handlers(
+    individual: Individual,
+    program: Program,
+    poland: Country,
+    admin1: Area,
+    facility: Facility,
+    flexible_attribute_individual: FlexibleAttribute,
+    django_assert_num_queries,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        household_fields=["admin1", "country_origin", "facility"],
+        individual_flex_fields_fields=["muac"],
+    )
+    service = UniversalIndividualUpdateService(universal_update)
+
+    with django_assert_num_queries(0):
+        assert (
+            validate_admin(admin1.p_code, "admin1", Household, service.business_area, program, ctx=service.ctx) is None
+        )
+        assert (
+            handle_admin_field(
+                admin1.p_code, "admin1", individual.household, service.business_area, program, ctx=service.ctx
+            )
+            == admin1
+        )
+        assert (
+            validate_country("Poland", "country_origin", Household, service.business_area, program, ctx=service.ctx)
+            is None
+        )
+        assert (
+            handle_country_field(
+                "Poland", "country_origin", individual.household, service.business_area, program, ctx=service.ctx
+            )
+            == poland
+        )
+        assert (
+            validate_facility(
+                facility.name,
+                "facility",
+                Household,
+                service.business_area,
+                program,
+                admin_p_code=admin1.p_code,
+                ctx=service.ctx,
+            )
+            is None
+        )
+        assert (
+            handle_facility_field(
+                facility.name,
+                "facility",
+                individual.household,
+                service.business_area,
+                program,
+                admin_p_code=admin1.p_code,
+                ctx=service.ctx,
+            )
+            == facility
+        )
+        assert validate_flex_field("15", "muac", Individual, service.business_area, program, ctx=service.ctx) is None
+        assert isinstance(service.ctx, ValidationContext)

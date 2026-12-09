@@ -29,11 +29,25 @@ from hope.apps.universal_update_script.universal_individual_update_service.all_u
 from hope.apps.universal_update_script.universal_individual_update_service.validator_and_handlers import (
     ADMIN_LEVEL_BY_FIELD,
     FACILITY_ADMIN_P_CODE_COLUMN,
+    ValidationContext,
     get_generator_handler,
     validate_admin_hierarchy,
 )
 from hope.apps.utils.elasticsearch_utils import populate_index
-from hope.models import Account, AccountType, Country, Document, DocumentType, Household, Individual, UniversalUpdate
+from hope.models import (
+    Account,
+    AccountType,
+    Area,
+    Country,
+    Document,
+    DocumentType,
+    Facility,
+    FinancialInstitution,
+    FlexibleAttribute,
+    Household,
+    Individual,
+    UniversalUpdate,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +103,48 @@ class UniversalIndividualUpdateService:
         self.countries = {country.name: country for country in Country.objects.all()}
         self.delivery_mechanisms_account_types = {at.key: at for at in AccountType.objects.all()}
         self.batch_size = batch_size
+        self.ctx = self._build_validation_context()
+
+    def _build_validation_context(self) -> ValidationContext:
+        areas_by_p_code = {
+            area.p_code: area
+            for area in Area.objects.select_related("area_type").filter(
+                area_type__country__in=self.business_area.countries.all(),
+                p_code__isnull=False,
+            )
+            if area.p_code
+        }
+        facilities_by_key = {
+            (facility.name, facility.admin_area.p_code): facility
+            for facility in Facility.objects.select_related("admin_area").filter(
+                business_area=self.business_area,
+                admin_area__isnull=False,
+            )
+            if facility.admin_area.p_code
+        }
+        financial_institutions_by_id = FinancialInstitution.objects.in_bulk()
+        flex_attributes: dict[tuple[int, str], FlexibleAttribute] = {}
+        flex_choices_by_attr_id: dict[Any, set[str]] = {}
+        selected_ind_flex = set(self.universal_update.individual_flex_fields_fields)
+        selected_hh_flex = set(self.universal_update.household_flex_fields_fields)
+        if selected_ind_flex or selected_hh_flex:
+            for attr in (
+                FlexibleAttribute.objects.filter(name__in=selected_ind_flex | selected_hh_flex)
+                .select_related("pdu_data")
+                .prefetch_related("choices")
+            ):
+                flex_attributes[(attr.associated_with, attr.name)] = attr
+                flex_choices_by_attr_id[attr.id] = {choice.name for choice in attr.choices.all()}
+        return ValidationContext(
+            business_area=self.business_area,
+            program=self.program,
+            areas_by_p_code=areas_by_p_code,
+            countries_by_name=self.countries,
+            facilities_by_key=facilities_by_key,
+            financial_institutions_by_id=financial_institutions_by_id,
+            flex_attributes=flex_attributes,
+            flex_choices_by_attr_id=flex_choices_by_attr_id,
+        )
 
     def print_message(self, text: str) -> None:
         self.universal_update.save_logs(text)
@@ -108,11 +164,11 @@ class UniversalIndividualUpdateService:
             kwargs: dict[str, Any] = {}
             if name == "facility" and FACILITY_ADMIN_P_CODE_COLUMN in headers:
                 kwargs["admin_p_code"] = row[headers.index(FACILITY_ADMIN_P_CODE_COLUMN)]
-            error = validator(value, name, Household, self.business_area, self.program, **kwargs)
+            error = validator(value, name, Household, self.business_area, self.program, ctx=self.ctx, **kwargs)
             if error:
                 errors.append(f"Row: {row_index} - {error}")
         if row_admin_values:
-            hierarchy_errors = validate_admin_hierarchy(row_admin_values, household, self.business_area)
+            hierarchy_errors = validate_admin_hierarchy(row_admin_values, household, self.business_area, ctx=self.ctx)
             errors.extend(f"Row: {row_index} - {error}" for error in hierarchy_errors.values())
         return errors
 
@@ -120,7 +176,7 @@ class UniversalIndividualUpdateService:
         errors = []
         for field, (name, validator, _handler) in self.individual_fields.items():
             value = row[headers.index(field)]
-            error = validator(value, name, Individual, self.business_area, self.program)
+            error = validator(value, name, Individual, self.business_area, self.program, ctx=self.ctx)
             if error:  # pragma: no cover
                 errors.append(f"Row: {row_index} - {error}")
         return errors
@@ -129,7 +185,7 @@ class UniversalIndividualUpdateService:
         errors = []
         for field, (name, validator, _handler) in self.individual_flex_fields.items():
             value = row[headers.index(field)]
-            error = validator(value, name, row, self.business_area, self.program)
+            error = validator(value, name, Individual, self.business_area, self.program, ctx=self.ctx)
             if error:  # pragma: no cover
                 errors.append(f"Row: {row_index} - {error}")
         return errors
@@ -138,7 +194,7 @@ class UniversalIndividualUpdateService:
         errors = []
         for field, (name, validator, _handler) in self.household_flex_fields.items():
             value = row[headers.index(field)]
-            error = validator(value, name, row, self.business_area, self.program)
+            error = validator(value, name, Household, self.business_area, self.program, ctx=self.ctx)
             if error:  # pragma: no cover
                 errors.append(f"Row: {row_index} - {error}")
         return errors
@@ -247,7 +303,7 @@ class UniversalIndividualUpdateService:
             kwargs: dict[str, Any] = {}
             if _name == "facility" and FACILITY_ADMIN_P_CODE_COLUMN in headers:
                 kwargs["admin_p_code"] = row[headers.index(FACILITY_ADMIN_P_CODE_COLUMN)]
-            handled_value = handler(value, field, household, self.business_area, self.program, **kwargs)
+            handled_value = handler(value, field, household, self.business_area, self.program, ctx=self.ctx, **kwargs)
             if self.ignore_empty_values and (handled_value is None or handled_value == ""):
                 continue
             setattr(household, _name, handled_value)
@@ -255,7 +311,7 @@ class UniversalIndividualUpdateService:
     def handle_individual_update(self, row: tuple[Any, ...], headers: list[str], individual: Individual) -> None:
         for field, (_name, _validator, handler) in self.individual_fields.items():
             value = row[headers.index(field)]
-            handled_value = handler(value, field, individual, self.business_area, self.program)
+            handled_value = handler(value, field, individual, self.business_area, self.program, ctx=self.ctx)
             if self.ignore_empty_values and (handled_value is None or handled_value == ""):
                 continue
             setattr(individual, _name, handled_value)
@@ -263,7 +319,7 @@ class UniversalIndividualUpdateService:
     def handle_individual_flex_update(self, row: tuple[Any, ...], headers: list[str], individual: Individual) -> None:
         for field, (name, _validator, handler) in self.individual_flex_fields.items():
             value = row[headers.index(field)]
-            handled_value = handler(value, field, individual, self.business_area, self.program)
+            handled_value = handler(value, field, individual, self.business_area, self.program, ctx=self.ctx)
             if self.ignore_empty_values and (handled_value is None or handled_value == ""):
                 continue
             individual.flex_fields[name] = handled_value
@@ -271,7 +327,7 @@ class UniversalIndividualUpdateService:
     def handle_household_flex_update(self, row: tuple[Any, ...], headers: list[str], household: Household) -> None:
         for field, (name, _validator, handler) in self.household_flex_fields.items():
             value = row[headers.index(field)]
-            handled_value = handler(value, field, household, self.business_area, self.program)
+            handled_value = handler(value, field, household, self.business_area, self.program, ctx=self.ctx)
             if self.ignore_empty_values and (handled_value is None or handled_value == ""):
                 continue
             household.flex_fields[name] = handled_value
