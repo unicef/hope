@@ -1,5 +1,6 @@
 from collections import Counter, defaultdict
 from io import BytesIO
+from itertools import batched
 import logging
 from typing import Any
 from zipfile import BadZipFile
@@ -38,6 +39,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     validate_admin_hierarchy,
 )
 from hope.apps.utils.elasticsearch_utils import populate_index
+from hope.apps.utils.phone import calculate_phone_numbers_validity
 from hope.models import (
     Account,
     AccountType,
@@ -426,6 +428,43 @@ class UniversalIndividualUpdateService:
         cleaned = str(raw_uid).strip()
         return cleaned or None
 
+    def _fetch_individuals_by_unicef_id(self, unicef_ids: list[str]) -> dict[str, list[Individual]]:
+        if not unicef_ids:
+            return {}
+        queryset = (
+            Individual.objects.filter(
+                unicef_id__in=unicef_ids,
+                business_area=self.business_area,
+                program=self.program,
+            )
+            .select_related(
+                "household__currency",
+                "household__admin1",
+                "household__admin2",
+                "household__admin3",
+                "household__admin4",
+                "household__facility__admin_area",
+            )
+            .prefetch_related("documents", "accounts__account_type")
+        )
+        grouped: dict[str, list[Individual]] = defaultdict(list)
+        for individual in queryset:
+            if individual.unicef_id:
+                grouped[individual.unicef_id].append(individual)
+        return grouped
+
+    def _extract_chunk_rows(
+        self,
+        chunk: tuple[tuple[int, tuple[Any, ...]], ...],
+        uid_idx: int,
+    ) -> list[tuple[int, tuple[Any, ...], str]]:
+        chunk_rows: list[tuple[int, tuple[Any, ...], str]] = []
+        for row_index, row in chunk:
+            unicef_id = self._extract_unicef_id(row, uid_idx)
+            if unicef_id is not None:
+                chunk_rows.append((row_index, row, unicef_id))
+        return chunk_rows
+
     def validate(self, sheet: Worksheet, headers: list[str]) -> list[str]:
         header_errors = self.validate_headers(headers)
         if header_errors:
@@ -438,42 +477,39 @@ class UniversalIndividualUpdateService:
         hh_values: dict[tuple[Any, str], list[tuple[int, str]]] = defaultdict(list)
         hh_unicef_ids: dict[Any, str] = {}
 
-        row_index = 1
-        for row in sheet.iter_rows(min_row=2, values_only=True):
-            row_index += 1
-            if (row_index - 2) % self.batch_size == 0:
-                self.print_message(
-                    f"Validating row {row_index - 2} to {min(row_index - 2 + self.batch_size, sheet.max_row - 1)}"
-                    f" Indivduals"
-                )
-            unicef_id = self._extract_unicef_id(row, uid_idx)
-            if unicef_id is None:
-                continue
-            row_numbers_by_uid[unicef_id].append(row_index)
-            individuals_queryset = Individual.objects.filter(
-                unicef_id=unicef_id,
-                business_area=self.business_area,
-                program=self.program,
+        rows_with_index = enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2)
+        for chunk in batched(rows_with_index, self.batch_size, strict=False):
+            first_row_index = chunk[0][0]
+            self.print_message(
+                f"Validating row {first_row_index - 2}"
+                f" to {min(first_row_index - 2 + self.batch_size, sheet.max_row - 1)} Indivduals"
             )
-            if not individuals_queryset.exists():
-                errors.append(f"Row: {row_index} - Individual with unicef_id {unicef_id} not found")
-                continue
-            if individuals_queryset.count() > 1:
-                errors.append(f"Row: {row_index} - Multiple individuals with unicef_id {unicef_id} found")
-                continue
-            individual: Individual = individuals_queryset.first() or Individual()
-            household = individual.household
-            if household is None:
-                errors.append(f"Row: {row_index} - Household not found for individual with unicef_id {unicef_id}")
-                continue
-            hh_unicef_ids[household.id] = household.unicef_id or str(household.id)
-            for col_name in hh_conflict_cols:
-                cell_val = row[headers.index(col_name)]
-                if cell_val is not None and cell_val != "":
-                    hh_values[(household.id, col_name)].append((row_index, self._normalize_conflict_value(cell_val)))
-            field_errors, row_errors = self._validate_row_dict(row, headers, individual, household)
-            errors.extend(f"Row: {row_index} - {error}" for error in field_errors.values())
-            errors.extend(f"Row: {row_index} - {error}" for error in row_errors)
+            chunk_rows = self._extract_chunk_rows(chunk, uid_idx)
+            individuals_by_uid = self._fetch_individuals_by_unicef_id([uid for _, _, uid in chunk_rows])
+            for row_index, row, unicef_id in chunk_rows:
+                row_numbers_by_uid[unicef_id].append(row_index)
+                matched = individuals_by_uid.get(unicef_id, [])
+                if not matched:
+                    errors.append(f"Row: {row_index} - Individual with unicef_id {unicef_id} not found")
+                    continue
+                if len(matched) > 1:
+                    errors.append(f"Row: {row_index} - Multiple individuals with unicef_id {unicef_id} found")
+                    continue
+                individual = matched[0]
+                household = individual.household
+                if household is None:
+                    errors.append(f"Row: {row_index} - Household not found for individual with unicef_id {unicef_id}")
+                    continue
+                hh_unicef_ids[household.id] = household.unicef_id or str(household.id)
+                for col_name in hh_conflict_cols:
+                    cell_val = row[headers.index(col_name)]
+                    if cell_val is not None and cell_val != "":
+                        hh_values[(household.id, col_name)].append(
+                            (row_index, self._normalize_conflict_value(cell_val))
+                        )
+                field_errors, row_errors = self._validate_row_dict(row, headers, individual, household)
+                errors.extend(f"Row: {row_index} - {error}" for error in field_errors.values())
+                errors.extend(f"Row: {row_index} - {error}" for error in row_errors)
 
         errors.extend(self._collect_duplicate_unicef_id_errors(row_numbers_by_uid))
         errors.extend(self._collect_household_conflict_errors(hh_values, hh_unicef_ids))
@@ -606,75 +642,76 @@ class UniversalIndividualUpdateService:
                 single_data_object.update_unique_field()
 
     def handle_update(self, sheet: Worksheet, headers: list[str]) -> list[str]:
-        row_index = 1
-        individual_ids = []
+        individual_ids: list[str] = []
         household_fields_to_update = ["flex_fields"]
         individual_fields_to_update = ["flex_fields"]
         document_fields_to_update = ["document_number", "status", "country"]
         if self.household_fields:
             household_fields_to_update.extend([field for _, (field, _, _) in self.household_fields.items()])
-        if self.individual_fields:
-            individual_fields_to_update.extend([field for _, (field, _, _) in self.individual_fields.items()])
-        individuals_to_update = []
-        households_to_update = []
-        documents_to_update = []
-        documents_to_create = []
+        selected_ind_fields = [field for _, (field, _, _) in self.individual_fields.items()]
+        if selected_ind_fields:
+            individual_fields_to_update.extend(selected_ind_fields)
+        updates_phone = bool({"phone_no", "phone_no_alternative"}.intersection(selected_ind_fields))
+        if updates_phone:
+            individual_fields_to_update.extend(["phone_no_valid", "phone_no_alternative_valid"])
+
+        individuals_to_update: list[Individual] = []
+        households_by_id: dict[Any, Household] = {}
+        documents_to_update: list[Document] = []
+        documents_to_create: list[Document] = []
         uid_idx = headers.index("unicef_id")
-        for row in sheet.iter_rows(min_row=2, values_only=True):
-            row_index += 1
-            if (row_index - 2) % self.batch_size == 0:
-                self.print_message(
-                    f"Updating row {row_index - 2} to {min(row_index - 2 + self.batch_size, sheet.max_row - 1)}"
-                    f" Individuals"
-                )
-            unicef_id = self._extract_unicef_id(row, uid_idx)
-            if unicef_id is None:
-                continue
-            individual = (
-                Individual.objects.select_related("household__currency")
-                .prefetch_related("documents", "accounts")
-                .get(
-                    unicef_id=unicef_id,
-                    business_area=self.business_area,
-                    program=self.program,
-                )
+
+        rows_with_index = enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2)
+        for chunk in batched(rows_with_index, self.batch_size, strict=False):
+            first_row_index = chunk[0][0]
+            self.print_message(
+                f"Updating row {first_row_index - 2}"
+                f" to {min(first_row_index - 2 + self.batch_size, sheet.max_row - 1)} Individuals"
             )
-            individual_ids.append(str(individual.id))
-            household = individual.household
-            if household is None:
-                raise ValueError(f"Household not found for individual with unicef_id {unicef_id}")
-            self.handle_household_update(row, headers, household)
-            self.handle_individual_update(row, headers, individual)
-            self.handle_individual_flex_update(row, headers, individual)
-            self.handle_household_flex_update(row, headers, household)
-            (
-                documents_to_update_part,
-                documents_to_create_part,
-            ) = self.handle_documents_update(row, headers, individual)
-            documents_to_update.extend(documents_to_update_part)
-            documents_to_create.extend(documents_to_create_part)
-            self.handle_account_update(row, headers, individual)
-            households_to_update.append(household)
-            individuals_to_update.append(individual)
-            if len(individuals_to_update) == self.batch_size:
-                self.batch_update(
-                    document_fields_to_update=document_fields_to_update,
-                    documents_to_create=documents_to_create,
-                    documents_to_update=documents_to_update,
-                    household_fields_to_update=household_fields_to_update,
-                    households_to_update=households_to_update,
-                    individual_fields_to_update=individual_fields_to_update,
-                    individuals_to_update=individuals_to_update,
-                )
+            chunk_rows = self._extract_chunk_rows(chunk, uid_idx)
+            individuals_by_uid = self._fetch_individuals_by_unicef_id([uid for _, _, uid in chunk_rows])
+            for _row_index, row, unicef_id in chunk_rows:
+                individual = individuals_by_uid[unicef_id][0]
+                individual_ids.append(str(individual.id))
+                household = individual.household
+                if household is None:
+                    raise ValueError(f"Household not found for individual with unicef_id {unicef_id}")
+                household = households_by_id.setdefault(household.id, household)
+                self.handle_household_update(row, headers, household)
+                self.handle_individual_update(row, headers, individual)
+                if updates_phone:
+                    calculate_phone_numbers_validity(individual)
+                self.handle_individual_flex_update(row, headers, individual)
+                self.handle_household_flex_update(row, headers, household)
+                (
+                    documents_to_update_part,
+                    documents_to_create_part,
+                ) = self.handle_documents_update(row, headers, individual)
+                documents_to_update.extend(documents_to_update_part)
+                documents_to_create.extend(documents_to_create_part)
+                self.handle_account_update(row, headers, individual)
+                individuals_to_update.append(individual)
+                if len(individuals_to_update) == self.batch_size:
+                    self.batch_update(
+                        document_fields_to_update=document_fields_to_update,
+                        documents_to_create=documents_to_create,
+                        documents_to_update=documents_to_update,
+                        household_fields_to_update=household_fields_to_update,
+                        households_to_update=list(households_by_id.values()),
+                        individual_fields_to_update=individual_fields_to_update,
+                        individuals_to_update=individuals_to_update,
+                    )
+                    households_by_id.clear()
         self.batch_update(
             document_fields_to_update=document_fields_to_update,
             documents_to_create=documents_to_create,
             documents_to_update=documents_to_update,
             household_fields_to_update=household_fields_to_update,
-            households_to_update=households_to_update,
+            households_to_update=list(households_by_id.values()),
             individual_fields_to_update=individual_fields_to_update,
             individuals_to_update=individuals_to_update,
         )
+        households_by_id.clear()
         return individual_ids
 
     def batch_update(
@@ -817,17 +854,14 @@ class UniversalIndividualUpdateService:
         try:
             workbook = load_workbook(filename=self.file_path, data_only=True)
         except (BadZipFile, InvalidFileException, OSError):
-            self.print_message("Validation failed")
-            self.print_message("Invalid or corrupted .xlsx file")
+            self.universal_update.save_log_lines(["Validation failed", "Invalid or corrupted .xlsx file"])
             return
         sheet = workbook.active
         headers = [cell.value for cell in sheet[1]]
         if not skip_validation:
             errors = self.validate(sheet, headers)
             if errors:
-                self.print_message("Validation failed")
-                for error in errors:
-                    self.print_message(error)
+                self.universal_update.save_log_lines(["Validation failed", *errors])
                 return
             self.print_message("Validation successful")
         processed_individuals_ids = self.handle_update(sheet, headers)

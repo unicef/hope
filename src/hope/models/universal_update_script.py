@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.postgres.fields import ArrayField
 from django.core.cache import cache
@@ -107,6 +109,13 @@ class UniversalUpdate(
         self.saved_logs = (self.saved_logs or "") + f"{log}\n"
         cache.set(f"{self.id}_logs", self.saved_logs)
         self.save()
+
+    def save_log_lines(self, lines: Sequence[str]) -> None:
+        if not lines:
+            return
+        self.saved_logs = (self.saved_logs or "") + "".join(f"{line}\n" for line in lines)
+        cache.set(f"{self.id}_logs", self.saved_logs)
+        self.save(update_fields=["saved_logs"])
 
     def clear_logs(self) -> None:
         self.saved_logs = ""

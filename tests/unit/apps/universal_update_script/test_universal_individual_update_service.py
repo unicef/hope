@@ -2187,3 +2187,139 @@ def test_validate_wrapper_methods_and_missing_individual_or_household(
     assert service.validate(ws_no_hh, headers) == [
         f"Row: 2 - Household not found for individual with unicef_id {individual.unicef_id}"
     ]
+
+
+def test_save_log_lines_writes_in_single_query_and_skips_empty(
+    program: Program,
+    django_assert_num_queries,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program)
+    universal_update.clear_logs()
+
+    with django_assert_num_queries(0):
+        universal_update.save_log_lines([])
+    assert universal_update.saved_logs == ""
+
+    with django_assert_num_queries(1):
+        universal_update.save_log_lines(["Validation failed", "Row: 2 - Bad", "Row: 3 - Worse"])
+
+    universal_update.refresh_from_db()
+    assert universal_update.saved_logs == "Validation failed\nRow: 2 - Bad\nRow: 3 - Worse\n"
+
+
+def test_validate_batches_individual_lookups_and_handles_blank_chunk(
+    individual: Individual,
+    second_member_in_same_household: Individual,
+    program: Program,
+    django_assert_num_queries,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        individual_fields=["given_name"],
+        household_fields=["address"],
+    )
+    service = UniversalIndividualUpdateService(universal_update, batch_size=100)
+    headers = ["unicef_id", "given_name", "address"]
+
+    wb_blank = openpyxl.Workbook()
+    ws_blank = wb_blank.active
+    ws_blank.append(headers)
+    ws_blank.append([None, "Ignored", "Ignored"])
+    assert service.validate(ws_blank, headers) == []
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([individual.unicef_id, "Alice", "Street 1"])
+    ws.append([second_member_in_same_household.unicef_id, "Bob", "Street 1"])
+
+    # 1 save_logs progress + 1 batched Individual select_related + 2 prefetches (documents, accounts) = 4 queries
+    with django_assert_num_queries(4):
+        assert service.validate(ws, headers) == []
+
+
+def test_handle_update_merges_multi_member_household_updates_without_blank_overwrite(
+    individual: Individual,
+    second_member_in_same_household: Individual,
+    program: Program,
+    flexible_attribute_household: FlexibleAttribute,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        individual_fields=["given_name"],
+        household_fields=["address", "returnee"],
+        household_flex_fields_fields=["eggs"],
+    )
+    service = UniversalIndividualUpdateService(universal_update, batch_size=100)
+    headers = ["unicef_id", "given_name", "address", "returnee", "flex_hh__eggs"]
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([individual.unicef_id, "FirstUpdated", "Merged Street", None, "yes"])
+    ws.append([second_member_in_same_household.unicef_id, "SecondUpdated", None, "TRUE", None])
+
+    recorded_household_batches: list[int] = []
+    original_bulk_update = Household.objects.bulk_update
+
+    def spy_bulk_update(objs, fields, **kwargs):
+        if objs:
+            recorded_household_batches.append(len(objs))
+        return original_bulk_update(objs, fields, **kwargs)
+
+    with (
+        patch.object(Household.objects, "bulk_update", side_effect=spy_bulk_update),
+        patch(
+            "hope.apps.universal_update_script.universal_individual_update_service"
+            ".universal_individual_update_service.populate_index"
+        ),
+    ):
+        processed_ids = service.handle_update(ws, headers)
+
+    assert len(processed_ids) == 2
+    assert recorded_household_batches == [1]
+
+    individual.refresh_from_db()
+    second_member_in_same_household.refresh_from_db()
+    household = individual.household
+    household.refresh_from_db()
+
+    assert individual.given_name == "FirstUpdated"
+    assert second_member_in_same_household.given_name == "SecondUpdated"
+    assert household.address == "Merged Street"
+    assert household.returnee is True
+    assert household.flex_fields["eggs"] == "yes"
+
+
+def test_handle_update_recalculates_phone_validity_when_phone_fields_updated(
+    individual: Individual,
+    program: Program,
+) -> None:
+    individual.phone_no = "+48501234567"
+    individual.phone_no_valid = False
+    individual.phone_no_alternative = "not-a-phone"
+    individual.phone_no_alternative_valid = True
+    individual.save(update_fields=["phone_no", "phone_no_valid", "phone_no_alternative", "phone_no_alternative_valid"])
+
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        individual_fields=["phone_no"],
+    )
+    service = UniversalIndividualUpdateService(universal_update)
+    headers = ["unicef_id", "phone_no"]
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([individual.unicef_id, "+48501234567"])
+
+    with patch(
+        "hope.apps.universal_update_script.universal_individual_update_service"
+        ".universal_individual_update_service.populate_index"
+    ):
+        service.handle_update(ws, headers)
+
+    individual.refresh_from_db()
+    assert individual.phone_no == "+48501234567"
+    assert individual.phone_no_valid is True
+    assert individual.phone_no_alternative_valid is False
