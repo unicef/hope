@@ -86,6 +86,9 @@ def _process_generic_import(registration_data_import_id: str, import_data_id: st
 
         parser = XlsxSomaliaParser(business_area=business_area)
         parser.parse(import_data.file.path)
+        if parser.errors:
+            _handle_validation_errors(import_data, rdi, parser.errors, logger)
+            return
 
         importer = Importer(
             registration_data_import=rdi,

@@ -377,6 +377,7 @@ def assert_base_grievance_data(
             "name": program.name,
             "status": program.status,
             "screen_beneficiary": program.screen_beneficiary,
+            "is_social_worker_program": program.is_social_worker_program,
         }
     ]
 

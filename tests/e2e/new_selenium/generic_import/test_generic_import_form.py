@@ -187,7 +187,7 @@ def test_user_without_generic_import_permission_is_denied(
         browser.assert_element_absent("#generic-import-form")
 
 
-def test_import_with_missing_columns_imports_nothing(login: HopeTestBrowser, somalia_program: Program) -> None:
+def test_import_with_missing_columns_fails_import(login: HopeTestBrowser, somalia_program: Program) -> None:
     login.open(GENERIC_IMPORT_URL)
     select_business_area_and_program(login, "Somalia", SOMALIA_PROGRAM_NAME)
     login.choose_file(FILE_INPUT, helper_file(INVALID_FILE_NAME))
@@ -198,9 +198,8 @@ def test_import_with_missing_columns_imports_nothing(login: HopeTestBrowser, som
     assert "Generic Import" in alert_text
     rdi = RegistrationDataImport.objects.get(program=somalia_program, name__contains="Generic Import")
     assert rdi.name in alert_text
-    # The parser's missing column errors are not reported, so the empty import ends as IN_REVIEW.
-    assert rdi.status == RegistrationDataImport.IN_REVIEW, rdi.error_message
-    assert (rdi.number_of_households, rdi.number_of_individuals) == (0, 0)
+    assert rdi.status == RegistrationDataImport.IMPORT_ERROR
+    assert "Missing required columns" in rdi.error_message
     assert not Household.all_merge_status_objects.filter(registration_data_import=rdi).exists()
     assert not Individual.all_merge_status_objects.filter(registration_data_import=rdi).exists()
 

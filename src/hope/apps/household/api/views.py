@@ -400,7 +400,7 @@ class IndividualViewSet(
     def get_queryset_list(self) -> QuerySet:
         qs = super().get_queryset()
         return (
-            qs.select_related("household", "household__admin2", "program")
+            qs.select_related("household", "household__admin2", "program__data_collecting_type")
             .prefetch_related("program__sanction_lists")
             .order_by("created_at")
             .prefetch_related(
@@ -491,7 +491,7 @@ class IndividualGlobalViewSet(
         return (
             super()
             .get_queryset()
-            .select_related("household", "household__admin2", "program")
+            .select_related("household", "household__admin2", "program__data_collecting_type")
             .prefetch_related("program__sanction_lists")
             .order_by("created_at")
             .prefetch_related(

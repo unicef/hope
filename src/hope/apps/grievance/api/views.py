@@ -186,6 +186,7 @@ class GrievanceTicketViewSet(
                 # the path prefetches both levels: programs for the serializer's get_programs,
                 # sanction_lists for Program.screen_beneficiary (one exists() per program per row without it).
                 "programs__sanction_lists",
+                "programs__data_collecting_type",
                 *to_prefetch,
                 Prefetch(
                     "linked_tickets",
@@ -477,6 +478,7 @@ class GrievanceTicketGlobalViewSet(
                 # the path prefetches both levels: programs for the serializer's get_programs,
                 # sanction_lists for Program.screen_beneficiary (one exists() per program per row without it).
                 "programs__sanction_lists",
+                "programs__data_collecting_type",
                 *to_prefetch,
                 # feeds TicketNeedsAdjudicationDetails.documents_no_longer_conflict() (can_close_as_unique)
                 "needs_adjudication_ticket_details__golden_records_individual__documents__type",
