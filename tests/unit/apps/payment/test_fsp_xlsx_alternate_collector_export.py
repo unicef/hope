@@ -503,7 +503,7 @@ def test_account_headers_come_from_the_collector_the_payment_is_made_to(
     assert snapshot_data["alternate_collector"]["account_data"]["wallet_provider"] == ALTERNATE_WALLET_PROVIDER
 
     with django_assert_num_queries(1):
-        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(payment_plan)
+        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(payment_plan.eligible_payments)
 
     assert sorted(headers) == expected_headers
 
@@ -517,7 +517,7 @@ def test_account_headers_come_from_the_alternate_collector_when_only_they_have_a
     assert snapshot_data["alternate_collector"]["account_data"]["number"] == ALTERNATE_ACCOUNT_NUMBER
 
     with django_assert_num_queries(1):
-        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(payment_plan)
+        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(payment_plan.eligible_payments)
 
     assert sorted(headers) == ALTERNATE_ACCOUNT_HEADERS
 
@@ -554,7 +554,7 @@ def test_account_headers_of_a_plan_paying_both_collector_types_include_every_pay
     mixed_payees_plan, django_assert_num_queries
 ):
     with django_assert_num_queries(1):
-        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(mixed_payees_plan)
+        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(mixed_payees_plan.eligible_payments)
 
     assert headers == MIXED_PLAN_ACCOUNT_HEADERS
 
@@ -591,6 +591,8 @@ def test_account_headers_keep_the_fixed_account_columns_last_when_only_a_later_p
     assert later_account_data["number"] == PRIMARY_ACCOUNT_NUMBER
 
     with django_assert_num_queries(1):
-        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(required_fields_plan)
+        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(
+            required_fields_plan.eligible_payments
+        )
 
     assert headers == REQUIRED_FIELDS_PLAN_ACCOUNT_HEADERS

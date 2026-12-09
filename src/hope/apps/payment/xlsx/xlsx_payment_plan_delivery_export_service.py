@@ -66,6 +66,7 @@ class XlsxPaymentPlanDeliveryExportService(XlsxExportBaseService):
         fsp_xlsx_template_id: str | None = None,
         shared_lookups: dict | None = None,
         fsp_extra_fields_headers: list[str] | None = None,
+        account_fields_headers: list[str] | None = None,
     ):
         self.batch_size = 2000
         self.payment_plan = payment_plan
@@ -79,7 +80,11 @@ class XlsxPaymentPlanDeliveryExportService(XlsxExportBaseService):
         self.allow_export_fsp_auth_code = self.payment_plan.is_payment_gateway_and_all_sent_to_fsp
         self.fsp_xlsx_template_id = fsp_xlsx_template_id
         self.fsp_xlsx_template: FinancialServiceProviderXlsxTemplate | None = None
-        self.account_fields_headers = self.get_account_fields_headers(self.payment_plan)
+        self.account_fields_headers = (
+            account_fields_headers
+            if account_fields_headers is not None
+            else self.get_account_fields_headers(self.payment_plan.eligible_payments)
+        )
         self.add_accounts_fields = False
         self.header_list = []
         self.template_columns = []
@@ -165,13 +170,13 @@ class XlsxPaymentPlanDeliveryExportService(XlsxExportBaseService):
             Payment.objects.bulk_update(to_update, ["order_number", "token_number"])
 
     @staticmethod
-    def get_account_fields_headers(payment_plan: PaymentPlan) -> list[str]:
-        # Payees can hold accounts with different fields, so collect the account_data keys of all of them:
-        # the first payee's keys as they are, then the keys later payees add except the fixed ones, which
-        # go last unless the first payee already placed them.
+    def get_account_fields_headers(payments: QuerySet[Payment]) -> list[str]:
+        # Payees can hold accounts with different fields, so collect the account_data keys of all the given
+        # payments' payees: the first payee's keys as they are, then the keys later payees add except the fixed
+        # ones, which go last unless the first payee already placed them.
         # Use values_list to avoid Payment instances with deferred fields (N+1 on parent_id).
         snapshot_data_qs = (
-            payment_plan.eligible_payments.filter(
+            payments.filter(
                 Q(household_snapshot__snapshot_data__primary_collector__has_key="account_data")
                 | Q(household_snapshot__snapshot_data__alternate_collector__has_key="account_data")
             )
@@ -208,7 +213,7 @@ class XlsxPaymentPlanDeliveryExportService(XlsxExportBaseService):
             headers.update(core_fields or ())
             headers.update(flex_fields or ())
             headers.update(document_types or ())
-        headers.update(cls.get_account_fields_headers(payment_plan))
+        headers.update(cls.get_account_fields_headers(payment_plan.eligible_payments))
         return frozenset(headers)
 
     def open_workbook(self, title: str) -> tuple[Workbook, Worksheet]:
