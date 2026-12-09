@@ -10,6 +10,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import JSONField, Q, QuerySet
+from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from model_utils.models import UUIDModel
@@ -281,4 +282,4 @@ class User(AbstractUser, SecurityMixin, NaturalKeyModel, UUIDModel):
             # Optimize JOIN queries between User and Partner in permissions methods
             models.Index(fields=["partner", "id"], name="idx_user_partner_id"),
         ]
-        ordering = ("id",)
+        ordering = (Lower("first_name"), Lower("last_name"), Lower("email"))
