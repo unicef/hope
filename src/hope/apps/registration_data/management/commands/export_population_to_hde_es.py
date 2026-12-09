@@ -163,10 +163,13 @@ class Command(BaseCommand):
         return mismatches
 
     def _population(self, program: Program) -> QuerySet[Individual]:
+        # Several individuals can share a CW id (withdrawing releases it); the last one written keeps the `_id`.
+        # `_resolve_id_to_hope_pk` uses the same order to pick one individual per CW id.
+        # So ES keeps the data of the same individual that HOPE links the findings to.
         return (
-            Individual.available_objects.filter(program=program, withdrawn=False)
+            Individual.available_objects.filter(program=program)
             .only("id", "country_workspace_id", "birth_date", *TEXT_FIELDS, *PHONE_FIELDS)
-            .order_by("id")
+            .order_by("-withdrawn", "created_at", "id")
         )
 
     def _actions(

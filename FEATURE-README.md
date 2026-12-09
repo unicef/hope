@@ -100,7 +100,9 @@ Follows HDE `apps/biographic/search/index.py` and `schemas.py` on `feature/324-b
 ### Behaviour
 
 - HDE creates the index, not HOPE. If any program's index is missing, does not map every field the command writes, or maps `dataset_id`/`status` other than as `keyword`, the command stops before writing anything, also when several business areas are given. Writing to a missing index would let ES create it with a dynamic mapping, without HDE's analyzers or similarity script. HDE's mapping is not strict, so a field HDE renamed would be added on write and never read.
-- Population: `Individual.available_objects` (merged, not removed) of `ACTIVE` programs, without withdrawn individuals. Withdrawn individuals can share a `country_workspace_id` with a live one and would overwrite its `_id`. Programs without a population are skipped and their index is not checked.
+- Population: `Individual.available_objects` (merged, not removed) of `ACTIVE` programs. Programs without a population are skipped and their index is not checked.
+- Withdrawn individuals are exported too. HOPE stores pairs against them and `BusinessArea.deduplication_ignore_withdraw` filters them on read, as in legacy dedup (PR #6552; until this branch has it, the lookup still skips withdrawn individuals).
+- A withdrawn individual releases its `country_workspace_id` (`country_workspace_id_ind_unique_constraint`), so CW can push the same person again and several individuals share one `_id`. They are written in the order HOPE resolves findings in (`_resolve_id_to_hope_pk`: the live one, or else the newest withdrawn one, is written last), so the document kept is the one findings resolve to.
 
 ### Blockers / open questions
 

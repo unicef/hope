@@ -1,5 +1,5 @@
 from collections.abc import Generator
-from datetime import date
+from datetime import UTC, date, datetime
 from io import StringIO
 from typing import Any
 from unittest import mock
@@ -127,8 +127,50 @@ def not_exported_individuals(program: Program) -> list[Individual]:
             business_area=program.business_area, program=program, rdi_merge_status=MergeStatusModel.PENDING
         ),
         IndividualFactory(business_area=program.business_area, program=program, is_removed=True),
-        IndividualFactory(business_area=program.business_area, program=program, withdrawn=True),
     ]
+
+
+@pytest.fixture
+def withdrawn_individual(program: Program) -> Individual:
+    return IndividualFactory(business_area=program.business_area, program=program, withdrawn=True)
+
+
+@pytest.fixture
+def live_and_withdrawn_sharing_cw_id(program: Program) -> None:
+    # The live individual is the oldest, so only `withdrawn` can put it last.
+    live = IndividualFactory(
+        business_area=program.business_area, program=program, country_workspace_id="cw-17", given_name="Live"
+    )
+    withdrawn = IndividualFactory(
+        business_area=program.business_area,
+        program=program,
+        country_workspace_id="cw-17",
+        given_name="Withdrawn",
+        withdrawn=True,
+    )
+    Individual.all_objects.filter(pk=live.pk).update(created_at=datetime(2024, 1, 1, tzinfo=UTC))
+    Individual.all_objects.filter(pk=withdrawn.pk).update(created_at=datetime(2025, 1, 1, tzinfo=UTC))
+
+
+@pytest.fixture
+def withdrawn_sharing_cw_id(program: Program) -> None:
+    # The newer one is created first, so insertion order cannot put it last.
+    newer = IndividualFactory(
+        business_area=program.business_area,
+        program=program,
+        country_workspace_id="cw-17",
+        given_name="Newer",
+        withdrawn=True,
+    )
+    older = IndividualFactory(
+        business_area=program.business_area,
+        program=program,
+        country_workspace_id="cw-17",
+        given_name="Older",
+        withdrawn=True,
+    )
+    Individual.all_objects.filter(pk=newer.pk).update(created_at=datetime(2025, 6, 1, tzinfo=UTC))
+    Individual.all_objects.filter(pk=older.pk).update(created_at=datetime(2025, 1, 1, tzinfo=UTC))
 
 
 @pytest.fixture
@@ -182,7 +224,7 @@ def test_export_uses_country_workspace_id_as_reference_pk_when_set(
     assert [(action["_id"], action["_source"]["reference_pk"]) for action in written_actions] == [("0:cw-17", "cw-17")]
 
 
-def test_export_skips_pending_removed_and_withdrawn_individuals(
+def test_export_skips_pending_and_removed_individuals(
     es_client: mock.MagicMock,
     written_actions: list[dict],
     individual: Individual,
@@ -191,6 +233,36 @@ def test_export_skips_pending_removed_and_withdrawn_individuals(
     call_command("export_population_to_hde_es", business_areas=["afghanistan"])
 
     assert [action["_source"]["reference_pk"] for action in written_actions] == [str(individual.id)]
+
+
+def test_export_writes_withdrawn_individual(
+    es_client: mock.MagicMock, written_actions: list[dict], withdrawn_individual: Individual
+) -> None:
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+
+    assert [action["_source"]["reference_pk"] for action in written_actions] == [str(withdrawn_individual.id)]
+
+
+def test_export_writes_live_individual_last_when_withdrawn_one_shares_its_cw_id(
+    es_client: mock.MagicMock, written_actions: list[dict], live_and_withdrawn_sharing_cw_id: None
+) -> None:
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+
+    assert [(action["_id"], action["_source"]["given_name"]) for action in written_actions] == [
+        ("0:cw-17", "Withdrawn"),
+        ("0:cw-17", "Live"),
+    ]
+
+
+def test_export_writes_newest_withdrawn_individual_last_when_withdrawn_ones_share_cw_id(
+    es_client: mock.MagicMock, written_actions: list[dict], withdrawn_sharing_cw_id: None
+) -> None:
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+
+    assert [(action["_id"], action["_source"]["given_name"]) for action in written_actions] == [
+        ("0:cw-17", "Older"),
+        ("0:cw-17", "Newer"),
+    ]
 
 
 def test_export_of_several_business_areas_writes_each_population_to_its_index(
