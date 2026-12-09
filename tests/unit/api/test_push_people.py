@@ -16,7 +16,7 @@ from extras.test_utils.factories.household import DocumentTypeFactory
 from extras.test_utils.factories.program import ProgramFactory
 from extras.test_utils.factories.registration_data import RegistrationDataImportFactory
 from hope.api.endpoints.rdi.push_people import PeopleUploadMixin, PushPeopleSerializer
-from hope.api.endpoints.rdi.stored_images import get_stored_image_directory
+from hope.api.endpoints.rdi.stored_files import get_stored_file_directory
 from hope.apps.core.utils import IDENTIFICATION_TYPE_TO_KEY_MAPPING
 from hope.apps.household.const import (
     DISABLED,
@@ -489,7 +489,7 @@ def test_push_single_person_with_a_retired_currency_is_rejected(
 
 @pytest.fixture
 def file_directory(business_area, program) -> str:
-    return get_stored_image_directory(business_area.slug, program.code)
+    return get_stored_file_directory(business_area.slug, program.code)
 
 
 @pytest.fixture

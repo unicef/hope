@@ -28,13 +28,13 @@ from hope.api.endpoints.rdi.cw_ids import (
     existing_cw_ids,
 )
 from hope.api.endpoints.rdi.mixin import HouseholdUploadMixin
-from hope.api.endpoints.rdi.stored_images import (
+from hope.api.endpoints.rdi.stored_files import (
     CW_FILE_NAME_PREFIX,
-    STORED_IMAGE_DIRECTORY_CONTEXT_KEY,
+    STORED_FILE_DIRECTORY_CONTEXT_KEY,
     ImageFlexFieldsValidationMixin,
     StoredFileField,
     StoredImageField,
-    get_stored_image_directory,
+    get_stored_file_directory,
 )
 from hope.api.endpoints.rdi.upload import BirthDateValidator
 from hope.api.utils import CurrencySlugRelatedField, OnUnchangedCode
@@ -324,8 +324,8 @@ class CreateLaxBaseView(HOPEAPIBusinessAreaView, HandleFlexFieldsMixin):
         return self.selected_rdi.program
 
     @cached_property
-    def _stored_image_directory(self) -> str:
-        return get_stored_image_directory(self.selected_business_area.slug, self._rdi_program.code)
+    def _stored_file_directory(self) -> str:
+        return get_stored_file_directory(self.selected_business_area.slug, self._rdi_program.code)
 
 
 class CreateLaxIndividuals(CreateLaxBaseView):
@@ -496,7 +496,7 @@ class CreateLaxIndividuals(CreateLaxBaseView):
                         "get_image_flex_fields": partial(
                             self.get_image_flex_fields, FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL
                         ),
-                        STORED_IMAGE_DIRECTORY_CONTEXT_KEY: self._stored_image_directory,
+                        STORED_FILE_DIRECTORY_CONTEXT_KEY: self._stored_file_directory,
                     },
                 )
 
@@ -695,7 +695,7 @@ class CreateLaxHouseholds(CreateLaxBaseView, HouseholdUploadMixin):
                     "get_image_flex_fields": partial(
                         self.get_image_flex_fields, FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD
                     ),
-                    STORED_IMAGE_DIRECTORY_CONTEXT_KEY: self._stored_image_directory,
+                    STORED_FILE_DIRECTORY_CONTEXT_KEY: self._stored_file_directory,
                 },
             )
             if serializer.is_valid():

@@ -18,11 +18,11 @@ from hope.api.endpoints.rdi.common import (
 from hope.api.endpoints.rdi.cw_ids import duplicated_cw_ids, existing_cw_ids
 from hope.api.endpoints.rdi.lax import AccountLaxSerializer, DocumentSerializerLax
 from hope.api.endpoints.rdi.mixin import AccountMixin, DocumentMixin
-from hope.api.endpoints.rdi.stored_images import (
-    STORED_IMAGE_DIRECTORY_CONTEXT_KEY,
+from hope.api.endpoints.rdi.stored_files import (
+    STORED_FILE_DIRECTORY_CONTEXT_KEY,
     ImageFlexFieldsValidationMixin,
     StoredImageField,
-    get_stored_image_directory,
+    get_stored_file_directory,
 )
 from hope.api.endpoints.rdi.upload import BirthDateValidator
 from hope.api.utils import CurrencySlugRelatedField, OnUnchangedCode
@@ -300,7 +300,7 @@ class PushPeopleToRDIView(HOPEAPIBusinessAreaView, PeopleUploadMixin, HOPEAPIVie
             context={
                 "business_area": self.selected_business_area,
                 "get_image_flex_fields": lambda: self.image_flex_field_names,
-                STORED_IMAGE_DIRECTORY_CONTEXT_KEY: get_stored_image_directory(
+                STORED_FILE_DIRECTORY_CONTEXT_KEY: get_stored_file_directory(
                     self.selected_business_area.slug, self.selected_rdi.program.code
                 ),
             },

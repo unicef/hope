@@ -6,20 +6,20 @@ from django.core.exceptions import ImproperlyConfigured, SuspiciousOperation
 import pytest
 from rest_framework import serializers
 
-from hope.api.endpoints.rdi.stored_images import (
-    STORED_IMAGE_DIRECTORY_CONTEXT_KEY,
+from hope.api.endpoints.rdi.stored_files import (
+    STORED_FILE_DIRECTORY_CONTEXT_KEY,
     StoredFileField,
     StoredImageField,
     clean_image_flex_fields,
-    get_stored_image_directory,
-    get_stored_image_error,
-    normalize_stored_image_name,
+    get_stored_file_directory,
+    get_stored_file_error,
+    normalize_stored_file_name,
 )
 from hope.models import AccountAttachment, PendingIndividual
 
 DIRECTORY = "afghanistan/ab12/"
 PREFIX = f"2025/{DIRECTORY}"
-CONTEXT = {STORED_IMAGE_DIRECTORY_CONTEXT_KEY: DIRECTORY}
+CONTEXT = {STORED_FILE_DIRECTORY_CONTEXT_KEY: DIRECTORY}
 MAX_LENGTH = 100
 PHOTO_MAX_LENGTH = PendingIndividual._meta.get_field("photo").max_length
 
@@ -32,8 +32,8 @@ class AttachmentSerializer(serializers.Serializer):
     file = StoredFileField(model_field=(AccountAttachment, "file"), extensions={"pdf", "xlsx"}, name_prefix="CW_")
 
 
-def test_get_stored_image_directory_is_business_area_slug_and_program_code() -> None:
-    assert get_stored_image_directory("afghanistan", "ab12") == "afghanistan/ab12/"
+def test_get_stored_file_directory_is_business_area_slug_and_program_code() -> None:
+    assert get_stored_file_directory("afghanistan", "ab12") == "afghanistan/ab12/"
 
 
 @pytest.mark.parametrize(
@@ -43,45 +43,45 @@ def test_get_stored_image_directory_is_business_area_slug_and_program_code() -> 
         ("a b/c", "x.y", "a_b_c/x_y/"),
     ],
 )
-def test_get_stored_image_directory_sanitizes_the_segments_like_hope_uploads(
+def test_get_stored_file_directory_sanitizes_the_segments_like_hope_uploads(
     business_area_slug: str, program_code: str, expected: str
 ) -> None:
-    assert get_stored_image_directory(business_area_slug, program_code) == expected
+    assert get_stored_file_directory(business_area_slug, program_code) == expected
 
 
-def test_normalize_stored_image_name_strips_whitespace_and_leading_slash() -> None:
-    assert normalize_stored_image_name(" /2025/afghanistan/ab12/x.png ") == "2025/afghanistan/ab12/x.png"
+def test_normalize_stored_file_name_strips_whitespace_and_leading_slash() -> None:
+    assert normalize_stored_file_name(" /2025/afghanistan/ab12/x.png ") == "2025/afghanistan/ab12/x.png"
 
 
-def test_get_stored_image_error_existing_file(store_image: Callable[[str], str]) -> None:
+def test_get_stored_file_error_existing_file(store_image: Callable[[str], str]) -> None:
     file_name = store_image(f"{PREFIX}CW_ind_1_photo.png")
 
-    assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH) is None
+    assert get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH) is None
 
 
-def test_get_stored_image_error_missing_file() -> None:
+def test_get_stored_file_error_missing_file() -> None:
     file_name = f"{PREFIX}missing.png"
 
-    assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH) == f"File '{file_name}' does not exist in storage."
+    assert get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH) == f"File '{file_name}' does not exist in storage."
 
 
-def test_get_stored_image_error_file_outside_the_directory_is_rejected_without_asking_the_storage(
+def test_get_stored_file_error_file_outside_the_directory_is_rejected_without_asking_the_storage(
     store_image: Callable[[str], str],
 ) -> None:
     file_name = store_image("2025/other-area/zz99/CW_ind_1_photo.png")
 
-    with patch("hope.api.endpoints.rdi.stored_images.default_storage") as storage:
-        error = get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH)
+    with patch("hope.api.endpoints.rdi.stored_files.default_storage") as storage:
+        error = get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH)
 
     assert error == f"File name must start with '<year>/{DIRECTORY}'."
     storage.size.assert_not_called()
 
 
 @pytest.mark.parametrize("year", ["1999", "2025", "2031"])
-def test_get_stored_image_error_accepts_any_year(store_image: Callable[[str], str], year: str) -> None:
+def test_get_stored_file_error_accepts_any_year(store_image: Callable[[str], str], year: str) -> None:
     file_name = store_image(f"{year}/{DIRECTORY}CW_ind_1_photo.png")
 
-    assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH) is None
+    assert get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH) is None
 
 
 @pytest.mark.parametrize(
@@ -95,9 +95,9 @@ def test_get_stored_image_error_accepts_any_year(store_image: Callable[[str], st
         "2025/afghanistan/ab123/CW_ind_1_photo.png",
     ],
 )
-def test_get_stored_image_error_requires_a_year_and_the_directory(file_name: str) -> None:
-    with patch("hope.api.endpoints.rdi.stored_images.default_storage") as storage:
-        error = get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH)
+def test_get_stored_file_error_requires_a_year_and_the_directory(file_name: str) -> None:
+    with patch("hope.api.endpoints.rdi.stored_files.default_storage") as storage:
+        error = get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH)
 
     assert error == f"File name must start with '<year>/{DIRECTORY}'."
     storage.size.assert_not_called()
@@ -116,13 +116,13 @@ def test_get_stored_image_error_requires_a_year_and_the_directory(file_name: str
         "2025/afghanistan/ab12/x\x00.png",
     ],
 )
-def test_get_stored_image_error_invalid_file_name(file_name: str) -> None:
-    assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH) == f"Invalid file name '{file_name}'."
+def test_get_stored_file_error_invalid_file_name(file_name: str) -> None:
+    assert get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH) == f"Invalid file name '{file_name}'."
 
 
-def test_get_stored_image_error_not_an_image() -> None:
+def test_get_stored_file_error_not_an_image() -> None:
     assert (
-        get_stored_image_error(f"{PREFIX}x.exe", DIRECTORY, MAX_LENGTH)
+        get_stored_file_error(f"{PREFIX}x.exe", DIRECTORY, MAX_LENGTH)
         == f"File '{PREFIX}x.exe' is not a supported image type."
     )
 
@@ -134,12 +134,12 @@ def test_get_stored_image_error_not_an_image() -> None:
         pytest.param(f"{PREFIX}CW_ind_1_attachment.XLSX", id="xlsx-uppercase"),
     ],
 )
-def test_get_stored_image_error_custom_extensions_accept_listed_type(
+def test_get_stored_file_error_custom_extensions_accept_listed_type(
     store_image: Callable[[str], str], file_name: str
 ) -> None:
     stored_name = store_image(file_name)
 
-    assert get_stored_image_error(stored_name, DIRECTORY, MAX_LENGTH, extensions={"pdf", "xlsx"}) is None
+    assert get_stored_file_error(stored_name, DIRECTORY, MAX_LENGTH, extensions={"pdf", "xlsx"}) is None
 
 
 @pytest.mark.parametrize(
@@ -149,18 +149,18 @@ def test_get_stored_image_error_custom_extensions_accept_listed_type(
         pytest.param(f"{PREFIX}x.exe", id="executable"),
     ],
 )
-def test_get_stored_image_error_custom_extensions_reject_unlisted_type(file_name: str) -> None:
-    with patch("hope.api.endpoints.rdi.stored_images.default_storage") as storage:
-        error = get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH, extensions={"pdf", "xlsx"})
+def test_get_stored_file_error_custom_extensions_reject_unlisted_type(file_name: str) -> None:
+    with patch("hope.api.endpoints.rdi.stored_files.default_storage") as storage:
+        error = get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH, extensions={"pdf", "xlsx"})
 
     assert error == f"File '{file_name}' is not a supported file type."
     storage.size.assert_not_called()
 
 
-def test_get_stored_image_error_name_prefix_accepts_prefixed_name(store_image: Callable[[str], str]) -> None:
+def test_get_stored_file_error_name_prefix_accepts_prefixed_name(store_image: Callable[[str], str]) -> None:
     file_name = store_image(f"{PREFIX}CW_ind_1_attachment.pdf")
 
-    assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH, extensions={"pdf"}, name_prefix="CW_") is None
+    assert get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH, extensions={"pdf"}, name_prefix="CW_") is None
 
 
 @pytest.mark.parametrize(
@@ -171,28 +171,28 @@ def test_get_stored_image_error_name_prefix_accepts_prefixed_name(store_image: C
         pytest.param(f"{PREFIX}sub/CW_ind_1_attachment.pdf", id="prefix-in-subdirectory"),
     ],
 )
-def test_get_stored_image_error_name_prefix_rejects_other_names_without_asking_the_storage(file_name: str) -> None:
-    with patch("hope.api.endpoints.rdi.stored_images.default_storage") as storage:
-        error = get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH, extensions={"pdf", "xlsx"}, name_prefix="CW_")
+def test_get_stored_file_error_name_prefix_rejects_other_names_without_asking_the_storage(file_name: str) -> None:
+    with patch("hope.api.endpoints.rdi.stored_files.default_storage") as storage:
+        error = get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH, extensions={"pdf", "xlsx"}, name_prefix="CW_")
 
     assert error == f"File name must start with '<year>/{DIRECTORY}CW_'."
     storage.size.assert_not_called()
 
 
-def test_get_stored_image_error_too_long() -> None:
+def test_get_stored_file_error_too_long() -> None:
     assert (
-        get_stored_image_error(f"{PREFIX}x.png", PREFIX, max_length=10)
+        get_stored_file_error(f"{PREFIX}x.png", PREFIX, max_length=10)
         == "File name must have no more than 10 characters."
     )
 
 
 @pytest.mark.parametrize("storage_error", [SuspiciousOperation, ValueError])
-@patch("hope.api.endpoints.rdi.stored_images.default_storage")
-def test_get_stored_image_error_storage_rejects_name(mock_storage: MagicMock, storage_error: type[Exception]) -> None:
+@patch("hope.api.endpoints.rdi.stored_files.default_storage")
+def test_get_stored_file_error_storage_rejects_name(mock_storage: MagicMock, storage_error: type[Exception]) -> None:
     mock_storage.size.side_effect = storage_error
     file_name = f"{PREFIX}x.png"
 
-    assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH) == f"Invalid file name '{file_name}'."
+    assert get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH) == f"Invalid file name '{file_name}'."
 
 
 @pytest.mark.parametrize(
@@ -202,14 +202,14 @@ def test_get_stored_image_error_storage_rejects_name(mock_storage: MagicMock, st
         pytest.param(ResourceNotFoundError, id="azure"),
     ],
 )
-@patch("hope.api.endpoints.rdi.stored_images.default_storage")
-def test_get_stored_image_error_storage_reports_missing_file(
+@patch("hope.api.endpoints.rdi.stored_files.default_storage")
+def test_get_stored_file_error_storage_reports_missing_file(
     mock_storage: MagicMock, storage_error: type[Exception]
 ) -> None:
     mock_storage.size.side_effect = storage_error
     file_name = f"{PREFIX}x.png"
 
-    assert get_stored_image_error(file_name, DIRECTORY, MAX_LENGTH) == f"File '{file_name}' does not exist in storage."
+    assert get_stored_file_error(file_name, DIRECTORY, MAX_LENGTH) == f"File '{file_name}' does not exist in storage."
 
 
 @pytest.mark.parametrize(
@@ -219,11 +219,11 @@ def test_get_stored_image_error_storage_reports_missing_file(
         pytest.param(10 * 1024 * 1024 + 1, "File size must be ≤ 10MB.", id="over-the-limit"),
     ],
 )
-@patch("hope.api.endpoints.rdi.stored_images.default_storage")
-def test_get_stored_image_error_max_size(mock_storage: MagicMock, size: int, expected: str | None) -> None:
+@patch("hope.api.endpoints.rdi.stored_files.default_storage")
+def test_get_stored_file_error_max_size(mock_storage: MagicMock, size: int, expected: str | None) -> None:
     mock_storage.size.return_value = size
 
-    error = get_stored_image_error(
+    error = get_stored_file_error(
         f"{PREFIX}CW_ind_1_attachment.pdf", DIRECTORY, MAX_LENGTH, extensions={"pdf"}, max_size=10 * 1024 * 1024
     )
 
@@ -281,7 +281,7 @@ def test_stored_file_field_requires_the_name_prefix(store_image: Callable[[str],
 def test_stored_image_field_requires_the_directory_in_the_context() -> None:
     serializer = PhotoSerializer(data={"photo": f"{PREFIX}x.png"})
 
-    with pytest.raises(KeyError, match=STORED_IMAGE_DIRECTORY_CONTEXT_KEY):
+    with pytest.raises(KeyError, match=STORED_FILE_DIRECTORY_CONTEXT_KEY):
         serializer.is_valid()
 
 

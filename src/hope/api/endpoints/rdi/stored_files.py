@@ -18,7 +18,7 @@ from hope.apps.core.upload_paths import build_upload_path
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
-STORED_IMAGE_DIRECTORY_CONTEXT_KEY = "stored_image_directory"
+STORED_FILE_DIRECTORY_CONTEXT_KEY = "stored_file_directory"
 # Country Workspace starts the name of every file it writes for HOPE with this prefix
 CW_FILE_NAME_PREFIX = "CW_"
 # Azure blob name limit, flex fields are stored in a JSON column
@@ -33,18 +33,18 @@ def _get_image_extensions() -> frozenset[str]:
 _YEAR_SEGMENT = re.compile(r"\d{4}/")
 
 
-def get_stored_image_directory(business_area_slug: str, program_code: str) -> str:
-    """Return ``<business area slug>/<program code>/``, the part of an image name that identifies its program.
+def get_stored_file_directory(business_area_slug: str, program_code: str) -> str:
+    """Return ``<business area slug>/<program code>/``, the part of a file name that identifies its program.
 
-    Images are stored as ``<year>/<business area slug>/<program code>/<file name>``, the layout of the files HOPE
+    Files are stored as ``<year>/<business area slug>/<program code>/<file name>``, the layout of the files HOPE
     stores itself (see ``hope.apps.core.upload_paths``). The year is not part of the directory: it comes from the
-    program start date, which can be edited after images were written. The segments are cleaned like HOPE
+    program start date, which can be edited after files were written. The segments are cleaned like HOPE
     cleans them when it builds the path.
     """
     return build_upload_path("", business_area_slug=business_area_slug, program_code=program_code).partition("/")[2]
 
 
-def normalize_stored_image_name(file_name: str) -> str:
+def normalize_stored_file_name(file_name: str) -> str:
     return file_name.strip().lstrip("/")
 
 
@@ -81,7 +81,7 @@ def _get_file_name_error(
     return None
 
 
-def get_stored_image_error(  # noqa: PLR0913
+def get_stored_file_error(  # noqa: PLR0913
     file_name: str,
     directory: str,
     max_length: int,
@@ -120,7 +120,7 @@ class StoredFileField(serializers.CharField):
     ``model_field``, whose ``max_length`` limits the name. ``extensions`` lists the allowed lowercase
     extensions, None allows the image types. ``name_prefix`` is required at the start of the file name.
     ``max_size`` limits the file size in bytes. The serializer context has to provide the allowed
-    directory under ``stored_image_directory``.
+    directory under ``stored_file_directory``.
     """
 
     def __init__(
@@ -148,10 +148,10 @@ class StoredFileField(serializers.CharField):
         super().__init__(**kwargs)
 
     def to_internal_value(self, data: Any) -> str:
-        file_name = normalize_stored_image_name(super().to_internal_value(data))
-        if error := get_stored_image_error(
+        file_name = normalize_stored_file_name(super().to_internal_value(data))
+        if error := get_stored_file_error(
             file_name,
-            self.context[STORED_IMAGE_DIRECTORY_CONTEXT_KEY],
+            self.context[STORED_FILE_DIRECTORY_CONTEXT_KEY],
             self.file_name_max_length,
             extensions=self.extensions,
             name_prefix=self.name_prefix,
@@ -188,8 +188,8 @@ def clean_image_flex_fields(
         if not isinstance(value, str):
             errors[field_name] = ["Expected a file name."]
             continue
-        file_name = normalize_stored_image_name(value)
-        if error := get_stored_image_error(file_name, directory, FLEX_FIELD_FILE_NAME_MAX_LENGTH):
+        file_name = normalize_stored_file_name(value)
+        if error := get_stored_file_error(file_name, directory, FLEX_FIELD_FILE_NAME_MAX_LENGTH):
             errors[field_name] = [error]
         else:
             flex_fields[field_name] = file_name
@@ -203,8 +203,6 @@ class ImageFlexFieldsValidationMixin:
         if not value:
             return value
         image_field_names = self.context["get_image_flex_fields"]() or ()
-        if errors := clean_image_flex_fields(
-            value, image_field_names, self.context[STORED_IMAGE_DIRECTORY_CONTEXT_KEY]
-        ):
+        if errors := clean_image_flex_fields(value, image_field_names, self.context[STORED_FILE_DIRECTORY_CONTEXT_KEY]):
             raise ValidationError(errors)
         return value
