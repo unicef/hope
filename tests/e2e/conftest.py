@@ -23,16 +23,7 @@ from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
-from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
-from e2e.page_object.payment_module.new_payment_plan import NewPaymentPlan
-from e2e.page_object.payment_module.payment_module import PaymentModule
-from e2e.page_object.payment_module.payment_module_details import PaymentModuleDetails
-from e2e.page_object.payment_module.program_cycle import ProgramCyclePage
-from e2e.page_object.payment_module.program_cycle_details import ProgramCycleDetailsPage
-from e2e.page_object.targeting.targeting import Targeting
-from e2e.page_object.targeting.targeting_create import TargetingCreate
-from e2e.page_object.targeting.targeting_details import TargetingDetails
 from extras.test_utils.factories import (
     BeneficiaryGroupFactory,
     DocumentTypeFactory,
@@ -371,53 +362,8 @@ def page_grievance_tickets(request: FixtureRequest, browser: Chrome) -> Grievanc
 
 
 @pytest.fixture
-def page_targeting(request: FixtureRequest, browser: Chrome) -> Targeting:
-    return Targeting(browser)
-
-
-@pytest.fixture
-def page_payment_module(request: FixtureRequest, browser: Chrome) -> PaymentModule:
-    return PaymentModule(browser)
-
-
-@pytest.fixture
-def page_targeting_details(request: FixtureRequest, browser: Chrome) -> TargetingDetails:
-    return TargetingDetails(browser)
-
-
-@pytest.fixture
-def page_targeting_create(request: FixtureRequest, browser: Chrome) -> TargetingCreate:
-    return TargetingCreate(browser)
-
-
-@pytest.fixture
 def page_grievance_details_page(request: FixtureRequest, browser: Chrome) -> GrievanceDetailsPage:
     return GrievanceDetailsPage(browser)
-
-
-@pytest.fixture
-def page_grievance_dashboard(request: FixtureRequest, browser: Chrome) -> GrievanceDashboard:
-    return GrievanceDashboard(browser)
-
-
-@pytest.fixture
-def page_payment_module_details(request: FixtureRequest, browser: Chrome) -> PaymentModuleDetails:
-    return PaymentModuleDetails(browser)
-
-
-@pytest.fixture
-def page_new_payment_plan(request: FixtureRequest, browser: Chrome) -> NewPaymentPlan:
-    return NewPaymentPlan(browser)
-
-
-@pytest.fixture
-def page_program_cycle(request: FixtureRequest, browser: Chrome) -> ProgramCyclePage:
-    return ProgramCyclePage(browser)
-
-
-@pytest.fixture
-def page_program_cycle_details(request: FixtureRequest, browser: Chrome) -> ProgramCycleDetailsPage:
-    return ProgramCycleDetailsPage(browser)
 
 
 @pytest.fixture
