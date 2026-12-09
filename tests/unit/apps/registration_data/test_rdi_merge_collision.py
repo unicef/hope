@@ -1,6 +1,7 @@
 import datetime as dt
 from unittest.mock import patch
 
+from constance.test import override_config
 import pytest
 
 from extras.test_utils.factories import (
@@ -17,7 +18,9 @@ from extras.test_utils.factories import (
     RegistrationDataImportFactory,
 )
 from hope.apps.grievance.models import GrievanceTicket
-from hope.apps.household.const import MALE, REMOVED_BY_COLLISION
+from hope.apps.household.const import HOST, MALE, REFUGEE, REMOVED_BY_COLLISION
+from hope.apps.household.documents import get_household_doc, get_individual_doc
+from hope.apps.household.services.index_management import rebuild_program_indexes
 from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector
 from hope.apps.registration_data.services.deduplication_engine import DeduplicationEngineService
 from hope.apps.registration_data.tasks.rdi_merge import RdiMergeTask
@@ -745,3 +748,75 @@ def test_store_rdi_deduplication_statistics_counts_colliding_member_matching_ano
         result["similarity_score"]
         for result in incoming_member_matching_itself_and_another_person.biometric_deduplication_golden_record_results
     ] == [91.0]
+
+
+@pytest.fixture
+def indexed_collision(
+    program: Program,
+    pending_household: tuple[Household, Individual],
+    merged_household: tuple[Household, tuple[Individual, Individual]],
+) -> object:
+    pending_household[0].residence_status = REFUGEE
+    pending_household[0].save(update_fields=["residence_status"])
+    merged_household[0].residence_status = HOST
+    merged_household[0].save(update_fields=["residence_status"])
+    program.collision_detector = IdentificationKeyCollisionDetector
+    program.save(update_fields=["collision_detector"])
+    with override_config(IS_ELASTICSEARCH_ENABLED=True):
+        rebuild_program_indexes(str(program.id))
+        yield
+
+
+def test_merge_rdi_with_collision_indexes_incoming_data_on_collided_household(
+    program: Program,
+    merged_household: tuple[Household, tuple[Individual, Individual]],
+    in_review_rdi: RegistrationDataImport,
+    indexed_collision: object,
+) -> None:
+    merged_household_obj, _ = merged_household
+
+    RdiMergeTask().execute(str(in_review_rdi.id))
+
+    household_document = get_household_doc(str(program.id)).get(id=str(merged_household_obj.id))
+    assert household_document.residence_status == REFUGEE
+
+
+def test_failed_merge_rdi_with_collision_restores_collided_members_in_index(
+    program: Program,
+    pending_household: tuple[Household, Individual],
+    merged_household: tuple[Household, tuple[Individual, Individual]],
+    in_review_rdi: RegistrationDataImport,
+    indexed_collision: object,
+) -> None:
+    _, pending_individual = pending_household
+    _, (_, merged_individual) = merged_household
+    assert merged_individual.full_name != pending_individual.full_name
+
+    with patch(
+        "hope.apps.registration_data.tasks.rdi_merge.deduplicate_documents_for_rdi",
+        side_effect=RuntimeError("merge failed"),
+    ):
+        with pytest.raises(RuntimeError):
+            RdiMergeTask().execute(str(in_review_rdi.id))
+
+    individual_document = get_individual_doc(str(program.id)).get(id=str(merged_individual.id))
+    assert individual_document.full_name == merged_individual.full_name
+
+
+def test_failed_merge_rdi_with_collision_restores_collided_household_in_index(
+    program: Program,
+    merged_household: tuple[Household, tuple[Individual, Individual]],
+    in_review_rdi: RegistrationDataImport,
+    indexed_collision: object,
+) -> None:
+    merged_household_obj, _ = merged_household
+
+    with patch(
+        "hope.apps.registration_data.tasks.rdi_merge.deduplicate_documents_for_rdi",
+        side_effect=RuntimeError("merge failed"),
+    ):
+        with pytest.raises(RuntimeError):
+            RdiMergeTask().execute(str(in_review_rdi.id))
+
+    household_document = get_household_doc(str(program.id)).get(id=str(merged_household_obj.id))
+    assert household_document.residence_status == HOST

@@ -82,6 +82,7 @@ class RdiMergeTask:
         obj_hct.extra_hh_rdis.add(*collided_ids)
         # the collision writes with QuerySet.update(), which does not refresh the index
         self._index_individuals(obj_hct, Individual.objects.filter(household_id__in=collided_ids))
+        self._index_households(obj_hct, Household.objects.filter(id__in=collided_ids))
 
         households_to_merge_ids = list(set(household_ids) - set(household_ids_to_exclude))
         return (
@@ -188,6 +189,7 @@ class RdiMergeTask:
                 obj_hct.save()
                 return
 
+            collided_ids: list = []
             try:
                 with transaction.atomic():
                     households_to_merge_ids, household_ids_to_exclude, collided_ids, moved_biometric_pair_ids = (
@@ -273,13 +275,7 @@ class RdiMergeTask:
                     )
 
             except Exception:
-                # remove es individuals and households if exists
-                remove_elasticsearch_documents_by_matching_ids(
-                    individual_ids, get_individual_doc(str(obj_hct.program.id))
-                )
-                remove_elasticsearch_documents_by_matching_ids(
-                    household_ids, get_household_doc(str(obj_hct.program.id))
-                )
+                self._restore_index_after_failed_merge(obj_hct, individual_ids, household_ids, collided_ids)
                 raise
 
             self._clear_cache(obj_hct.business_area.slug)
@@ -287,6 +283,16 @@ class RdiMergeTask:
         except Exception as e:
             logger.warning(e)
             raise
+
+    def _restore_index_after_failed_merge(
+        self, obj_hct: RegistrationDataImport, individual_ids: list, household_ids: list, collided_ids: list
+    ) -> None:
+        # remove es individuals and households if exists
+        remove_elasticsearch_documents_by_matching_ids(individual_ids, get_individual_doc(str(obj_hct.program.id)))
+        remove_elasticsearch_documents_by_matching_ids(household_ids, get_household_doc(str(obj_hct.program.id)))
+        # the collision already indexed its data on population records the rollback restored
+        self._index_individuals(obj_hct, Individual.objects.filter(household_id__in=collided_ids))
+        self._index_households(obj_hct, Household.objects.filter(id__in=collided_ids))
 
     def _check_against_sanction_list(
         self, obj_hct: RegistrationDataImport, individuals_to_merge_ids: list, collided_ids: list
@@ -328,12 +334,13 @@ class RdiMergeTask:
         )
 
     def _populate_index_households(self, obj_hct: RegistrationDataImport) -> None:
+        self._index_households(obj_hct, Household.objects.filter(registration_data_import=obj_hct))
+
+    def _index_households(self, obj_hct: RegistrationDataImport, households: QuerySet[Household]) -> None:
         if not config.IS_ELASTICSEARCH_ENABLED:
             return
         get_household_doc(str(obj_hct.program.id))().update(
-            Household.objects.filter(registration_data_import=obj_hct)
-            .select_related("head_of_household", "admin1", "admin2", "business_area")
-            .prefetch_related(
+            households.select_related("head_of_household", "admin1", "admin2", "business_area").prefetch_related(
                 Prefetch(
                     "head_of_household__documents",
                     queryset=Document.objects.select_related("type", "country"),
