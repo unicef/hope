@@ -2,6 +2,7 @@ from typing import Any, Iterator
 
 from admin_extra_buttons.buttons import StandardButton
 from admin_extra_buttons.decorators import button
+from adminfilters.autocomplete import AutoCompleteFilter
 from django import forms
 from django.contrib import admin
 from django.contrib.admin.widgets import AutocompleteSelect, FilteredSelectMultiple
@@ -19,14 +20,20 @@ from hope.apps.universal_update_script.celery_tasks import (
     run_universal_individual_update_async_task,
 )
 from hope.apps.universal_update_script.universal_individual_update_service.all_updatable_fields import (
-    get_household_flex_fields,
-    get_individual_flex_fields,
     household_fields,
     individual_fields,
 )
-from hope.models import AccountType, DocumentType, Program, UniversalUpdate
+from hope.models import AccountType, DocumentType, FlexibleAttribute, Program, UniversalUpdate
 
 PROGRAM_AUTOCOMPLETE_URL_SUFFIX = "program_autocomplete"
+CountryFilter = AutoCompleteFilter.factory(title="Country")
+
+
+def format_flex_field_label(name: str, label: dict[str, Any] | None) -> str:
+    english_label = (label or {}).get("English(EN)")
+    if english_label:
+        return f"{english_label} ({name})"
+    return name
 
 
 def format_program_label(program: Program) -> str:
@@ -130,17 +137,23 @@ class UniversalUpdateAdminForm(forms.ModelForm):
         for field_data in individual_fields.values():
             yield (field_data[0], field_data[0])
 
+    def _get_flex_field_choices(self, associated_with: int) -> Iterator[tuple[str, str]]:
+        choices: dict[str, str] = {}
+        for name, label in FlexibleAttribute.objects.filter(associated_with=associated_with).values_list(
+            "name", "label"
+        ):
+            choices[name] = format_flex_field_label(name, label)
+        yield from choices.items()
+
     def get_dynamic_individual_flex_fields_choices(self) -> Iterator[tuple[str, str]]:
-        for field_data in get_individual_flex_fields().values():
-            yield (field_data[0], field_data[0])
+        return self._get_flex_field_choices(FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL)
 
     def get_dynamic_household_fields_choices(self) -> Iterator[tuple[str, str]]:
         for field_data in household_fields.values():
             yield (field_data[0], field_data[0])
 
     def get_dynamic_household_flex_fields_choices(self) -> Iterator[tuple[str, str]]:
-        for field_data in get_household_flex_fields().values():
-            yield (field_data[0], field_data[0])
+        return self._get_flex_field_choices(FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD)
 
     def get_dynamic_document_types_queryset(self) -> QuerySet[DocumentType]:
         return DocumentType.objects.all()
@@ -157,6 +170,10 @@ class UniversalUpdateAdmin(HOPEModelAdminBase):
         "account_types",
     )
     list_display = ("id", "program", "update_file", "created_at", "updated_at")
+    list_filter = (("program__business_area", CountryFilter), "created_at")
+    date_hierarchy = "created_at"
+    ordering = ("-created_at",)
+    list_select_related = ("program", "program__business_area")
     readonly_fields = (
         "saved_logs",
         "logs_property",
@@ -173,9 +190,6 @@ class UniversalUpdateAdmin(HOPEModelAdminBase):
                     "program",
                     "template_file",
                     "update_file",
-                    "unicef_ids",
-                    "task_statuses",
-                    "celery_tasks_results_ids",
                 ),
             },
         ),
@@ -193,15 +207,34 @@ class UniversalUpdateAdmin(HOPEModelAdminBase):
             },
         ),
         (
+            "Unicef IDs (Template Filter)",
+            {
+                "classes": ("collapse",),
+                "fields": ("unicef_ids",),
+            },
+        ),
+        (
             "Logs",
             {
-                "fields": ("logs_property", "saved_logs"),
+                "classes": ("collapse",),
+                "fields": ("logs_property",),
             },
         ),
         (
             "Backup",
             {
+                "classes": ("collapse",),
                 "fields": ("backup_snapshot",),
+            },
+        ),
+        (
+            "Diagnostics",
+            {
+                "classes": ("collapse",),
+                "fields": (
+                    "task_statuses",
+                    "celery_tasks_results_ids",
+                ),
             },
         ),
     )
@@ -271,7 +304,7 @@ class UniversalUpdateAdmin(HOPEModelAdminBase):
 
     @button(
         label="Generate Excel Template",
-        permision="universal_update_script.can_generate_universal_update_template",
+        permission="universal_update_script.can_generate_universal_update_template",
     )
     def generate_xlsx_template(self, request: HttpRequest, pk: str) -> None:
         generate_universal_individual_update_template_async_task(pk)
@@ -279,7 +312,7 @@ class UniversalUpdateAdmin(HOPEModelAdminBase):
 
     @button(
         label="Start Universal Update Task",
-        permision="universal_update_script.can_run_universal_update",
+        permission="universal_update_script.can_run_universal_update",
         visible=start_universal_update_task_visible,
         html_attrs={"style": "background-color:#44AA44;color:black"},
     )
