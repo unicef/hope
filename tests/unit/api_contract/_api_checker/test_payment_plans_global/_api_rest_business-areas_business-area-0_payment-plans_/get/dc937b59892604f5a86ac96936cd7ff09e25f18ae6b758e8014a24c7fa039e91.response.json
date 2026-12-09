@@ -41,7 +41,8 @@
                     "code": "vi-f",
                     "name": "Program 0",
                     "status": "ACTIVE",
-                    "screen_beneficiary": false
+                    "screen_beneficiary": false,
+                    "is_social_worker_program": false
                 },
                 "payment_plan_group": {
                     "id": "81aa592d-12d1-490e-8b24-e17b06bc8d78",
