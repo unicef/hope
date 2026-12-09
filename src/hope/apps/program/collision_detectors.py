@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+import logging
 from typing import TYPE_CHECKING, Any
 
 from django.db import models
@@ -13,6 +14,8 @@ from hope.models import BiometricDedupeSimilarityPair, Document, Household, Indi
 if TYPE_CHECKING:
     from hope.models import Program
 
+logger = logging.getLogger(__name__)
+
 
 class AbstractCollisionDetector:
     def __init__(self, context: "Program"):
@@ -24,7 +27,9 @@ class AbstractCollisionDetector:
     def detect_collision(self, household: Household) -> str | None:
         raise NotImplementedError("Subclasses should implement this method")  # pragma: no cover
 
-    def detect_individual_collisions(self, households: QuerySet[Household]) -> dict[Any, Any]:
+    def find_incoming_individual_collisions_with_population_individuals(
+        self, households: QuerySet[Household]
+    ) -> dict[Any, Any]:
         """Map each incoming member id to the id of the population member it would overwrite, without merging."""
         raise NotImplementedError("Subclasses should implement this method")
 
@@ -188,6 +193,9 @@ class AbstractCollisionDetector:
             )
         )
         if not pairs_with_source:
+            logger.debug(
+                "Collision %s -> %s: no biometric pairs to move", individual_source.pk, individual_destination.pk
+            )
             return
         existing_pairs = set(
             BiometricDedupeSimilarityPair.objects.filter(
@@ -201,9 +209,11 @@ class AbstractCollisionDetector:
                 for individual_id in (pair.individual1_id, pair.individual2_id)
             )
             if individual1 == individual2:
+                logger.debug("Biometric pair %s skipped: would match %s with itself", pair.pk, individual1)
                 continue
             key = BiometricDedupeSimilarityPair.order_pair(individual1, individual2)
             if key in existing_pairs:
+                logger.debug("Biometric pair %s skipped: %s already has this pair", pair.pk, individual_destination.pk)
                 continue
             pairs_with_destination[key] = BiometricDedupeSimilarityPair(
                 program_id=pair.program_id,
@@ -214,6 +224,13 @@ class AbstractCollisionDetector:
             )
         created = BiometricDedupeSimilarityPair.objects.bulk_create(pairs_with_destination.values())
         self.moved_biometric_pair_ids.extend(pair.pk for pair in created)
+        logger.debug(
+            "Collision %s -> %s: moved %d of %d biometric pairs",
+            individual_source.pk,
+            individual_destination.pk,
+            len(created),
+            len(pairs_with_source),
+        )
 
     def _update_household(
         self,
@@ -372,7 +389,9 @@ class NoopCollisionDetector(AbstractCollisionDetector):
     def detect_collision(self, household: Household) -> str | None:
         pass
 
-    def detect_individual_collisions(self, households: QuerySet[Household]) -> dict[Any, Any]:
+    def find_incoming_individual_collisions_with_population_individuals(
+        self, households: QuerySet[Household]
+    ) -> dict[Any, Any]:
         return {}
 
     @atomic
@@ -403,35 +422,68 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
             return None
         return self.unique_identification_keys_dict.get(household.identification_key, None)
 
-    def detect_individual_collisions(self, households: QuerySet[Household]) -> dict[Any, Any]:
+    def find_incoming_individual_collisions_with_population_individuals(
+        self, households: QuerySet[Household]
+    ) -> dict[Any, Any]:
         """Match members by identification key within each colliding household, as update_household does.
 
-        Reads only ids and keys, in two queries whatever the number of households: the population members
-        of the destinations (default manager, like Household.individuals) and the incoming members (all_objects).
+        Method is read-only and returns information used to calculate proper merging stats taking
+        collision results into account
         """
-        self.initialize()
-        index = self.unique_identification_keys_dict or {}
-        destination_by_source = {
-            str(household_id): destination_id
-            for household_id, key in households.values_list("id", "identification_key")
-            if key is not None and (destination_id := index.get(key))
-        }
-        # with no colliding household both filters get an empty __in, which Django answers without a query
-        population_members = {
-            (str(household_id), key): individual_id
-            for individual_id, household_id, key in Individual.objects.filter(
-                household_id__in=destination_by_source.values(), identification_key__isnull=False
-            ).values_list("id", "household_id", "identification_key")
-            if key
-        }
+        incoming_hh_id_to_population_hh_id = self._detect_household_collisions(households)
+        population_hh_id_and_key_to_individual_id = self._map_population_hh_id_and_key_to_individual_id(
+            incoming_hh_id_to_population_hh_id.values()
+        )
+        return self._map_incoming_individual_id_to_population_individual_id(
+            incoming_hh_id_to_population_hh_id, population_hh_id_and_key_to_individual_id
+        )
+
+    def _map_incoming_individual_id_to_population_individual_id(
+        self,
+        incoming_hh_id_to_population_hh_id: dict[str, str],
+        population_hh_id_and_key_to_individual_id: dict[tuple[str, str], Any],
+    ) -> dict[Any, Any]:
+        """Pair each member of the incoming households with the population member holding the same key.
+
+        Reads members with all_objects, like household_to_merge.individuals in update_household.
+        """
         incoming_members = Individual.all_objects.filter(
-            household_id__in=destination_by_source.keys(), identification_key__isnull=False
+            household_id__in=incoming_hh_id_to_population_hh_id.keys(), identification_key__isnull=False
         ).values_list("id", "household_id", "identification_key")
-        return {
-            individual_id: population_members[member_key]
-            for individual_id, household_id, key in incoming_members
-            if (member_key := (destination_by_source[str(household_id)], key)) in population_members
-        }
+        incoming_individual_id_to_population_individual_id = {}
+        for individual_id, household_id, key in incoming_members:
+            population_hh_id = incoming_hh_id_to_population_hh_id[str(household_id)]
+            population_individual_id = population_hh_id_and_key_to_individual_id.get((population_hh_id, key))
+            if population_individual_id:
+                incoming_individual_id_to_population_individual_id[individual_id] = population_individual_id
+        return incoming_individual_id_to_population_individual_id
+
+    def _map_population_hh_id_and_key_to_individual_id(
+        self, population_hh_ids: Iterable[str]
+    ) -> dict[tuple[str, str], Any]:
+        """Map (household id, identification key) to the id of the member of these population households."""
+        population_members_rows = Individual.objects.filter(
+            household_id__in=population_hh_ids, identification_key__isnull=False
+        ).values_list("id", "household_id", "identification_key")
+        population_hh_id_and_key_to_individual_id = {}
+        for individual_id, household_id, key in population_members_rows:
+            if not key:
+                continue
+            population_hh_id_and_key_to_individual_id[(str(household_id), key)] = individual_id
+        return population_hh_id_and_key_to_individual_id
+
+    def _detect_household_collisions(self, households: QuerySet[Household]) -> dict[str, str]:
+        """Map each incoming household id to the id of the population household with the same identification key."""
+        self.initialize()
+        hh_identification_key_to_hh_id = self.unique_identification_keys_dict or {}
+        incoming_hh_id_to_population_hh_id = {}
+        for household_id, key in households.values_list("id", "identification_key"):
+            if key is None:
+                continue
+            destination_hh_id = hh_identification_key_to_hh_id.get(key)
+            if destination_hh_id:
+                incoming_hh_id_to_population_hh_id[str(household_id)] = destination_hh_id
+        return incoming_hh_id_to_population_hh_id
 
     def _match_individuals(
         self, old_individuals: Iterable[Individual], individuals_to_merge: Iterable[Individual]

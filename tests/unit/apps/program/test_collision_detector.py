@@ -1260,7 +1260,7 @@ def test_update_household_sends_documents_of_member_returning_after_collision_to
     ]
 
 
-def test_detect_individual_collisions_maps_incoming_member_to_population_member_without_merging(
+def test_find_individual_collisions_maps_incoming_member_to_population_member_without_merging(
     source_household: tuple[Household, Individual],
     destination_household: tuple[Household, Individual],
     merge_destination_individual: Individual,
@@ -1268,20 +1268,27 @@ def test_detect_individual_collisions_maps_incoming_member_to_population_member_
 ) -> None:
     detector = IdentificationKeyCollisionDetector(program)
 
-    collisions = detector.detect_individual_collisions(Household.all_objects.filter(pk=source_household[0].pk))
+    collisions = detector.find_incoming_individual_collisions_with_population_individuals(
+        Household.all_objects.filter(pk=source_household[0].pk)
+    )
 
     assert collisions == {source_household[1].id: merge_destination_individual.id}
     merge_destination_individual.refresh_from_db()
     assert merge_destination_individual.phone_no == "+48123123123"
 
 
-def test_detect_individual_collisions_returns_nothing_for_household_without_collision(
+def test_find_individual_collisions_returns_nothing_for_household_without_collision(
     source_household: tuple[Household, Individual],
     program: Program,
 ) -> None:
     detector = IdentificationKeyCollisionDetector(program)
 
-    assert detector.detect_individual_collisions(Household.all_objects.filter(pk=source_household[0].pk)) == {}
+    assert (
+        detector.find_incoming_individual_collisions_with_population_individuals(
+            Household.all_objects.filter(pk=source_household[0].pk)
+        )
+        == {}
+    )
 
 
 def test_noop_detector_detects_no_individual_collisions(
@@ -1291,7 +1298,12 @@ def test_noop_detector_detects_no_individual_collisions(
 ) -> None:
     detector = NoopCollisionDetector(program)
 
-    assert detector.detect_individual_collisions(Household.all_objects.filter(pk=source_household[0].pk)) == {}
+    assert (
+        detector.find_incoming_individual_collisions_with_population_individuals(
+            Household.all_objects.filter(pk=source_household[0].pk)
+        )
+        == {}
+    )
 
 
 def test_get_update_data_leaves_out_many_to_many_fields(
@@ -1306,11 +1318,13 @@ def test_get_update_data_leaves_out_many_to_many_fields(
     assert {"extra_rdis", "representatives"} & data.keys() == set()
 
 
-def test_abstract_detector_requires_subclass_to_detect_individual_collisions(
+def test_abstract_detector_requires_subclass_to_find_individual_collisions(
     source_household: tuple[Household, Individual],
     program: Program,
 ) -> None:
     detector = AbstractCollisionDetector(program)
 
     with pytest.raises(NotImplementedError):
-        detector.detect_individual_collisions(Household.all_objects.filter(pk=source_household[0].pk))
+        detector.find_incoming_individual_collisions_with_population_individuals(
+            Household.all_objects.filter(pk=source_household[0].pk)
+        )
