@@ -16,6 +16,10 @@ from extras.test_utils.factories import (
     IndividualFactory,
     ProgramFactory,
 )
+from hope.apps.universal_update_script.universal_individual_update_service.all_updatable_fields import (
+    household_fields,
+    individual_fields,
+)
 from hope.apps.universal_update_script.universal_individual_update_service.universal_individual_update_service import (
     UniversalIndividualUpdateService,
 )
@@ -23,8 +27,10 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     ValidationContext,
     get_generator_handler,
     handle_admin_field,
+    handle_boolean_field,
     handle_country_field,
     handle_currency_field,
+    handle_date_field,
     handle_datetime_field,
     handle_facility_field,
     handle_flex_field,
@@ -32,6 +38,8 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     handle_multiselect_field,
     validate_admin,
     validate_birth_date,
+    validate_boolean,
+    validate_choices,
     validate_country,
     validate_currency,
     validate_date,
@@ -41,7 +49,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     validate_integer,
     validate_latin_name,
     validate_multiselect_choices,
-    validate_non_negative_integer,
+    validate_phone_number,
     validate_positive_integer,
 )
 from hope.models import (
@@ -1505,17 +1513,17 @@ def test_validate_positive_integer_bounds_household_size(business_area: object, 
     )
 
 
-def test_validate_non_negative_integer_respects_model_field_bounds(business_area: object, program: Program) -> None:
-    assert validate_non_negative_integer(0, "children_count", Household, business_area, program) is None
-    assert validate_non_negative_integer(40000, "children_count", Household, business_area, program) is None
+def test_validate_integer_respects_model_field_bounds(business_area: object, program: Program) -> None:
+    assert validate_integer(0, "children_count", Household, business_area, program) is None
+    assert validate_integer(40000, "children_count", Household, business_area, program) is None
     assert (
-        validate_non_negative_integer(-1, "children_count", Household, business_area, program)
+        validate_integer(-1, "children_count", Household, business_area, program)
         == "-1 for column children_count must be at least 0"
     )
-    assert validate_non_negative_integer(0, "age_at_registration", Individual, business_area, program) is None
-    assert validate_non_negative_integer(32767, "age_at_registration", Individual, business_area, program) is None
+    assert validate_integer(0, "age_at_registration", Individual, business_area, program) is None
+    assert validate_integer(32767, "age_at_registration", Individual, business_area, program) is None
     assert (
-        validate_non_negative_integer(40000, "age_at_registration", Individual, business_area, program)
+        validate_integer(40000, "age_at_registration", Individual, business_area, program)
         == "40000 for column age_at_registration must be at most 32767"
     )
 
@@ -2406,3 +2414,123 @@ def test_validate_reports_header_errors_household_flex_errors_and_multiple_indiv
         assert service.validate(ws_multi, headers) == [
             f"Row: 2 - Multiple individuals with unicef_id {individual.unicef_id} found"
         ]
+
+
+def test_model_driven_field_registry_resolves_types_choices_and_overrides(
+    business_area: object,
+    program: Program,
+) -> None:
+    assert len(individual_fields) == 36
+    assert len(household_fields) == 47
+    assert individual_fields["given_name"] == ("given_name", None, None)
+    assert household_fields["address"] == ("address", None, None)
+    assert individual_fields["preferred_language"] == ("preferred_language", validate_choices, None)
+    assert individual_fields["first_registration_date"] == ("first_registration_date", validate_date, handle_date_field)
+    assert household_fields["first_registration_date"] == (
+        "first_registration_date",
+        validate_date,
+        handle_datetime_field,
+    )
+    assert household_fields["size"] == ("size", validate_positive_integer, handle_integer_field)
+    assert household_fields["children_count"] == ("children_count", validate_integer, handle_integer_field)
+
+    assert validate_choices("en-us", "preferred_language", Individual, business_area, program) is None
+    assert validate_choices("invalid-lang", "preferred_language", Individual, business_area, program) is not None
+
+
+def test_boolean_and_multiselect_primitives_and_strict_phone_validation(
+    business_area: object,
+    program: Program,
+    individual: Individual,
+) -> None:
+    for raw, expected in [
+        (True, True),
+        (False, False),
+        ("TRUE", True),
+        ("true", True),
+        ("1", True),
+        ("FALSE", False),
+        ("false", False),
+        ("0", False),
+    ]:
+        assert validate_boolean(raw, "returnee", Household, business_area, program) is None
+        assert handle_boolean_field(raw, "returnee", individual.household, business_area, program) is expected
+
+    assert validate_boolean("yes", "returnee", Household, business_area, program) == (
+        "yes for column returnee is not a valid boolean allowed values are TRUE or FALSE"
+    )
+    assert (
+        validate_multiselect_choices("SEEING; HEARING", "observed_disability", Individual, business_area, program)
+        is None
+    )
+    assert handle_multiselect_field("SEEING; HEARING", "observed_disability", individual, business_area, program) == [
+        "SEEING",
+        "HEARING",
+    ]
+    # Universal Update keeps strict phone validation (parseable-but-invalid numbers are rejected)
+    assert validate_phone_number("+48000000000", "phone_no", Individual, business_area, program) == (
+        "+48000000000 for column phone_no is not a valid phone number"
+    )
+
+
+def test_flex_geopoint_validation_uses_shared_primitive(
+    business_area: object,
+    program: Program,
+) -> None:
+    FlexibleAttribute.objects.create(
+        name="gps_location",
+        type=FlexibleAttribute.GEOPOINT,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
+        label={"English(EN)": "GPS Location"},
+    )
+    assert validate_flex_field("12.345, -67.89", "gps_location", Household, business_area, program) is None
+    assert validate_flex_field("bad-geo", "gps_location", Household, business_area, program) == (
+        "bad-geo for column gps_location is not a valid geopoint"
+    )
+
+
+def test_household_conflict_normalizes_boolean_spellings_by_field_type(
+    individual: Individual,
+    second_member_in_same_household: Individual,
+    program: Program,
+    facility: Facility,
+    admin1: Area,
+) -> None:
+    pdu_bool = PeriodicFieldData.objects.create(
+        subtype=PeriodicFieldData.BOOL,
+        number_of_rounds=1,
+        rounds_names=["R1"],
+    )
+    FlexibleAttribute.objects.create(
+        name="pdu_flag",
+        type=FlexibleAttribute.PDU,
+        pdu_data=pdu_bool,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
+        label={"English(EN)": "PDU Flag"},
+    )
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        household_fields=["returnee", "facility"],
+        household_flex_fields_fields=["pdu_flag"],
+    )
+    service = UniversalIndividualUpdateService(universal_update)
+    headers = ["unicef_id", "returnee", "facility", "facility_admin_p_code", "flex_hh__pdu_flag"]
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([individual.unicef_id, "true", facility.name, admin1.p_code, "1"])
+    ws.append([second_member_in_same_household.unicef_id, "1", facility.name, admin1.p_code, "TRUE"])
+
+    assert service.validate(ws, headers) == []
+
+    # Distinct boolean values still conflict
+    wb_diff = openpyxl.Workbook()
+    ws_diff = wb_diff.active
+    ws_diff.append(headers)
+    ws_diff.append([individual.unicef_id, "true", facility.name, admin1.p_code, "1"])
+    ws_diff.append([second_member_in_same_household.unicef_id, "0", facility.name, admin1.p_code, "false"])
+
+    errors = service.validate(ws_diff, headers)
+    assert any("Conflicting household value for returnee" in e for e in errors)
+    assert any("Conflicting household value for flex_hh__pdu_flag" in e for e in errors)

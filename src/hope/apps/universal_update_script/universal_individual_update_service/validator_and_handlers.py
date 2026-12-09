@@ -1,7 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-import re
 from typing import Any, Callable, cast
 
 from django.core.exceptions import ValidationError
@@ -12,6 +11,11 @@ from phonenumber_field.phonenumber import PhoneNumber
 
 from hope.apps.core.currency_resolution import resolve_active_currency_or_none
 from hope.apps.core.utils import timezone_datetime
+from hope.apps.universal_update_script.universal_individual_update_service.validation_primitives import (
+    is_valid_geolocation,
+    parse_boolean,
+    split_multiselect_values,
+)
 from hope.apps.utils.phone import is_valid_phone_number
 from hope.models import (
     Area,
@@ -59,20 +63,12 @@ def handle_datetime_field(
     return timezone_datetime(value)
 
 
-def handle_simple_field(
-    value: Any, name: str, household: Any, business_area: BusinessArea, program: Program, **kwargs: Any
-) -> Any:
-    return value
-
-
 def handle_boolean_field(
     value: Any, name: str, household: Any, business_area: BusinessArea, program: Program, **kwargs: Any
-) -> Any:
+) -> bool | None:
     if value is None or value == "":
         return None
-    if isinstance(value, bool):
-        return value
-    return value == "TRUE"
+    return parse_boolean(value)
 
 
 def _parse_strict_integer(value: Any) -> int:
@@ -137,9 +133,7 @@ def handle_multiselect_field(
 ) -> list[str] | None:
     if value is None or value == "":
         return None
-    if isinstance(value, list):
-        return [str(item).strip() for item in value if str(item).strip()]
-    return [item.strip() for item in str(value).split(",") if item.strip()]
+    return split_multiselect_values(value)
 
 
 ADMIN_LEVEL_BY_FIELD: dict[str, int] = {
@@ -320,12 +314,6 @@ def validate_currency(
     return None
 
 
-def validate_string(
-    value: Any, name: str, model_class: Any, business_area: BusinessArea, program: Program, **kwargs: Any
-) -> str | None:
-    return None
-
-
 def validate_date(
     value: Any, name: str, model_class: Any, business_area: BusinessArea, program: Program, **kwargs: Any
 ) -> str | None:
@@ -357,7 +345,7 @@ def _validate_bounded_integer(
     name: str,
     model_class: type[Model],
     *,
-    min_value: int,
+    min_value: int | None = None,
 ) -> str | None:
     if value is None or value == "":
         return None
@@ -367,8 +355,8 @@ def _validate_bounded_integer(
         return f"{value} for column {name} is not a valid integer"
     field = model_class._meta.get_field(name)
     db_min, db_max = connection.ops.integer_field_range(field.get_internal_type())
-    effective_min = max(min_value, db_min) if db_min is not None else min_value
-    if parsed < effective_min:
+    effective_min = db_min if min_value is None else (max(min_value, db_min) if db_min is not None else min_value)
+    if effective_min is not None and parsed < effective_min:
         return f"{value} for column {name} must be at least {effective_min}"
     if db_max is not None and parsed > db_max:
         return f"{value} for column {name} must be at most {db_max}"
@@ -376,27 +364,15 @@ def _validate_bounded_integer(
 
 
 def validate_integer(
-    value: Any, name: str, modified_object: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+    value: Any, name: str, model_class: type[Model], business_area: BusinessArea, program: Program, **kwargs: Any
 ) -> str | None:
-    if value is None or value == "":
-        return None
-    try:
-        _parse_strict_integer(value)
-    except (ValueError, TypeError):
-        return f"{value} for column {name} is not a valid integer"
-    return None
+    return _validate_bounded_integer(value, name, model_class)
 
 
 def validate_positive_integer(
     value: Any, name: str, model_class: type[Model], business_area: BusinessArea, program: Program, **kwargs: Any
 ) -> str | None:
     return _validate_bounded_integer(value, name, model_class, min_value=1)
-
-
-def validate_non_negative_integer(
-    value: Any, name: str, model_class: type[Model], business_area: BusinessArea, program: Program, **kwargs: Any
-) -> str | None:
-    return _validate_bounded_integer(value, name, model_class, min_value=0)
 
 
 def validate_email(
@@ -445,11 +421,7 @@ def validate_multiselect_choices(
 ) -> str | None:
     if value is None or value == "":
         return None
-    items = (
-        [str(item).strip() for item in value if str(item).strip()]
-        if isinstance(value, list)
-        else [item.strip() for item in str(value).split(",") if item.strip()]
-    )
+    items = split_multiselect_values(value)
     choices = _get_field_choices_values(model_class, name)
     if not items or any(item not in choices for item in items):
         return f"Invalid value {value} for column {name} allowed values are {choices}"
@@ -479,9 +451,7 @@ def validate_boolean(
 ) -> str | None:
     if value is None or value == "":
         return None
-    if isinstance(value, bool):
-        return None
-    if value not in ["TRUE", "FALSE"]:
+    if parse_boolean(value) is None:
         return f"{value} for column {name} is not a valid boolean allowed values are TRUE or FALSE"
     return None
 
@@ -512,12 +482,6 @@ def _lookup_flex_attribute(
     return attr, choices
 
 
-def _split_select_many(value: Any) -> list[str]:
-    if isinstance(value, list):
-        return [str(item).strip() for item in value if str(item).strip()]
-    return [token for token in re.split(r"[,;\s]+", str(value).strip()) if token]
-
-
 def _validate_decimal_value(value: Any, name: str) -> str | None:
     try:
         _parse_strict_decimal(value)
@@ -542,6 +506,12 @@ def _validate_integer_value(value: Any, name: str) -> str | None:
     return None
 
 
+def _validate_geopoint_flex_value(value: Any, name: str) -> str | None:
+    if not is_valid_geolocation(value):
+        return f"{value} for column {name} is not a valid geopoint"
+    return None
+
+
 def _validate_pdu_flex_value(value: Any, name: str, flex_attr: FlexibleAttribute) -> str | None:
     if flex_attr.pdu_data is None:
         return None
@@ -550,7 +520,7 @@ def _validate_pdu_flex_value(value: Any, name: str, flex_attr: FlexibleAttribute
         return _validate_decimal_value(value, name)
     if subtype == PeriodicFieldData.DATE:
         return _validate_date_value(value, name)
-    if subtype == PeriodicFieldData.BOOL and not isinstance(value, bool) and value not in ("TRUE", "FALSE"):
+    if subtype == PeriodicFieldData.BOOL and parse_boolean(value) is None:
         return f"{value} for column {name} is not a valid boolean allowed values are TRUE or FALSE"
     return None
 
@@ -562,7 +532,7 @@ def _validate_select_one_flex_value(value: Any, name: str, valid_choices: set[st
 
 
 def _validate_select_many_flex_value(value: Any, name: str, valid_choices: set[str]) -> str | None:
-    tokens = _split_select_many(value)
+    tokens = split_multiselect_values(value)
     if not tokens or any(token not in valid_choices for token in tokens):
         return f"Invalid value {value} for column {name} allowed values are {sorted(valid_choices)}"
     return None
@@ -573,6 +543,7 @@ _FLEX_TYPE_VALIDATORS: dict[str, Callable[[Any, str, FlexibleAttribute, set[str]
     FlexibleAttribute.INTEGER: lambda v, name, _a, _c: _validate_integer_value(v, name),
     FlexibleAttribute.DECIMAL: lambda v, name, _a, _c: _validate_decimal_value(v, name),
     FlexibleAttribute.DATE: lambda v, name, _a, _c: _validate_date_value(v, name),
+    FlexibleAttribute.GEOPOINT: lambda v, name, _a, _c: _validate_geopoint_flex_value(v, name),
     FlexibleAttribute.SELECT_ONE: lambda v, name, _a, choices: _validate_select_one_flex_value(v, name, choices),
     FlexibleAttribute.SELECT_MANY: lambda v, name, _a, choices: _validate_select_many_flex_value(v, name, choices),
     FlexibleAttribute.PDU: lambda v, name, attr, _c: _validate_pdu_flex_value(v, name, attr),
@@ -604,7 +575,7 @@ def _handle_pdu_flex_value(value: Any, flex_attr: FlexibleAttribute) -> Any:
     if subtype == PeriodicFieldData.DATE:
         return timezone_datetime(value).date().isoformat()
     if subtype == PeriodicFieldData.BOOL:
-        return value if isinstance(value, bool) else value == "TRUE"
+        return parse_boolean(value)
     return str(value)
 
 
@@ -612,7 +583,7 @@ _FLEX_TYPE_HANDLERS: dict[str, Callable[[Any, FlexibleAttribute], Any]] = {
     FlexibleAttribute.INTEGER: lambda v, _a: _parse_strict_integer(v),
     FlexibleAttribute.DECIMAL: lambda v, _a: _parse_strict_decimal(v),
     FlexibleAttribute.DATE: lambda v, _a: timezone_datetime(v).date().isoformat(),
-    FlexibleAttribute.SELECT_MANY: lambda v, _a: _split_select_many(v),
+    FlexibleAttribute.SELECT_MANY: lambda v, _a: split_multiselect_values(v),
     FlexibleAttribute.PDU: _handle_pdu_flex_value,
 }
 

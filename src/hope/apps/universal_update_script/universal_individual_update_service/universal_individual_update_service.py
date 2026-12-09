@@ -30,6 +30,9 @@ from hope.apps.universal_update_script.universal_individual_update_service.all_u
     household_fields,
     individual_fields,
 )
+from hope.apps.universal_update_script.universal_individual_update_service.validation_primitives import (
+    parse_boolean,
+)
 from hope.apps.universal_update_script.universal_individual_update_service.validator_and_handlers import (
     ADMIN_LEVEL_BY_FIELD,
     FACILITY_ADMIN_P_CODE_COLUMN,
@@ -37,6 +40,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     _parse_strict_integer,
     get_generator_handler,
     validate_admin_hierarchy,
+    validate_boolean,
 )
 from hope.apps.utils.elasticsearch_utils import populate_index
 from hope.apps.utils.phone import calculate_phone_numbers_validity
@@ -52,6 +56,7 @@ from hope.models import (
     FlexibleAttribute,
     Household,
     Individual,
+    PeriodicFieldData,
     UniversalUpdate,
 )
 
@@ -205,6 +210,8 @@ class UniversalIndividualUpdateService:
             value = row[headers.index(field)]
             if name in ADMIN_LEVEL_BY_FIELD:
                 row_admin_values[name] = value
+            if validator is None:
+                continue
             kwargs: dict[str, Any] = {}
             if name == "facility" and FACILITY_ADMIN_P_CODE_COLUMN in headers:
                 kwargs["admin_p_code"] = row[headers.index(FACILITY_ADMIN_P_CODE_COLUMN)]
@@ -224,6 +231,8 @@ class UniversalIndividualUpdateService:
     def _validate_individual_fields_dict(self, row: tuple[Any, ...], headers: list[str]) -> dict[str, str]:
         field_errors: dict[str, str] = {}
         for field, (name, validator, _handler) in self.individual_fields.items():
+            if validator is None:
+                continue
             value = row[headers.index(field)]
             error = validator(value, name, Individual, self.business_area, self.program, ctx=self.ctx)
             if error:
@@ -381,10 +390,25 @@ class UniversalIndividualUpdateService:
             cols.append(FACILITY_ADMIN_P_CODE_COLUMN)
         return cols
 
-    @staticmethod
-    def _normalize_conflict_value(value: Any) -> str:
-        if isinstance(value, bool):
-            return "TRUE" if value else "FALSE"
+    def _is_boolean_household_column(self, col_name: str) -> bool:
+        if col_name in self.household_fields:
+            return self.household_fields[col_name][1] is validate_boolean
+        if col_name in self.household_flex_fields:
+            attr_name = self.household_flex_fields[col_name][0]
+            flex_attr = self.ctx.flex_attributes.get((FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD, attr_name))
+            return (
+                flex_attr is not None
+                and flex_attr.type == FlexibleAttribute.PDU
+                and flex_attr.pdu_data is not None
+                and flex_attr.pdu_data.subtype == PeriodicFieldData.BOOL
+            )
+        return False
+
+    def _normalize_conflict_value(self, col_name: str, value: Any) -> str:
+        if self._is_boolean_household_column(col_name):
+            parsed = parse_boolean(value)
+            if parsed is not None:
+                return "TRUE" if parsed else "FALSE"
         return str(value).strip()
 
     @staticmethod
@@ -503,7 +527,7 @@ class UniversalIndividualUpdateService:
                     cell_val = row[headers.index(col_name)]
                     if cell_val is not None and cell_val != "":
                         hh_values[(household.id, col_name)].append(
-                            (row_index, self._normalize_conflict_value(cell_val))
+                            (row_index, self._normalize_conflict_value(col_name, cell_val))
                         )
                 field_errors, row_errors = self._validate_row_dict(row, headers, individual, household)
                 errors.extend(f"Row: {row_index} - {error}" for error in field_errors.values())
@@ -525,10 +549,15 @@ class UniversalIndividualUpdateService:
     def handle_household_update(self, row: tuple[Any, ...], headers: list[str], household: Any) -> None:
         for field, (_name, _validator, handler) in self.household_fields.items():
             value = row[headers.index(field)]
-            kwargs: dict[str, Any] = {}
-            if _name == "facility" and FACILITY_ADMIN_P_CODE_COLUMN in headers:
-                kwargs["admin_p_code"] = row[headers.index(FACILITY_ADMIN_P_CODE_COLUMN)]
-            handled_value = handler(value, field, household, self.business_area, self.program, ctx=self.ctx, **kwargs)
+            if handler is None:
+                handled_value = value
+            else:
+                kwargs: dict[str, Any] = {}
+                if _name == "facility" and FACILITY_ADMIN_P_CODE_COLUMN in headers:
+                    kwargs["admin_p_code"] = row[headers.index(FACILITY_ADMIN_P_CODE_COLUMN)]
+                handled_value = handler(
+                    value, field, household, self.business_area, self.program, ctx=self.ctx, **kwargs
+                )
             if self.ignore_empty_values and (handled_value is None or handled_value == ""):
                 continue
             setattr(household, _name, handled_value)
@@ -536,7 +565,11 @@ class UniversalIndividualUpdateService:
     def handle_individual_update(self, row: tuple[Any, ...], headers: list[str], individual: Individual) -> None:
         for field, (_name, _validator, handler) in self.individual_fields.items():
             value = row[headers.index(field)]
-            handled_value = handler(value, field, individual, self.business_area, self.program, ctx=self.ctx)
+            handled_value = (
+                value
+                if handler is None
+                else handler(value, field, individual, self.business_area, self.program, ctx=self.ctx)
+            )
             if self.ignore_empty_values and (handled_value is None or handled_value == ""):
                 continue
             setattr(individual, _name, handled_value)
