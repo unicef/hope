@@ -1,3 +1,5 @@
+from datetime import date
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from flags.models import FlagState
@@ -6,6 +8,7 @@ import pytest
 from extras.test_utils.factories import (
     ApprovalProcessFactory,
     BusinessAreaFactory,
+    FundsCommitmentFactory,
     FundsCommitmentHeaderFactory,
     FundsCommitmentItemFactory,
     PaymentListFactory,
@@ -13,9 +16,12 @@ from extras.test_utils.factories import (
 )
 from hope.apps.account.actor_snapshot import ActorSnapshot
 from hope.contrib.vision.api import VisionAPIError, VisionAPIMissingCredentialsError
-from hope.contrib.vision.choices import VisionErrorCode, VisionStatus
+from hope.contrib.vision.choices import VisionErrorCode, VisionLogEntryType, VisionStatus
+from hope.contrib.vision.models import FundsCommitmentHeader
 from hope.contrib.vision.services import FundsCommitmentAssignmentError, VisionService
 from hope.contrib.vision.tasks import (
+    notify_payment_plan_closure_to_vision_async_task,
+    notify_payment_plan_closure_to_vision_async_task_action,
     notify_payment_plan_status_to_vision_async_task,
     notify_payment_plan_status_to_vision_async_task_action,
     send_payment_plan_to_vision_async_task,
@@ -77,6 +83,75 @@ def group_with_failed_fc(group_waiting_for_vision: PaymentPlan) -> PaymentPlan:
     return group_waiting_for_vision
 
 
+@pytest.fixture
+def group_with_stored_callback_payload(group_waiting_for_vision: PaymentPlan) -> PaymentPlan:
+    VisionService.vision_data(group_waiting_for_vision).update(vision_id="VISION-OLD", fc_numbers=["FC-OLD"])
+    group_waiting_for_vision.save(update_fields=["internal_data"])
+    return group_waiting_for_vision
+
+
+@pytest.fixture
+def released_group_with_synced_placeholder(group_waiting_for_vision: PaymentPlan, monkeypatch) -> PaymentPlan:
+    """Release the group on a callback for an FC HOPE does not know yet, then let Vision sync that FC."""
+    monkeypatch.setattr(
+        "hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task",
+        lambda *args: None,
+    )
+    VisionService.process_callback(
+        group_waiting_for_vision,
+        vision_payment_plan_id="VISION-1",
+        vision_result="SUCCESS",
+        fc_numbers=["FC789"],
+    )
+    business_area = group_waiting_for_vision.business_area
+    business_area.code = "V001"
+    business_area.save(update_fields=["code"])
+    FundsCommitmentFactory(
+        funds_commitment_number="FC789",
+        funds_commitment_item="001",
+        business_area=business_area.code,
+        vendor_id="VENDOR-1",
+        posting_date=date(2026, 9, 1),
+        document_reference="REFERENCE-1",
+        fc_status="O",
+        currency_code="USD",
+        commitment_amount_usd=Decimal("100.50"),
+        commitment_amount_local=Decimal("100.25"),
+    )
+    return group_waiting_for_vision
+
+
+@pytest.fixture
+def closed_sent_group(vision_group: PaymentPlan) -> PaymentPlan:
+    vision_group.status = PaymentPlan.Status.CLOSED
+    vision_group.internal_data = {
+        "vision": {"sent": True, "vision_id": "V12345", "status": VisionStatus.RELEASED.value}
+    }
+    vision_group.save(update_fields=["status", "internal_data"])
+    vision_group.payment_lists.update(total_delivered_quantity=Decimal("8500.50"))
+    return vision_group
+
+
+@pytest.fixture
+def closure_notified_group(closed_sent_group: PaymentPlan) -> PaymentPlan:
+    VisionService.vision_data(closed_sent_group)["log"] = [
+        {
+            "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+            "payload": {},
+            "response": {"status": "ok"},
+        }
+    ]
+    closed_sent_group.save(update_fields=["internal_data"])
+    return closed_sent_group
+
+
+@pytest.fixture
+def sent_group_in_review(group_waiting_for_vision: PaymentPlan) -> PaymentPlan:
+    VisionService.vision_data(group_waiting_for_vision)["sent"] = True
+    group_waiting_for_vision.save(update_fields=["internal_data"])
+    return group_waiting_for_vision
+
+
 @pytest.fixture(params=(PaymentPlan.Status.ACCEPTED, PaymentPlan.Status.ABORTED))
 def group_that_left_review(request, group_waiting_for_vision: PaymentPlan) -> PaymentPlan:
     group_waiting_for_vision.status = request.param
@@ -119,9 +194,10 @@ def shared_header_group(vision_group: PaymentPlan, matching_headers: list) -> Pa
 
 
 @pytest.fixture
-def wrong_office_header() -> None:
+def wrong_office_header() -> FundsCommitmentHeader:
     header = FundsCommitmentHeaderFactory(funds_commitment_number="FC123")
     FundsCommitmentItemFactory(funds_commitment_header=header, office=None)
+    return header
 
 
 @pytest.fixture
@@ -177,23 +253,28 @@ def test_callback_replaces_existing_header(
     assert assigned == [matching_headers[0]]
 
 
-def test_callback_rejects_missing_header_without_partial_assignment(
-    vision_group: PaymentPlan, matching_headers: list
-) -> None:
-    with pytest.raises(FundsCommitmentAssignmentError) as error:
-        VisionService.assign_funds_commitment_headers_from_callback(vision_group, ["FC123", "UNKNOWN"])
+def test_callback_rejects_empty_fc_numbers(vision_group: PaymentPlan, django_assert_num_queries) -> None:
+    with django_assert_num_queries(0), pytest.raises(FundsCommitmentAssignmentError) as error:
+        VisionService.assign_funds_commitment_headers_from_callback(vision_group, [])
 
     assert error.value.status == VisionStatus.FC_NOT_FOUND
     assert not vision_group.funds_commitment_headers.exists()
 
 
-def test_callback_rejects_header_from_another_business_area(
-    vision_group: PaymentPlan, wrong_office_header: None
-) -> None:
-    with pytest.raises(FundsCommitmentAssignmentError) as error:
-        VisionService.assign_funds_commitment_headers_from_callback(vision_group, ["FC123"])
+def test_callback_creates_placeholder_for_missing_header(vision_group: PaymentPlan, matching_headers: list) -> None:
+    VisionService.assign_funds_commitment_headers_from_callback(vision_group, ["FC123", "UNKNOWN"])
 
-    assert error.value.status == VisionStatus.FC_NOT_FOUND
+    placeholder = FundsCommitmentHeader.objects.get(funds_commitment_number="UNKNOWN")
+    assert not placeholder.funds_commitment_items.exists()
+    assert set(vision_group.funds_commitment_headers.all()) == {matching_headers[0], placeholder}
+
+
+def test_callback_reuses_header_from_another_business_area(
+    vision_group: PaymentPlan, wrong_office_header: FundsCommitmentHeader
+) -> None:
+    VisionService.assign_funds_commitment_headers_from_callback(vision_group, ["FC123"])
+
+    assert list(vision_group.funds_commitment_headers.all()) == [wrong_office_header]
 
 
 def test_callback_can_reuse_header_assigned_to_another_group(
@@ -210,11 +291,10 @@ def test_creation_callback_records_group_acknowledgement(
 ) -> None:
     VisionService.set_status(vision_group, current_status)
 
-    failed = VisionService.process_callback(
+    VisionService.process_callback(
         vision_group, vision_payment_plan_id="VISION-1", vision_result="SUCCESS", fc_numbers=[]
     )
 
-    assert failed is False
     assert vision_group.status == PaymentPlan.Status.IN_REVIEW
     assert vision_group.vision_data == {
         "sent": True,
@@ -223,31 +303,88 @@ def test_creation_callback_records_group_acknowledgement(
     }
 
 
-def test_callback_records_vision_error(group_waiting_for_vision: PaymentPlan) -> None:
-    failed = VisionService.process_callback(
-        group_waiting_for_vision,
+@pytest.mark.parametrize("vision_result", ["ERROR", ""])
+@pytest.mark.parametrize("fc_numbers", [[], ["FC123"]])
+def test_failed_callback_keeps_stored_vision_id_and_fc_numbers(
+    group_with_stored_callback_payload: PaymentPlan, vision_result: str, fc_numbers: list[str]
+) -> None:
+    VisionService.process_callback(
+        group_with_stored_callback_payload,
         vision_payment_plan_id="VISION-1",
-        vision_result="ERROR",
-        fc_numbers=["FC123"],
+        vision_result=vision_result,
+        fc_numbers=fc_numbers,
     )
 
-    assert failed is False
-    assert group_waiting_for_vision.vision_status == VisionStatus.CALLBACK_FAILED.value
-    assert group_waiting_for_vision.vision_data["fc_numbers"] == ["FC123"]
-    assert group_waiting_for_vision.vision_data["error_code"] == VisionErrorCode.VISION_STATUS_FAILED.value
+    assert group_with_stored_callback_payload.status == PaymentPlan.Status.IN_REVIEW
+    assert group_with_stored_callback_payload.vision_data == {
+        "sent": True,
+        "vision_id": "VISION-OLD",
+        "fc_numbers": ["FC-OLD"],
+        "status": VisionStatus.CALLBACK_FAILED.value,
+        "error_code": VisionErrorCode.VISION_STATUS_FAILED.value,
+    }
 
 
-def test_callback_records_missing_fc(group_waiting_for_vision: PaymentPlan) -> None:
-    failed = VisionService.process_callback(
+def test_fc_create_callback_without_fc_numbers_records_failure(group_waiting_for_vision: PaymentPlan) -> None:
+    VisionService.process_callback(
         group_waiting_for_vision,
         vision_payment_plan_id="VISION-1",
-        vision_result="SUCCESS",
+        vision_result="FC CREATE",
+        fc_numbers=[],
+    )
+
+    assert group_waiting_for_vision.status == PaymentPlan.Status.IN_REVIEW
+    assert group_waiting_for_vision.vision_data == {
+        "sent": True,
+        "status": VisionStatus.CALLBACK_FAILED.value,
+        "error_code": VisionErrorCode.VISION_STATUS_FAILED.value,
+    }
+
+
+@pytest.mark.parametrize("vision_result", ["SUCCESS", "FC CREATE"])
+def test_callback_with_unknown_fc_creates_placeholder_and_releases_group(
+    group_waiting_for_vision: PaymentPlan, vision_result: str, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task",
+        lambda *args: None,
+    )
+
+    VisionService.process_callback(
+        group_waiting_for_vision,
+        vision_payment_plan_id="VISION-1",
+        vision_result=vision_result,
         fc_numbers=["UNKNOWN"],
     )
 
-    assert failed is True
-    assert group_waiting_for_vision.vision_status == VisionStatus.FC_NOT_FOUND.value
-    assert group_waiting_for_vision.sent_to_vision is True
+    group_waiting_for_vision.refresh_from_db()
+    placeholder = FundsCommitmentHeader.objects.get(funds_commitment_number="UNKNOWN")
+    assert not placeholder.funds_commitment_items.exists()
+    assert list(group_waiting_for_vision.funds_commitment_headers.all()) == [placeholder]
+    assert group_waiting_for_vision.status == PaymentPlan.Status.ACCEPTED
+    assert group_waiting_for_vision.vision_data == {
+        "sent": True,
+        "vision_id": "VISION-1",
+        "fc_numbers": ["UNKNOWN"],
+        "status": VisionStatus.RELEASED.value,
+    }
+
+
+def test_callback_placeholder_keeps_header_and_group_link_after_vision_sync(
+    released_group_with_synced_placeholder: PaymentPlan, django_assert_num_queries
+) -> None:
+    with django_assert_num_queries(3):
+        synced_header = FundsCommitmentHeader.objects.get(funds_commitment_number="FC789")
+        linked_headers = list(released_group_with_synced_placeholder.funds_commitment_headers.all())
+        item = synced_header.funds_commitment_items.get()
+
+    assert linked_headers == [synced_header]
+    assert synced_header.vendor_id == "VENDOR-1"
+    assert synced_header.posting_date == date(2026, 9, 1)
+    assert synced_header.document_reference == "REFERENCE-1"
+    assert synced_header.fc_status == "O"
+    assert synced_header.currency == "USD"
+    assert item.funds_commitment_header_id == synced_header.pk
 
 
 def test_corrected_callback_releases_group(
@@ -258,7 +395,7 @@ def test_corrected_callback_releases_group(
         lambda *args: None,
     )
 
-    failed = VisionService.process_callback(
+    VisionService.process_callback(
         group_with_failed_fc,
         vision_payment_plan_id="VISION-1",
         vision_result="SUCCESS",
@@ -266,7 +403,6 @@ def test_corrected_callback_releases_group(
     )
 
     group_with_failed_fc.refresh_from_db()
-    assert failed is False
     assert group_with_failed_fc.status == PaymentPlan.Status.ACCEPTED
     assert group_with_failed_fc.vision_status == VisionStatus.RELEASED.value
     assert list(group_with_failed_fc.funds_commitment_headers.all()) == [matching_headers[0]]
@@ -278,14 +414,13 @@ def test_late_callback_does_not_change_group_that_left_review(
     original_status = group_that_left_review.status
     assert group_that_left_review.vision_managed is True
 
-    failed = VisionService.process_callback(
+    VisionService.process_callback(
         group_that_left_review,
         vision_payment_plan_id="VISION-LATE",
         vision_result="SUCCESS",
         fc_numbers=["FC123"],
     )
 
-    assert failed is False
     assert group_that_left_review.status == original_status
     assert group_that_left_review.vision_data == {"status": VisionStatus.WAITING_FOR_CALLBACK.value, "sent": True}
     assert not group_that_left_review.funds_commitment_headers.exists()
@@ -296,14 +431,13 @@ def test_late_callback_does_not_replace_released_group_fc(
 ) -> None:
     assert released_group_with_header.vision_managed is True
 
-    failed = VisionService.process_callback(
+    VisionService.process_callback(
         released_group_with_header,
         vision_payment_plan_id="VISION-LATE",
         vision_result="SUCCESS",
         fc_numbers=["FC123"],
     )
 
-    assert failed is False
     assert released_group_with_header.status == PaymentPlan.Status.ACCEPTED
     assert released_group_with_header.vision_data == {
         "status": VisionStatus.RELEASED.value,
@@ -317,14 +451,13 @@ def test_late_callback_does_not_replace_released_group_fc(
 def test_creation_ack_after_fc_failure_keeps_the_failure(
     group_with_failed_fc_and_payload: PaymentPlan,
 ) -> None:
-    failed = VisionService.process_callback(
+    VisionService.process_callback(
         group_with_failed_fc_and_payload,
         vision_payment_plan_id="VISION-LATE",
         vision_result="SUCCESS",
         fc_numbers=[],
     )
 
-    assert failed is False
     assert group_with_failed_fc_and_payload.status == PaymentPlan.Status.IN_REVIEW
     assert group_with_failed_fc_and_payload.vision_data == {
         "status": VisionStatus.FC_NOT_FOUND.value,
@@ -336,20 +469,18 @@ def test_creation_ack_after_fc_failure_keeps_the_failure(
 
 
 def test_unsolicited_callback_does_not_start_group_workflow(vision_group: PaymentPlan) -> None:
-    failed = VisionService.process_callback(
+    VisionService.process_callback(
         vision_group, vision_payment_plan_id="VISION-1", vision_result="SUCCESS", fc_numbers=["FC123"]
     )
 
-    assert failed is False
     assert vision_group.vision_data == {}
 
 
 def test_disabled_vision_callback_does_not_change_group(disabled_vision_group: PaymentPlan) -> None:
-    failed = VisionService.process_callback(
+    VisionService.process_callback(
         disabled_vision_group, vision_payment_plan_id="VISION-1", vision_result="SUCCESS", fc_numbers=["FC123"]
     )
 
-    assert failed is False
     assert disabled_vision_group.vision_status == VisionStatus.WAITING_FOR_CALLBACK.value
 
 
@@ -519,6 +650,183 @@ def test_group_notification_queues_job(mock_requeue, vision_group: PaymentPlan) 
         group_key="payment",
         description=f"Notify Vision that Payment Plan {vision_group.pk} is REJECTED",
     )
+
+
+@patch("hope.contrib.vision.tasks.VisionAPI")
+def test_group_closure_task_calls_api(
+    mock_vision_api, closed_sent_group: PaymentPlan, django_assert_num_queries
+) -> None:
+    job = MagicMock(config={"payment_plan_id": str(closed_sent_group.pk)})
+
+    with django_assert_num_queries(2):
+        notify_payment_plan_closure_to_vision_async_task_action(job)
+
+    notified_group = mock_vision_api.return_value.notify_payment_plan_closure.call_args.args[0]
+    kwargs = mock_vision_api.return_value.notify_payment_plan_closure.call_args.kwargs
+    assert notified_group.pk == closed_sent_group.pk
+    assert kwargs["total_amount_reconciled"] == Decimal("8500.50")
+    assert kwargs["closure_date"] == closed_sent_group.status_date
+
+
+@patch("hope.contrib.vision.tasks.VisionAPI")
+def test_group_closure_task_skips_group_that_is_not_closed(
+    mock_vision_api, sent_group_in_review: PaymentPlan, django_assert_num_queries
+) -> None:
+    job = MagicMock(config={"payment_plan_id": str(sent_group_in_review.pk)})
+
+    with django_assert_num_queries(1):
+        notify_payment_plan_closure_to_vision_async_task_action(job)
+
+    mock_vision_api.assert_not_called()
+
+
+@patch("hope.contrib.vision.tasks.VisionAPI")
+def test_group_closure_task_skips_successful_notification(
+    mock_vision_api, closure_notified_group: PaymentPlan, django_assert_num_queries
+) -> None:
+    job = MagicMock(config={"payment_plan_id": str(closure_notified_group.pk)})
+
+    with django_assert_num_queries(1):
+        notify_payment_plan_closure_to_vision_async_task_action(job)
+
+    mock_vision_api.assert_not_called()
+
+
+@patch("hope.models.AsyncJob.requeue")
+def test_group_closure_notification_queues_job(mock_requeue, vision_group: PaymentPlan) -> None:
+    notify_payment_plan_closure_to_vision_async_task(vision_group, "user-id")
+
+    mock_requeue.assert_called_once_with(
+        instance=vision_group,
+        owner_id="user-id",
+        job_name="notify_payment_plan_closure_to_vision",
+        action="hope.contrib.vision.tasks.notify_payment_plan_closure_to_vision_async_task_action",
+        config={"payment_plan_id": str(vision_group.pk)},
+        group_key="payment",
+        description=f"Notify Vision that payment plan {vision_group.pk} was closed",
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "sent", "log", "expected"),
+    [
+        (PaymentPlan.Status.CLOSED, True, [], True),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"error": "Vision request failed"},
+                }
+            ],
+            True,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"status": "ok"},
+                }
+            ],
+            False,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"status": "ok"},
+                },
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"error": "later duplicate failed"},
+                },
+            ],
+            False,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [{"type": VisionLogEntryType.CLOSURE_NOTIFICATION.value, "payload": {}}],
+            True,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"error": "first attempt failed"},
+                },
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"status": "ok"},
+                },
+            ],
+            False,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.STATUS_NOTIFICATION.value,
+                    "payload": {"status": "ABORTED"},
+                    "response": {"error": "abort notification failed"},
+                }
+            ],
+            True,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.API_CALL.value,
+                    "payload": {},
+                    "response": {"error": "api call failed"},
+                }
+            ],
+            True,
+        ),
+        (PaymentPlan.Status.FINISHED, True, [], False),
+        (PaymentPlan.Status.CLOSED, False, [], False),
+    ],
+)
+def test_can_notify_vision_of_group_closure(
+    vision_group: PaymentPlan, status: PaymentPlan.Status, sent: bool, log: list, expected: bool
+) -> None:
+    vision_group.status = status
+    vision_group.internal_data = {"vision": {"sent": sent, "log": log}}
+
+    assert VisionService.can_notify_vision_of_closure(vision_group) is expected
+
+
+def test_closure_notification_entries_of_malformed_vision_data_are_empty(vision_group: PaymentPlan) -> None:
+    vision_group.internal_data = {"vision": "not-a-dict"}
+
+    assert VisionService.closure_notification_entries(vision_group) == []
+
+
+def test_closure_notification_entries_skip_malformed_log_entries(vision_group: PaymentPlan) -> None:
+    entry = {
+        "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+        "payload": {},
+        "response": {"status": "ok"},
+    }
+    vision_group.internal_data = {"vision": {"sent": True, "log": ["oops", entry]}}
+
+    assert VisionService.closure_notification_entries(vision_group) == [entry]
 
 
 @patch("hope.models.AsyncJob.requeue")

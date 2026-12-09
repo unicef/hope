@@ -42,7 +42,8 @@
                     "code": "3zna",
                     "name": "Program 0",
                     "status": "ACTIVE",
-                    "screen_beneficiary": false
+                    "screen_beneficiary": false,
+                    "is_social_worker_program": false
                 },
                 "payment_plan": {
                     "id": "b1975785-1c3b-4529-a3cd-1e7bd8290868",

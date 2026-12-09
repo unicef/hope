@@ -78,6 +78,7 @@ from hope.apps.core.management.commands.demo_data.grievance import generate_fake
 from hope.apps.core.management.commands.demo_data.household import (
     generate_additional_doc_types,
     generate_beneficiary_groups,
+    generate_implementing_partners,
     generate_people_program,
     generate_rdi,
 )
@@ -190,6 +191,8 @@ class Command(BaseCommand):
         generate_aurora_test_data()
         self.stdout.write("Generating grievances...")
         generate_fake_grievances()
+        self.stdout.write("Generating implementing partners...")
+        generate_implementing_partners()
 
     def _create_users_from_email_lists(
         self, email_list: list[str], tester_list: list[str], role_with_all_perms: Role

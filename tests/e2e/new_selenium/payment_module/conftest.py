@@ -8,6 +8,7 @@ import pytest
 from extras.test_utils.factories import (
     ApprovalProcessFactory,
     CurrencyFactory,
+    DataCollectingTypeFactory,
     DeliveryMechanismFactory,
     FinancialServiceProviderFactory,
     FinancialServiceProviderXlsxTemplateFactory,
@@ -25,8 +26,10 @@ from hope.apps.account.permissions import Permissions
 from hope.apps.payment.services.follow_up_instruction_service import FollowUpInstructionService
 from hope.apps.payment.services.payment_list_services import PaymentListService
 from hope.models import (
+    BeneficiaryGroup,
     BusinessArea,
     Currency,
+    DataCollectingType,
     DeliveryMechanism,
     FinancialServiceProvider,
     FinancialServiceProviderXlsxTemplate,
@@ -575,3 +578,105 @@ def aborted_targeted_group(business_area: BusinessArea) -> PaymentPlan:
     group.abort_comment = "Aborted before the e2e run"
     group.save(update_fields=["status", "abort_comment"])
     return group
+
+
+PAYMENT_PLANS_PROGRAM_NAME = "Payment Plans E2E Program"
+TARGET_POPULATION_NAME = "Payment Plans E2E Target Population"
+
+
+@pytest.fixture
+def payment_lists_program(business_area: BusinessArea) -> Program:
+    today = timezone.now().date()
+    program = ProgramFactory(
+        name=PAYMENT_PLANS_PROGRAM_NAME,
+        status=Program.ACTIVE,
+        business_area=business_area,
+        data_collecting_type=DataCollectingTypeFactory(type=DataCollectingType.Type.STANDARD),
+        beneficiary_group=BeneficiaryGroup.objects.get(name="Main Menu"),
+        start_date=today - dt.timedelta(days=30),
+        end_date=today + dt.timedelta(days=30),
+        cycle=False,
+    )
+    ProgramCycleFactory(
+        program=program,
+        title="First cycle for Payment Plans",
+        status=ProgramCycle.DRAFT,
+        start_date=today - dt.timedelta(days=5),
+        end_date=today + dt.timedelta(days=5),
+    )
+    return program
+
+
+@pytest.fixture
+def accepted_payment_list_without_payments(payment_lists_program: Program) -> PaymentList:
+    today = timezone.now().date()
+    delivery_mechanism = DeliveryMechanismFactory(code="cash", name="Cash")
+    fsp = FinancialServiceProviderFactory()
+    fsp.delivery_mechanisms.set([delivery_mechanism])
+    return PaymentListFactory(
+        name="Accepted E2E Payment Plan",
+        business_area=payment_lists_program.business_area,
+        program_cycle=payment_lists_program.cycles.first(),
+        status=PaymentList.Status.ACCEPTED,
+        plan_type=PaymentList.PlanType.REGULAR,
+        currency=CurrencyFactory(code="USD"),
+        dispersion_start_date=today + dt.timedelta(days=10),
+        dispersion_end_date=today + dt.timedelta(days=15),
+        total_entitled_quantity=Decimal(2999),
+        total_delivered_quantity=Decimal(999),
+        financial_service_provider=fsp,
+        delivery_mechanism=delivery_mechanism,
+    )
+
+
+@pytest.fixture
+def draft_target_population(payment_lists_program: Program) -> PaymentList:
+    """DRAFT payment list (a target population) with 3 two-person households, an XLSX FSP and cash delivery."""
+    business_area = payment_lists_program.business_area
+    delivery_mechanism = DeliveryMechanismFactory(code="cash", name="Cash")
+    fsp = FinancialServiceProviderFactory(
+        name="Payment Plans E2E FSP",
+        distribution_limit=10_000,
+        communication_channel=FinancialServiceProvider.COMMUNICATION_CHANNEL_XLSX,
+    )
+    fsp.delivery_mechanisms.set([delivery_mechanism])
+    fsp.allowed_business_areas.add(business_area)
+    FspXlsxTemplatePerDeliveryMechanismFactory(
+        financial_service_provider=fsp,
+        delivery_mechanism=delivery_mechanism,
+        xlsx_template=FinancialServiceProviderXlsxTemplateFactory(),
+    )
+    payment_list = PaymentListFactory(
+        name=TARGET_POPULATION_NAME,
+        business_area=business_area,
+        program_cycle=payment_lists_program.cycles.first(),
+        status=PaymentList.Status.DRAFT,
+        build_status=PaymentList.BuildStatus.BUILD_STATUS_OK,
+        financial_service_provider=fsp,
+        delivery_mechanism=delivery_mechanism,
+        currency=CurrencyFactory(code="AFN", name="Afghan afghani"),
+        dispersion_start_date=timezone.now().date() + dt.timedelta(days=1),
+        dispersion_end_date=timezone.now().date() + dt.timedelta(days=31),
+    )
+    households = [
+        HouseholdFactory(size=2, business_area=business_area, program=payment_lists_program) for _ in range(3)
+    ]
+    for household in households:
+        payment = PaymentFactory(
+            parent=payment_list,
+            household=household,
+            collector=household.head_of_household,
+            head_of_household=household.head_of_household,
+            program=payment_lists_program,
+            delivery_type=delivery_mechanism,
+            financial_service_provider=fsp,
+            entitlement_quantity=None,
+            entitlement_quantity_usd=None,
+            delivered_quantity=None,
+            delivered_quantity_usd=None,
+            status=Payment.STATUS_PENDING,
+        )
+        # the entitlement formula reads the household from the snapshot
+        PaymentHouseholdSnapshotFactory(payment=payment, snapshot_data={"size": household.size})
+    payment_list.update_population_count_fields()
+    return payment_list

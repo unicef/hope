@@ -1,5 +1,7 @@
 from typing import Any
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 import pytest
 from rest_framework import status
@@ -665,3 +667,25 @@ def test_search_with_active_programs_filter(
     assert response.status_code == status.HTTP_200_OK
     assert len(response.data["results"]) == 1
     assert response.data["results"][0]["id"] == str(office_search_setup["payment_list1"].id)
+
+
+def test_payment_list_global_list_reads_program_type_without_extra_queries(
+    create_user_role_with_permissions: Any,
+    user_client: dict,
+    business_areas: dict,
+    global_urls: dict,
+    payment_lists_data: dict,
+) -> None:
+    create_user_role_with_permissions(
+        user=user_client["user"],
+        permissions=[Permissions.PM_VIEW_LIST],
+        business_area=business_areas["afghanistan"],
+        whole_business_area_access=True,
+    )
+
+    with CaptureQueriesContext(connection) as captured:
+        response = user_client["client"].get(global_urls["list_afghanistan"])
+
+    assert response.status_code == status.HTTP_200_OK
+    assert len(response.data["results"]) == 2
+    assert not [query for query in captured.captured_queries if 'FROM "core_datacollectingtype"' in query["sql"]]

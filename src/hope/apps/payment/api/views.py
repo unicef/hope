@@ -789,7 +789,7 @@ class PaymentListViewSet(
     program_model_field = "program_cycle__program"
     queryset = (
         PaymentList.objects.select_related(
-            "program_cycle__program", "payment_plan__currency", "follow_up_instruction__currency"
+            "program_cycle__program__data_collecting_type", "payment_plan__currency", "follow_up_instruction__currency"
         )
         .prefetch_related(
             Prefetch(
@@ -1173,7 +1173,9 @@ class PaymentListGlobalViewSet(
 ):
     queryset = (
         PaymentList.objects.exclude(status__in=PaymentList.PRE_PAYMENT_LIST_STATUSES)
-        .select_related("payment_plan__currency", "follow_up_instruction__currency")
+        .select_related(
+            "program_cycle__program__data_collecting_type", "payment_plan__currency", "follow_up_instruction__currency"
+        )
         .prefetch_related(
             Prefetch(
                 "child_plans",

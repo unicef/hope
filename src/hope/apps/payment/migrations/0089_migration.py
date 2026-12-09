@@ -32,7 +32,7 @@ class Migration(migrations.Migration):
         ("contenttypes", "0002_remove_content_type_name"),
         ("payment", "0088_migration"),
         ("targeting", "0013_migration"),
-        ("vision", "0006_migration"),
+        ("vision", "0007_migration"),
     ]
 
     operations = [

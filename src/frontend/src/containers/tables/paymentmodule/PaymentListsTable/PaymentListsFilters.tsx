@@ -114,6 +114,7 @@ export function PaymentListsFilters({
             multiple
             value={filter.status}
             fullWidth
+            data-cy="filters-status"
           >
             {preparedStatusChoices.map((item) => (
               <MenuItem key={item.value} value={item.value}>
@@ -196,6 +197,7 @@ export function PaymentListsFilters({
             label={t('Plan Type')}
             value={filter.planType ?? ''}
             fullWidth
+            data-cy="filters-plan-type"
           >
             {(planTypeChoicesData || []).map((item) => (
               <MenuItem key={item.value} value={item.value}>

@@ -1420,6 +1420,7 @@ class PaymentRowSerializer(serializers.ModelSerializer):
     people_individual = IndividualListSerializer(read_only=True)
     program_name = serializers.CharField(source="parent.program.name")
     program_code = serializers.CharField(source="parent.program.code")
+    is_social_worker_program = serializers.BooleanField(source="parent.is_social_worker_program", read_only=True)
     payment_list_cycle = serializers.CharField(source="parent.program_cycle.title", read_only=True)
     payment_plan = serializers.CharField(source="parent.payment_plan.name", read_only=True, allow_null=True)
     payment_plan_purposes = serializers.SerializerMethodField()
@@ -1483,6 +1484,7 @@ class PaymentRowSerializer(serializers.ModelSerializer):
             "people_individual",
             "program_name",
             "program_code",
+            "is_social_worker_program",
             "collector_type_display",
             "payment_list_cycle",
             "payment_plan",

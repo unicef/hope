@@ -35,7 +35,8 @@
             "code": "4zlq",
             "name": "Program 0",
             "status": "ACTIVE",
-            "screen_beneficiary": false
+            "screen_beneficiary": false,
+            "is_social_worker_program": false
         },
         "payment_plan": {
             "id": "4de68a9d-e8c7-4024-92d2-4d7de8007ea1",

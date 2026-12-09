@@ -1149,6 +1149,37 @@ def test_close_without_comment_allowed_when_every_plan_was_verified(ready_group,
     assert ready_group.status == PaymentPlan.Status.CLOSED
 
 
+@pytest.fixture
+def ready_group_sent_to_vision(ready_group):
+    ready_group.internal_data = {"vision": {"sent": True, "vision_id": "V12345"}}
+    ready_group.save(update_fields=["internal_data"])
+    return ready_group
+
+
+@patch("hope.contrib.vision.tasks.notify_payment_plan_closure_to_vision_async_task")
+def test_close_queues_vision_closure_notification_when_group_was_sent_to_vision(
+    mock_notify_vision_closure, ready_group_sent_to_vision, user, django_capture_on_commit_callbacks
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        PaymentPlanService(ready_group_sent_to_vision).close("all paid", user)
+
+    ready_group_sent_to_vision.refresh_from_db()
+    assert ready_group_sent_to_vision.status == PaymentPlan.Status.CLOSED
+    mock_notify_vision_closure.assert_called_once_with(ready_group_sent_to_vision, str(user.pk))
+
+
+@patch("hope.contrib.vision.tasks.notify_payment_plan_closure_to_vision_async_task")
+def test_close_does_not_queue_vision_closure_notification_when_group_was_not_sent_to_vision(
+    mock_notify_vision_closure, ready_group, user, django_capture_on_commit_callbacks
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        PaymentPlanService(ready_group).close("all paid", user)
+
+    ready_group.refresh_from_db()
+    assert ready_group.status == PaymentPlan.Status.CLOSED
+    mock_notify_vision_closure.assert_not_called()
+
+
 def test_abort_moves_group_and_plans(group_in_approval, locked_payment_list, user):
     version_before_abort = group_in_approval.version
 

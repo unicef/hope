@@ -7,7 +7,10 @@ from hope.apps.account.actor_snapshot import ActorSnapshot
 from hope.contrib.vision.choices import (
     VISION_CREATION_ACKNOWLEDGEMENT_MUTABLE_STATUSES,
     VISION_RECOVERABLE_STATUSES,
+    VISION_SUCCESSFUL_CALLBACK_RESULTS,
+    VisionCallbackResult,
     VisionErrorCode,
+    VisionLogEntryType,
     VisionStatus,
 )
 from hope.contrib.vision.models import FundsCommitmentHeader, FundsCommitmentItem
@@ -59,22 +62,19 @@ class VisionService:
         fc_numbers: list[str],
     ) -> list[FundsCommitmentHeader]:
         requested_numbers = set(fc_numbers)
-        eligible_header_ids = FundsCommitmentItem.objects.filter(
-            office_id=payment_plan.business_area.id,
-        ).values("funds_commitment_header_id")
-        matching_headers = list(
+        if not requested_numbers:
+            raise FundsCommitmentAssignmentError(VisionStatus.FC_NOT_FOUND)
+        headers = list(
             FundsCommitmentHeader.objects.select_for_update()
-            .filter(
-                funds_commitment_number__in=requested_numbers,
-                pk__in=eligible_header_ids,
-            )
+            .filter(funds_commitment_number__in=requested_numbers)
             .order_by("pk")
         )
-        matched_numbers = {header.funds_commitment_number for header in matching_headers}
-        if not requested_numbers or matched_numbers != requested_numbers:
-            raise FundsCommitmentAssignmentError(VisionStatus.FC_NOT_FOUND)
-        payment_plan.funds_commitment_headers.set(matching_headers)
-        return matching_headers
+        found_numbers = {header.funds_commitment_number for header in headers}
+        for number in requested_numbers - found_numbers:
+            header, _ = FundsCommitmentHeader.objects.get_or_create(funds_commitment_number=number)
+            headers.append(header)
+        payment_plan.funds_commitment_headers.set(headers)
+        return headers
 
     @classmethod
     def assign_selected_funds_commitment_headers(
@@ -111,54 +111,50 @@ class VisionService:
         vision_result: str,
         fc_numbers: list[str],
         actor_snapshot: ActorSnapshot | None = None,
-    ) -> bool:
-        """Return whether the callback must be rejected because its FC could not be assigned."""
+    ) -> None:
+        """Process an active Vision callback for the Payment Plan."""
         vision_data = cls.vision_data(payment_plan)
         released = vision_data.get("status") == VisionStatus.RELEASED.value
         # Callbacks for completed, disabled, aborted, or rejected workflows are logged by the view but must not
         # change FC assignments or payment plan status.
         if released or not payment_plan.vision_managed or payment_plan.status != PaymentPlan.Status.IN_REVIEW:
-            return False
+            return
 
         # Failed attempts remain recoverable through a later corrected callback. NOT_SENT is excluded so an
         # unsolicited callback cannot start a Vision workflow.
         if payment_plan.vision_status not in VISION_RECOVERABLE_STATUSES:
-            return False
+            return
 
-        normalized_fc_numbers = list(dict.fromkeys(fc_numbers))
         # Any callback for the active request confirms that Vision received the payment plan.
         vision_data["sent"] = True
-        is_payment_list_created_acknowledgement = vision_result == "SUCCESS" and not normalized_fc_numbers
-        fc_assignment_failed = False
-        if is_payment_list_created_acknowledgement:
-            # A repeated creation acknowledgement must not replace a later FC result or failure.
-            if payment_plan.vision_status in VISION_CREATION_ACKNOWLEDGEMENT_MUTABLE_STATUSES:
-                vision_data["vision_id"] = vision_payment_plan_id
-                vision_data.pop("fc_numbers", None)
-                cls.set_status(payment_plan, VisionStatus.PP_CREATED)
+        if vision_result not in VISION_SUCCESSFUL_CALLBACK_RESULTS or (
+            vision_result == VisionCallbackResult.FC_CREATE and not fc_numbers
+        ):
+            cls.set_status(
+                payment_plan,
+                VisionStatus.CALLBACK_FAILED,
+                error_code=VisionErrorCode.VISION_STATUS_FAILED,
+            )
+            return
+
+        normalized_fc_numbers = list(dict.fromkeys(fc_numbers))
+        is_pp_creation_acknowledgement = vision_result == VisionCallbackResult.SUCCESS and not normalized_fc_numbers
+        # A repeated creation acknowledgement must not replace a later FC result or failure.
+        if (
+            is_pp_creation_acknowledgement
+            and payment_plan.vision_status not in VISION_CREATION_ACKNOWLEDGEMENT_MUTABLE_STATUSES
+        ):
+            return
+
+        vision_data["vision_id"] = vision_payment_plan_id
+        if is_pp_creation_acknowledgement:
+            vision_data.pop("fc_numbers", None)
+            cls.set_status(payment_plan, VisionStatus.PP_CREATED)
         else:
-            vision_data["vision_id"] = vision_payment_plan_id
-            if normalized_fc_numbers:
-                vision_data["fc_numbers"] = normalized_fc_numbers
-            else:
-                # Do not display FC numbers from an earlier callback when the latest callback did not provide any.
-                vision_data.pop("fc_numbers", None)
-            if vision_result != "SUCCESS":
-                cls.set_status(
-                    payment_plan,
-                    VisionStatus.CALLBACK_FAILED,
-                    error_code=VisionErrorCode.VISION_STATUS_FAILED,
-                )
-            else:
-                try:
-                    cls.assign_funds_commitment_headers_from_callback(payment_plan, normalized_fc_numbers)
-                except FundsCommitmentAssignmentError as error:
-                    cls.set_status(payment_plan, error.status, error_code=error.error_code)
-                    fc_assignment_failed = True
-                else:
-                    # Successful assignment completes release and continues to PG or XLSX delivery.
-                    cls.complete_funds_commitment_assignment(payment_plan, actor_snapshot)
-        return fc_assignment_failed
+            vision_data["fc_numbers"] = normalized_fc_numbers
+            cls.assign_funds_commitment_headers_from_callback(payment_plan, normalized_fc_numbers)
+            # Successful assignment completes release and continues to PG or XLSX delivery.
+            cls.complete_funds_commitment_assignment(payment_plan, actor_snapshot)
 
     @classmethod
     def complete_funds_commitment_assignment(
@@ -187,6 +183,35 @@ class VisionService:
             )
         cls.assign_selected_funds_commitment_headers(locked_payment_plan, funds_commitment_headers)
         cls.complete_funds_commitment_assignment(locked_payment_plan, actor_snapshot)
+
+    @classmethod
+    def closure_notification_entries(cls, payment_plan: PaymentPlan) -> list[dict]:
+        """Return every logged closure-notification attempt for the plan, oldest first."""
+        vision_data = (payment_plan.internal_data or {}).get("vision", {})
+        if not isinstance(vision_data, dict):
+            return []
+        entries = []
+        for entry in vision_data.get("log", []):
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("type") == VisionLogEntryType.CLOSURE_NOTIFICATION.value:
+                entries.append(entry)
+        return entries
+
+    @classmethod
+    def can_notify_vision_of_closure(cls, payment_plan: PaymentPlan) -> bool:
+        """Return whether the plan may (re)send its closure notification to Vision.
+
+        Allow retrying until one attempt succeeds. A missing response or an ``error`` response
+        means that attempt did not succeed.
+        """
+        if payment_plan.status != PaymentPlan.Status.CLOSED or not payment_plan.sent_to_vision:
+            return False
+        for entry in cls.closure_notification_entries(payment_plan):
+            response = entry.get("response")
+            if isinstance(response, dict) and not response.get("error"):
+                return False
+        return True
 
     @classmethod
     def can_recover_payment_plan_with_funds_commitment_headers(cls, payment_plan: PaymentPlan) -> bool:

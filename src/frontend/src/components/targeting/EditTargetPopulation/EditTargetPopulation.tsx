@@ -227,10 +227,10 @@ const EditTargetPopulation = ({
         ...(paymentList.status === PaymentListStatusEnum.TP_OPEN && {
           name: values.name,
         }),
+        flagExcludeIfActiveAdjudicationTicket:
+          values.flagExcludeIfActiveAdjudicationTicket,
+        flagExcludeIfOnSanctionList: values.flagExcludeIfOnSanctionList,
         ...getTargetingCriteriaVariables({
-          flagExcludeIfActiveAdjudicationTicket:
-            values.flagExcludeIfActiveAdjudicationTicket,
-          flagExcludeIfOnSanctionList: values.flagExcludeIfOnSanctionList,
           criterias: values.targetingCriteria,
         }),
         ...(paymentList.isPurposesEditable && {

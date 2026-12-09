@@ -35,8 +35,9 @@ do not request a new FC from Vision.
 
 1. Payment Plan authorization moves the payment plan and its payment lists to `IN_REVIEW`.
 2. HOPE queues one Vision request after the database transaction commits.
-3. Vision acknowledges creation with a callback without FC numbers; HOPE records `PP_CREATED`.
-4. Vision sends a later callback with one or more FC numbers; HOPE validates and assigns all matching headers.
+3. Vision acknowledges creation with a `SUCCESS` callback without FC numbers; HOPE records `PP_CREATED`.
+4. Vision sends a later `SUCCESS` or `FC CREATE` callback with one or more FC numbers; HOPE reuses or creates FC
+   headers for those numbers and links them to the payment plan.
 5. HOPE records one payment plan finance release, accepts the payment plan and its payment lists, and starts eligible delivery work.
 
 While a payment plan is managed by Vision in `IN_REVIEW`, the normal payment plan UI and API block manual FC assignment and
@@ -72,17 +73,17 @@ rejection, or release, or overwrite a later callback status.
 ## Callback processing
 
 Vision calls `systems/vision/payment-plan-callback/`. HOPE locks the payment plan identified by `payplanSno`, records the
-callback payload and response, and processes it only for an active payment plan in `IN_REVIEW`. The first successful callback
-without FC numbers records `PP_CREATED`; a later successful callback can provide one or more FC numbers. Failed
-callbacks record `CALLBACK_FAILED`.
+callback payload and response, and processes it only for an active payment plan in `IN_REVIEW`. The first `SUCCESS` callback
+without FC numbers records `PP_CREATED`; a later `SUCCESS` or `FC CREATE` callback can provide one or more FC numbers.
 
-Each FC number must match a header with an item in the payment plan's Business Area. All matching headers are assigned to
-the payment plan. A missing header records `FC_NOT_FOUND`, leaves the payment plan in review, and returns a failed callback response.
-A corrected callback can complete a recoverable attempt. Callbacks after release, rejection, or abort are logged and
-do not repeat release or delivery.
+A failed result, or `FC CREATE` without FC numbers, records `CALLBACK_FAILED` without replacing the stored Vision
+identifier or FC numbers. The new callback payload remains available in the log, so the displayed identifier and FC
+numbers may come from an earlier callback. A corrected callback can complete a recoverable attempt. Callbacks after
+release, rejection, or abort are logged and do not repeat release or delivery.
 
 The callback acknowledgement contains `status`, `messageId`, `payplanSno`, and `message`. Unknown payment plan IDs return
-HTTP 404. Invalid payloads and FC assignment failures return HTTP 400.
+HTTP 404. Invalid payloads return HTTP 400. An accepted callback returns HTTP 200, including when Vision reports a
+failed result.
 
 | Callback result | Payment Plan Vision state | HTTP result and workflow effect |
 | --- | --- | --- |
@@ -91,9 +92,10 @@ HTTP 404. Invalid payloads and FC assignment failures return HTTP 400.
 | Missing `vision_payplanSno` during an active wait | `CALLBACK_FAILED` | `400`; payment plan remains `IN_REVIEW` |
 | No active Vision request | Unchanged | Callback logged; no workflow changes |
 | `SUCCESS` without FC numbers | `PP_CREATED` | `200`; waits for the FC callback |
+| `SUCCESS` with FC numbers | `FC_ASSOCIATED`, then `RELEASED` | `200`; payment plan and payment lists become `ACCEPTED` |
+| `FC CREATE` with FC numbers | `FC_ASSOCIATED`, then `RELEASED` | `200`; payment plan and payment lists become `ACCEPTED` |
+| `FC CREATE` without FC numbers | `CALLBACK_FAILED` | `200` acknowledgement; payment plan remains `IN_REVIEW` |
 | Vision reports failure | `CALLBACK_FAILED` | `200` acknowledgement; payment plan remains `IN_REVIEW` |
-| Any FC number lacks an eligible header | `FC_NOT_FOUND` | `400`; payment plan remains `IN_REVIEW` |
-| All FC numbers match eligible headers | `FC_ASSOCIATED`, then `RELEASED` | `200`; payment plan and payment lists become `ACCEPTED` |
 
 The callback's `vision_payplanSno` is Vision's identifier for the payment plan. For an active request, a callback carrying
 that identifier confirms that Vision received the payment plan, even if the original send response was lost or Vision reports
@@ -106,10 +108,11 @@ Failed attempts can be completed by a corrected callback from `SEND_FAILED`, `WA
 
 ## Funds Commitment assignment
 
-Vision can return multiple `fc_numbers`. Each number must resolve to a `FundsCommitmentHeader` with at least one
-`FundsCommitmentItem` belonging to the payment plan's Business Area. HOPE assigns every matching header to the payment plan; one
-header can be associated with multiple payment plans. Business Area, WBS, and grant remain item-level attributes. If any
-number does not match an eligible header, automatic assignment fails without releasing the payment plan.
+Vision can return multiple `fc_numbers`. HOPE reuses the `FundsCommitmentHeader` for each number or creates a
+placeholder header when none exists; automatic callback assignment does not require a `FundsCommitmentItem` or a
+Business Area match. All requested headers are linked to the payment plan atomically. Later Vision FC synchronization
+updates the same header and creates its items without removing the payment plan link. One header can be associated
+with multiple payment plans. Business Area, WBS, and grant remain item-level attributes.
 
 The standard non-Vision flow also assigns one or more eligible headers to the payment plan. Follow-Up payment plans reuse funds
 reserved for their source payment plan. Follow-Up Instruction children have no payment plan and keep their own approval workflow.
@@ -153,6 +156,23 @@ to Vision if the payment plan request was received. Notification failure does no
 The notification uses the same `POST /ps/ezcash/PaymentPlan` endpoint as creation. Resetting an attempt clears its
 active status, sent marker, Vision ID, and FC numbers, but retains the log. Callbacks received after abort or rejection
 are logged and do not alter FC assignments or payment plan status.
+
+## Closure
+
+Closing a payment plan that was sent to Vision queues a reconciliation notification to Vision through
+`POST /ps/ezcash/PaymentPlan` once the local closure has committed. The payload extends the payment plan creation
+payload with the Vision Payment Plan code (`visionPayplanSno`, the `vision_id` stored from the Vision callback),
+the amount reconciled (`reconAmt`, the sum of the payment lists' `total_delivered_quantity`), and the reconciliation
+date (`reconDate`, the payment plan's `status_date` set when it was closed, formatted as `YYYYMMDD`). Further closure
+payload fields are pending confirmation from Vision. The notification is non-blocking: a failure is logged under the
+payment plan's Vision log but does not roll back the closure. It is only sent for payment plans that were actually
+sent to Vision.
+
+Every closure notification attempt, including its request payload and response, is stored as a
+`closure-notification` entry in `PaymentPlan.internal_data["vision"]["log"]`. While no attempt has succeeded,
+Django admin exposes a "Send Closure to Vision" action on the Payment Plan to retry a failed or missing notification.
+The action stays hidden once a closure notification has succeeded, and it never reopens or otherwise changes the
+closed payment plan.
 
 ## Vision state and user interface
 

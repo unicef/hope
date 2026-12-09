@@ -22,6 +22,7 @@ from extras.test_utils.factories.payment import (
 )
 from extras.test_utils.factories.program import ProgramCycleFactory
 from hope.apps.core.celery_tasks import async_retry_job_task
+from hope.apps.household.const import ROLE_ALTERNATE, ROLE_PRIMARY
 from hope.apps.payment.celery_tasks import periodic_sync_payment_gateway_delivery_mechanisms_async_task
 from hope.apps.payment.services.payment_gateway import (
     AccountTypeData,
@@ -1368,6 +1369,89 @@ def test_api_add_records_to_payment_instruction(
         ],
         validate_response=True,
     )
+
+
+@pytest.fixture
+def payment_with_snapshot_names(payment_gateway_setup: dict, request: pytest.FixtureRequest) -> Payment:
+    payment = payment_gateway_setup["payments"][0]
+    collector_type, latin_names = request.param
+    payment.collector_type = collector_type
+    collector_key = f"{collector_type}_collector".lower()
+    payment.household_snapshot.snapshot_data[collector_key] = {
+        "family_name": "Regular last",
+        "given_name": "Regular first",
+        "full_name": "Regular full",
+        "middle_name": "Regular middle",
+        **latin_names,
+    }
+    _ = payment.delivery_type.account_type
+    return payment
+
+
+@pytest.mark.parametrize(
+    ("payment_with_snapshot_names", "expected_names"),
+    [
+        pytest.param(
+            (
+                ROLE_PRIMARY,
+                {
+                    "family_name_latin": "Latin last",
+                    "given_name_latin": "Latin first",
+                    "full_name_latin": "Latin full",
+                    "middle_name_latin": "Latin middle",
+                },
+            ),
+            {
+                "last_name": "Latin last",
+                "first_name": "Latin first",
+                "full_name": "Latin full",
+                "middle_name": "Latin middle",
+            },
+            id="all-latin-names",
+        ),
+        pytest.param(
+            (ROLE_PRIMARY, {"family_name_latin": "Latin last", "given_name_latin": "Latin first"}),
+            {
+                "last_name": "Latin last",
+                "first_name": "Latin first",
+                "full_name": "Regular full",
+                "middle_name": "Regular middle",
+            },
+            id="partially-populated-latin-names",
+        ),
+        pytest.param(
+            (ROLE_PRIMARY, {"family_name_latin": "", "given_name_latin": None, "full_name_latin": ""}),
+            {
+                "last_name": "Regular last",
+                "first_name": "Regular first",
+                "full_name": "Regular full",
+                "middle_name": "Regular middle",
+            },
+            id="blank-and-missing-latin-names",
+        ),
+        pytest.param(
+            (ROLE_ALTERNATE, {"family_name_latin": "Alternate Latin last"}),
+            {
+                "last_name": "Alternate Latin last",
+                "first_name": "Regular first",
+                "full_name": "Regular full",
+                "middle_name": "Regular middle",
+            },
+            id="alternate-collector",
+        ),
+    ],
+    indirect=["payment_with_snapshot_names"],
+)
+def test_payment_payload_prefers_latin_snapshot_names(
+    payment_with_snapshot_names: Payment, expected_names: dict, django_assert_num_queries: Any
+) -> None:
+    with django_assert_num_queries(0):
+        payload = PaymentSerializer().get_payload(payment_with_snapshot_names)
+
+    assert payload["last_name"] == expected_names["last_name"]
+    assert payload["first_name"] == expected_names["first_name"]
+    assert payload["full_name"] == expected_names["full_name"]
+    assert payload["middle_name"] == expected_names["middle_name"]
 
 
 @mock.patch("hope.apps.payment.services.payment_gateway.PaymentGatewayAPI._post")

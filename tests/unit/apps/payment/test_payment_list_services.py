@@ -2234,6 +2234,41 @@ def test_update_rules_tp_open(payment_list_base: PaymentList) -> None:
     assert not payment_list_base.flag_exclude_if_active_adjudication_ticket
 
 
+@pytest.fixture
+def tp_open_with_exclusion_flags(payment_list_base: PaymentList) -> PaymentList:
+    payment_list_base.status = PaymentList.Status.TP_OPEN
+    payment_list_base.flag_exclude_if_on_sanction_list = True
+    payment_list_base.flag_exclude_if_active_adjudication_ticket = True
+    payment_list_base.save()
+    return payment_list_base
+
+
+def test_update_rules_without_flags_keeps_exclusion_flags(tp_open_with_exclusion_flags: PaymentList) -> None:
+    input_data = {
+        "rules": [
+            {
+                "individual_ids": "",
+                "household_ids": "",
+                "households_filters_blocks": [
+                    {
+                        "comparison_method": "RANGE",
+                        "arguments": [1, 11],
+                        "field_name": "size",
+                        "flex_field_classification": "NOT_FLEX_FIELD",
+                    }
+                ],
+                "individuals_filters_blocks": [],
+            }
+        ],
+    }
+
+    PaymentListService(tp_open_with_exclusion_flags).update(input_data)
+
+    tp_open_with_exclusion_flags.refresh_from_db()
+    assert tp_open_with_exclusion_flags.flag_exclude_if_on_sanction_list is True
+    assert tp_open_with_exclusion_flags.flag_exclude_if_active_adjudication_ticket is True
+
+
 def test_send_reconciliation_overdue_emails() -> None:
     pp = PaymentListFactory(
         dispersion_start_date=now() - timedelta(days=10),

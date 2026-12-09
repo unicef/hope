@@ -42,7 +42,8 @@
                     "code": "pf-i",
                     "name": "Program 0",
                     "status": "ACTIVE",
-                    "screen_beneficiary": false
+                    "screen_beneficiary": false,
+                    "is_social_worker_program": false
                 },
                 "payment_plan": {
                     "id": "24fa35bc-b9cf-43a3-aa4d-336fd64d31d0",

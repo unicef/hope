@@ -578,10 +578,10 @@ class PaymentListService:
 
         # Update the payment plan with targeting criteria fields
         self.payment_list.flag_exclude_if_active_adjudication_ticket = targeting_criteria_input.get(
-            "flag_exclude_if_active_adjudication_ticket", False
+            "flag_exclude_if_active_adjudication_ticket", self.payment_list.flag_exclude_if_active_adjudication_ticket
         )
         self.payment_list.flag_exclude_if_on_sanction_list = targeting_criteria_input.get(
-            "flag_exclude_if_on_sanction_list", False
+            "flag_exclude_if_on_sanction_list", self.payment_list.flag_exclude_if_on_sanction_list
         )
         self.payment_list.save()
 

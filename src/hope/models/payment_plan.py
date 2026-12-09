@@ -447,6 +447,10 @@ class PaymentPlan(TimeStampedUUIDModel, UnicefIdentifiedModel, InternalDataField
     def total_entitled_quantity(self) -> Decimal:
         return self.payment_lists.aggregate(total=Coalesce(Sum("total_entitled_quantity"), Decimal(0)))["total"]
 
+    @property
+    def total_delivered_quantity(self) -> Decimal:
+        return self.payment_lists.aggregate(total=Coalesce(Sum("total_delivered_quantity"), Decimal(0)))["total"]
+
     @cached_property
     def acceptance_process_threshold(self) -> "AcceptanceProcessThreshold | None":
         total_entitled_quantity_usd = int(self.total_entitled_quantity_usd)

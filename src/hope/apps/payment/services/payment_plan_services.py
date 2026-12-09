@@ -556,6 +556,13 @@ class PaymentPlanService:
         payment_plan.save(
             update_fields=("status", "status_date", "closure_comment", "closed_by", "updated_at", "version")
         )
+        if payment_plan.sent_to_vision:
+            from hope.contrib.vision.tasks import notify_payment_plan_closure_to_vision_async_task
+
+            transaction.on_commit(
+                lambda: notify_payment_plan_closure_to_vision_async_task(payment_plan, str(user.pk)),
+                robust=True,
+            )
         self.payment_plan = payment_plan
         return payment_plan
 

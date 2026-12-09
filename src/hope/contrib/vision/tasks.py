@@ -1,3 +1,6 @@
+from decimal import Decimal
+from typing import TYPE_CHECKING, cast
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -6,13 +9,16 @@ from hope.contrib.vision.choices import VISION_SEND_MUTABLE_STATUSES, VisionLogE
 from hope.contrib.vision.services import VisionService
 from hope.models import AsyncJob, PaymentPlan
 
+if TYPE_CHECKING:
+    from datetime import datetime
+
 
 def send_payment_plan_to_vision_async_task_action(job: AsyncJob) -> None:
     with transaction.atomic():
         payment_plan = (
             PaymentPlan.objects.select_for_update(of=("self",))
             .select_related(
-                "cycle__program__business_area",
+                "cycle__program__business_area__parent",
                 "cycle__program__data_collecting_type__payee_type",
                 "financial_service_provider",
                 "currency",
@@ -65,7 +71,7 @@ def send_payment_plan_to_vision_async_task(payment_plan: PaymentPlan, user_id: s
 
 def notify_payment_plan_status_to_vision_async_task_action(job: AsyncJob) -> None:
     payment_plan = PaymentPlan.objects.select_related(
-        "cycle__program__business_area",
+        "cycle__program__business_area__parent",
         "cycle__program__data_collecting_type__payee_type",
         "currency",
         "financial_service_provider",
@@ -89,4 +95,42 @@ def notify_payment_plan_status_to_vision_async_task(
         },
         group_key="payment",
         description=f"Notify Vision that Payment Plan {payment_plan.pk} is {vision_status}",
+    )
+
+
+def notify_payment_plan_closure_to_vision_async_task_action(job: AsyncJob) -> None:
+    """Notify Vision of the closure of a closed, Vision-sent Payment Plan.
+
+    Skip plans that are not closed or were never sent to Vision. Send the plan's total delivered
+    quantity as the total amount reconciled and its status date as the closure date.
+    """
+    payment_plan = PaymentPlan.objects.select_related(
+        "cycle__program__business_area__parent",
+        "cycle__program__data_collecting_type__payee_type",
+        "currency",
+        "financial_service_provider",
+    ).get(pk=job.config["payment_plan_id"])
+    if not VisionService.can_notify_vision_of_closure(payment_plan):
+        return
+    VisionAPI().notify_payment_plan_closure(
+        payment_plan,
+        total_amount_reconciled=payment_plan.total_delivered_quantity or Decimal("0.00"),
+        closure_date=cast("datetime", payment_plan.status_date),
+    )
+
+
+def notify_payment_plan_closure_to_vision_async_task(payment_plan: PaymentPlan, user_id: str) -> AsyncJob | None:
+    """Queue an async job notifying Vision that the Payment Plan was closed.
+
+    Re-queueing replaces any active closure-notification job for the plan, so admin retries never
+    run duplicates of an already pending notification.
+    """
+    return AsyncJob.requeue(
+        instance=payment_plan,
+        owner_id=user_id,
+        job_name="notify_payment_plan_closure_to_vision",
+        action="hope.contrib.vision.tasks.notify_payment_plan_closure_to_vision_async_task_action",
+        config={"payment_plan_id": str(payment_plan.pk)},
+        group_key="payment",
+        description=f"Notify Vision that payment plan {payment_plan.pk} was closed",
     )
