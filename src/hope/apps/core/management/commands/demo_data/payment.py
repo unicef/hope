@@ -1,17 +1,21 @@
 from datetime import timedelta
 from random import randint
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from django.utils import timezone
 
 from extras.test_utils.factories import (
+    AccountFactory,
     ApprovalFactory,
     ApprovalProcessFactory,
     BeneficiaryGroupFactory,
     CurrencyFactory,
+    DocumentFactory,
     EntitlementCardFactory,
     FinancialServiceProviderFactory,
+    FinancialServiceProviderXlsxTemplateFactory,
+    FlexibleAttributeFactory,
     FspXlsxTemplatePerDeliveryMechanismFactory,
     HouseholdCollectionFactory,
     HouseholdFactory,
@@ -39,8 +43,10 @@ from hope.models import (
     DataCollectingType,
     DeliveryMechanism,
     DeliveryMechanismConfig,
+    DocumentType,
     FinancialInstitution,
     FinancialServiceProvider,
+    FlexibleAttribute,
     Household,
     Individual,
     IndividualRoleInHousehold,
@@ -686,6 +692,164 @@ def generate_reconciliation_overdue_payment_plans() -> None:
         payment_plan.update_population_count_fields()
 
 
+ALT_COLLECTOR_DEMO_FLEX_FIELD = "payee_note_i_f"
+ALT_COLLECTOR_DEMO_DOCUMENT_TYPE = "tax_id"
+
+
+def _create_household_with_both_collectors(
+    program: Program, rdi: Any, label: str
+) -> tuple[Household, Individual, Individual]:
+    """Household whose primary and alternate collectors each hold their own document, bank account and flex value."""
+    business_area = program.business_area
+    household: Household = HouseholdFactory(
+        program=program,
+        business_area=business_area,
+        registration_data_import=rdi,
+        size=2,
+        head_of_household__full_name=f"{label} Primary",
+        head_of_household__flex_fields={ALT_COLLECTOR_DEMO_FLEX_FIELD: f"{label}-PRIMARY-FLEX"},
+    )
+    primary = cast("Individual", household.head_of_household)
+    alternate = IndividualFactory(
+        household=household,
+        program=program,
+        registration_data_import=rdi,
+        business_area=business_area,
+        full_name=f"{label} Alternate",
+        flex_fields={ALT_COLLECTOR_DEMO_FLEX_FIELD: f"{label}-ALTERNATE-FLEX"},
+    )
+    IndividualRoleInHouseholdFactory(household=household, individual=alternate, role=ROLE_ALTERNATE)
+
+    document_type = DocumentType.objects.get(key=ALT_COLLECTOR_DEMO_DOCUMENT_TYPE)
+    bank = AccountType.objects.get(key="bank")
+    for individual, kind in ((primary, "PRIMARY"), (alternate, "ALTERNATE")):
+        DocumentFactory(
+            individual=individual,
+            program=program,
+            type=document_type,
+            document_number=f"{label}-{kind}-DOC",
+        )
+        AccountFactory(
+            individual=individual,
+            account_type=bank,
+            number=f"{label}-{kind}-ACC",
+            data={"bank_branch": f"{label}-{kind}-BRANCH"},
+        )
+    return household, primary, alternate
+
+
+def generate_alternate_collector_payment_plan() -> None:
+    """Seed an ACCEPTED, unexported plan paying one household's alternate collector and another's primary.
+
+    Export it from its Payment Plan Group to check that the FSP delivery XLSX shows each payee's own document,
+    account, role and flex field (issue 6620).
+    """
+    afghanistan = BusinessArea.objects.get(slug="afghanistan")
+    root = User.objects.get(username="root")
+    now = timezone.now()
+    program = Program.objects.get(business_area=afghanistan, name="Test Program")
+    program_cycle = program.cycles.first()
+    purpose = program.payment_plan_purposes.first()
+    usd = CurrencyFactory(code="USD", name="United States Dollar")
+
+    FlexibleAttributeFactory(
+        name=ALT_COLLECTOR_DEMO_FLEX_FIELD,
+        type=FlexibleAttribute.STRING,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "Payee note"},
+    )
+    dm_transfer = DeliveryMechanism.objects.get(code="transfer")
+    fsp = FinancialServiceProviderFactory(
+        name="Alternate Collector Demo FSP",
+        vision_vendor_number="662000",
+        delivery_mechanisms=[dm_transfer],
+    )
+    FspXlsxTemplatePerDeliveryMechanismFactory(
+        financial_service_provider=fsp,
+        delivery_mechanism=dm_transfer,
+        xlsx_template=FinancialServiceProviderXlsxTemplateFactory(
+            name="Alternate Collector Demo Template",
+            columns=[
+                "payment_id",
+                "household_id",
+                "collector_name",
+                "collector_type",
+                "currency",
+                "entitlement_quantity",
+                "account_data",
+            ],
+            core_fields=["role"],
+            flex_fields=[ALT_COLLECTOR_DEMO_FLEX_FIELD],
+            document_types=[ALT_COLLECTOR_DEMO_DOCUMENT_TYPE],
+        ),
+    )
+
+    rdi = RegistrationDataImportFactory(
+        name="Alternate Collector Demo RDI",
+        number_of_individuals=4,
+        number_of_households=2,
+        business_area=afghanistan,
+        program=program,
+    )
+    alt_paid_household, _, alternate = _create_household_with_both_collectors(program, rdi, "ALTPAID")
+    primary_paid_household, primary, _ = _create_household_with_both_collectors(program, rdi, "PRIMPAID")
+
+    name = "Alternate Collector Export Payment Plan"
+    group, _ = PaymentPlanGroup.objects.get_or_create(cycle=program_cycle, name=f"{name} Group")
+    payment_plan = PaymentPlan.objects.create(
+        name=name,
+        business_area=afghanistan,
+        currency=usd,
+        dispersion_start_date=now,
+        dispersion_end_date=now + timedelta(days=14),
+        status_date=now,
+        status=PaymentPlan.Status.ACCEPTED,
+        created_by=root,
+        program_cycle=program_cycle,
+        payment_plan_group=group,
+        plan_type=PaymentPlan.PlanType.REGULAR,
+        financial_service_provider=fsp,
+        delivery_mechanism=dm_transfer,
+    )
+    payment_plan.payment_plan_purposes.add(purpose)
+    approval_process = ApprovalProcessFactory(
+        payment_plan=payment_plan,
+        sent_for_approval_by=root,
+        sent_for_approval_date=now,
+        sent_for_authorization_by=root,
+        sent_for_authorization_date=now,
+        sent_for_finance_release_by=root,
+        sent_for_finance_release_date=now,
+    )
+    for approval_type in (Approval.APPROVAL, Approval.AUTHORIZATION, Approval.FINANCE_RELEASE):
+        ApprovalFactory(approval_process=approval_process, type=approval_type, created_by=root)
+
+    for household, collector, collector_type in (
+        (alt_paid_household, alternate, ROLE_ALTERNATE),
+        (primary_paid_household, primary, ROLE_PRIMARY),
+    ):
+        Payment.objects.create(
+            parent=payment_plan,
+            business_area=afghanistan,
+            program=program,
+            currency=usd,
+            household=household,
+            head_of_household=household.head_of_household,
+            collector=collector,
+            collector_type=collector_type,
+            delivery_type=dm_transfer,
+            financial_service_provider=fsp,
+            status_date=now,
+            status=Payment.STATUS_PENDING,
+            entitlement_quantity=100,
+        )
+    payment_plan.update_population_count_fields()
+
+    from hope.apps.payment.services.payment_household_snapshot_service import create_payment_plan_snapshot_data
+
+    create_payment_plan_snapshot_data(payment_plan)
+
+
 def update_fsps() -> None:
     afghanistan = BusinessArea.objects.get(slug="afghanistan")
     for fsp in FinancialServiceProvider.objects.all():
@@ -754,7 +918,6 @@ def _create_hh_for_large_pp(
 
 def generate_payment_plan_large() -> None:
     """Seed a 300-household payment plan for locally reproducing ticket 311246 (payee-list slowness)."""
-    from extras.test_utils.factories import DocumentFactory
     from hope.apps.payment.services.payment_household_snapshot_service import (
         create_payment_plan_snapshot_data,
     )
