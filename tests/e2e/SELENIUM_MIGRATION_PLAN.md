@@ -277,7 +277,8 @@ Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`
 - [x] test_grievance_tickets_create_new_error → NEW `test_grievance_tickets.py::test_next_is_disabled_until_category_is_selected`
 - [x] test_grievance_tickets_individual_data_update_with_photo → NEW `test_data_change_tickets.py::test_member_data_update_with_photo` (not parametrized with adding a member: the forms differ)
 - [x] test_grievance_tickets_add_individual_with_photo → NEW `test_data_change_tickets.py::test_add_member_with_photo`
-- [x] Delete `page_object/grievance/new_ticket.py`, `page_object/programme_population/` and the `page_grievance_new_ticket` / `page_households*` / `page_individuals` fixtures. The rest of `page_object/grievance/` is still used by `grievance_dashboard/test_grievance_dashboard.py`; delete it with module 19.
+- [x] Delete `page_object/grievance/new_ticket.py`, `page_object/programme_population/` and the `page_grievance_new_ticket` / `page_households*` / `page_individuals` fixtures.
+- [x] Delete the rest of `page_object/grievance/` (`details_grievance_page.py`, `grievance_tickets.py`) and the `page_grievance_tickets` / `page_grievance_details_page` fixtures
 
 ### 21. Old infrastructure cleanup (after the counter reaches 152/152)
 - [ ] Delete `tests/e2e/page_object/` (incl. `base_components.py`), `tests/e2e/helpers/helper.py`, `helpers/fixtures.py`, `helpers/date_time_format.py` if unused, `tools/tag_name_finder.py`

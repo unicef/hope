@@ -8,7 +8,6 @@ import re
 import time
 from typing import Any, Generator
 
-from _pytest.fixtures import FixtureRequest
 from _pytest.nodes import Item
 from _pytest.runner import CallInfo
 from django.conf import settings
@@ -22,8 +21,6 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
-from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
-from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
 from extras.test_utils.factories import (
     BeneficiaryGroupFactory,
     DocumentTypeFactory,
@@ -354,16 +351,6 @@ def login(browser: Chrome) -> Chrome:
 
     cache.clear()
     return browser
-
-
-@pytest.fixture
-def page_grievance_tickets(request: FixtureRequest, browser: Chrome) -> GrievanceTickets:
-    return GrievanceTickets(browser)
-
-
-@pytest.fixture
-def page_grievance_details_page(request: FixtureRequest, browser: Chrome) -> GrievanceDetailsPage:
-    return GrievanceDetailsPage(browser)
 
 
 @pytest.fixture
