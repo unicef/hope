@@ -32,6 +32,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.all_u
 )
 from hope.apps.universal_update_script.universal_individual_update_service.validation_primitives import (
     parse_boolean,
+    validate_document_number_regexes,
 )
 from hope.apps.universal_update_script.universal_individual_update_service.validator_and_handlers import (
     ADMIN_LEVEL_BY_FIELD,
@@ -76,7 +77,7 @@ class UniversalIndividualUpdateService:
         self.business_area = universal_update.program.business_area
         self.program = universal_update.program
         self.file_path = universal_update.update_file
-        document_types = DocumentType.objects.filter()
+        document_types = DocumentType.objects.prefetch_related("validators")
         self.document_types = {f"{document_type.key}_no_i_c": document_type for document_type in document_types}
         self.household_fields = {
             column_name: data
@@ -289,8 +290,16 @@ class UniversalIndividualUpdateService:
                 field_errors[number_column_name] = (
                     f"Document number is required for field {number_column_name} when {country_column_name} is set"
                 )
-            elif document_type is not None and sum(1 for d in individual_docs if d.type_id == document_type.id) > 1:
-                field_errors[number_column_name] = f"Multiple documents with document type {document_type} found"
+            elif document_type is not None:
+                if sum(1 for d in individual_docs if d.type_id == document_type.id) > 1:
+                    field_errors[number_column_name] = f"Multiple documents with document type {document_type} found"
+                else:
+                    regexes = [validator.regex for validator in document_type.validators.all()]
+                    if not validate_document_number_regexes(str(number_text), regexes):
+                        field_errors[number_column_name] = (
+                            f"Document number {number_text} for field {number_column_name}"
+                            f" does not match required format"
+                        )
             if country_empty or country_text not in self.countries:
                 field_errors[country_column_name] = (
                     f"Country not found for field {country_column_name} and value {country_text}"

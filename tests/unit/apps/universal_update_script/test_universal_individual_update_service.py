@@ -64,6 +64,7 @@ from hope.models import (
     Currency,
     Document,
     DocumentType,
+    DocumentValidator,
     Facility,
     FinancialInstitution,
     FlexibleAttribute,
@@ -2534,3 +2535,23 @@ def test_household_conflict_normalizes_boolean_spellings_by_field_type(
     errors = service.validate(ws_diff, headers)
     assert any("Conflicting household value for returnee" in e for e in errors)
     assert any("Conflicting household value for flex_hh__pdu_flag" in e for e in errors)
+
+
+def test_validate_documents_enforces_document_type_regex_validators_without_extra_queries(
+    universal_update_with_documents: UniversalUpdate,
+    national_id_type: DocumentType,
+    individual: Individual,
+    poland: Country,
+    django_assert_num_queries,
+) -> None:
+    DocumentValidator.objects.create(type=national_id_type, regex=r"^NID-\d{4}$")
+    service = UniversalIndividualUpdateService(universal_update_with_documents)
+    headers = ["unicef_id", "national_id_no_i_c", "national_id_country_i_c"]
+
+    # Prefetched validators require zero extra DocumentValidator queries (only 1 query for individual.documents)
+    with django_assert_num_queries(1):
+        assert service.validate_documents((individual.unicef_id, "NID-1234", "Poland"), headers, individual, 2) == []
+
+    with django_assert_num_queries(1):
+        errors = service.validate_documents((individual.unicef_id, "BAD-99", "Poland"), headers, individual, 2)
+    assert errors == ["Row: 2 - Document number BAD-99 for field national_id_no_i_c does not match required format"]
