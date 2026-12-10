@@ -130,6 +130,8 @@ def test_create_top_up_amendment_view_arrange_eligible_top_up_group_act_post_ass
     assert data["plan_type"] == PaymentList.PlanType.TOP_UP_AMENDMENT
     assert data["name"] == "Standard Group Top Up 1 Top Up Amendment 1"
     assert data["source_payment_plan"]["id"] == str(amendment_view_context["top_up_group"].id)
+    amendment_group = PaymentPlan.objects.get(pk=data["id"])
+    assert amendment_group.exchange_rate is not None
     amendment_pp = PaymentList.objects.get(payment_plan_id=data["id"])
     assert amendment_pp.name == "Standard PP Top Up Amendment"
     assert amendment_pp.source_payment_list == amendment_view_context["top_up_pp"]

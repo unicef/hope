@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 import re
 from typing import Any
@@ -221,15 +221,19 @@ def test_create_creates_follow_up_instruction_from_multiple_groups(
         with_failed_payment=True,
     )
 
-    instruction = FollowUpInstructionService(program).create(
-        user=user,
-        payment_plan_ids=[str(group_one.id), str(group_two.id)],
-        dispersion_start_date=source_one.dispersion_start_date + timedelta(days=1),
-        dispersion_end_date=source_one.dispersion_end_date + timedelta(days=1),
-    )
+    with patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=4.0) as mock_un_rate:
+        instruction = FollowUpInstructionService(program).create(
+            user=user,
+            payment_plan_ids=[str(group_one.id), str(group_two.id)],
+            dispersion_start_date=source_one.dispersion_start_date + timedelta(days=1),
+            dispersion_end_date=source_one.dispersion_end_date + timedelta(days=1),
+        )
 
     child_plans = list(instruction.payment_lists.order_by("created_at"))
     assert len(child_plans) == 2
+    assert instruction.exchange_rate == Decimal("4.00000000")
+    assert instruction.exchange_rate_last_changed_on == date.today()
+    mock_un_rate.assert_called_once()
     assert {child.source_payment_list_id for child in child_plans} == {source_one.id, source_two.id}
     assert all(child.plan_type == PaymentList.PlanType.FOLLOW_UP for child in child_plans)
 
@@ -257,6 +261,9 @@ def instruction_over_one_group(user, program, cycle, business_area, currency, de
 def test_create_takes_fsp_and_currency_from_the_source_group(instruction_over_one_group, fsp, currency):
     assert instruction_over_one_group.financial_service_provider == fsp
     assert instruction_over_one_group.currency == currency
+    assert instruction_over_one_group.exchange_rate is not None
+    assert instruction_over_one_group.exchange_rate_last_changed_on == date.today()
+    assert instruction_over_one_group.custom_exchange_rate is False
 
 
 def test_create_stores_dispersion_dates_on_the_instruction(instruction_over_one_group, cycle):
@@ -1242,27 +1249,24 @@ def review_child(approval_instruction, cycle, business_area, currency) -> Paymen
     )
 
 
-@pytest.fixture
-def recalculating_review_instruction(approval_instruction, review_child) -> FollowUpInstruction:
-    approval_instruction.background_action_status = FollowUpInstruction.BackgroundActionStatus.RECALCULATING
-    approval_instruction.save(update_fields=["background_action_status", "updated_at"])
-    return approval_instruction
-
-
-def test_release_rejects_instruction_with_background_action_before_recording_approval(
+@patch(
+    "hope.apps.payment.services.follow_up_instruction_service.send_follow_up_instruction_notification_emails_async_task"
+)
+def test_finance_release_moves_instruction_child_to_accepted(
+    mock_notify: Any,
     user: Any,
-    recalculating_review_instruction: FollowUpInstruction,
+    approval_instruction: FollowUpInstruction,
     review_child: PaymentList,
     instruction_approval_process: ApprovalProcess,
 ) -> None:
-    with pytest.raises(ValidationError, match="Another background action is already in progress"):
-        FollowUpInstructionService(instruction=recalculating_review_instruction).acceptance_process(
-            PaymentList.Action.REVIEW.value, user
-        )
+    FollowUpInstructionService(instruction=approval_instruction).acceptance_process(
+        PaymentList.Action.REVIEW.value, user
+    )
 
     review_child.refresh_from_db()
-    assert instruction_approval_process.approvals.count() == 0
-    assert review_child.status == PaymentList.Status.IN_REVIEW
+    assert instruction_approval_process.approvals.get().type == Approval.FINANCE_RELEASE
+    assert review_child.status == PaymentList.Status.ACCEPTED
+    mock_notify.assert_called_once()
 
 
 @patch(

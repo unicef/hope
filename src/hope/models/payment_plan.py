@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from functools import cached_property
 from typing import TYPE_CHECKING, cast
@@ -15,12 +15,13 @@ from flags.state import flag_state
 
 from hope.apps.activity_log.utils import create_mapping_dict
 from hope.contrib.vision.choices import VisionStatus
-from hope.models.approval import COMMENT_MAX_LENGTH, Approval
+from hope.models.approval import COMMENT_MAX_LENGTH
 from hope.models.payment import Payment
 from hope.models.payment_list import PaymentList, last_approval_step
 from hope.models.utils import (
     AdminUrlMixin,
     ConcurrencyModel,
+    ExchangeRateOwnerMixin,
     InternalDataFieldModel,
     LongNameIndex,
     TimeStampedUUIDModel,
@@ -35,7 +36,14 @@ if TYPE_CHECKING:
     from hope.models import AcceptanceProcessThreshold, BusinessArea, Program
 
 
-class PaymentPlan(TimeStampedUUIDModel, UnicefIdentifiedModel, InternalDataFieldModel, ConcurrencyModel, AdminUrlMixin):
+class PaymentPlan(
+    TimeStampedUUIDModel,
+    UnicefIdentifiedModel,
+    InternalDataFieldModel,
+    ConcurrencyModel,
+    AdminUrlMixin,
+    ExchangeRateOwnerMixin,
+):
     ACTIVITY_LOG_MAPPING = create_mapping_dict(
         [
             "name",
@@ -46,6 +54,7 @@ class PaymentPlan(TimeStampedUUIDModel, UnicefIdentifiedModel, InternalDataField
             "financial_service_provider",
             "use_payment_gateway",
             "exchange_rate",
+            "exchange_rate_last_changed_on",
             "custom_exchange_rate",
             "custom_exchange_rate_set_by",
             "dispersion_start_date",
@@ -153,6 +162,7 @@ class PaymentPlan(TimeStampedUUIDModel, UnicefIdentifiedModel, InternalDataField
     exchange_rate = models.DecimalField(
         decimal_places=8, blank=True, null=True, max_digits=15, help_text="Exchange Rate [sys]"
     )
+    exchange_rate_last_changed_on = models.DateField(null=True, blank=True)
     custom_exchange_rate = models.BooleanField(default=False, help_text="Custom Exchange Rate flag [sys]")
     custom_exchange_rate_set_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -398,20 +408,6 @@ class PaymentPlan(TimeStampedUUIDModel, UnicefIdentifiedModel, InternalDataField
                 household_id=OuterRef("household_id"),
             )
         return payments.exclude(Exists(existing_children)).exists()
-
-    @property
-    def currency_exchange_date(self) -> date:
-        if self.status in (
-            self.Status.ACCEPTED,
-            self.Status.FINISHED,
-            self.Status.READY_FOR_CLOSURE,
-            self.Status.CLOSED,
-        ):
-            process = self.approval_process.first()
-            if process and (approval := process.approvals.filter(type=Approval.FINANCE_RELEASE).first()):
-                return approval.created_at.date()
-        today = timezone.now().date()
-        return min(today, self.dispersion_end_date) if self.dispersion_end_date else today
 
     @property
     def last_approval_process_date(self) -> "datetime | None":

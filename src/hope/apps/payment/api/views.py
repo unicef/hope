@@ -86,6 +86,7 @@ from hope.apps.payment.api.serializers import (
     PaymentListSerializer,
     PaymentPlanAbortSerializer,
     PaymentPlanBulkActionSerializer,
+    PaymentPlanBulkAuthorizationResponseSerializer,
     PaymentPlanCloseSerializer,
     PaymentPlanCreateFollowUpSerializer,
     PaymentPlanCreateSerializer,
@@ -1120,7 +1121,10 @@ class PaymentListViewSet(
         )
         if payment_list.status != PaymentList.Status.LOCKED:
             raise ValidationError("User can only set entitlements for LOCKED Payment List")
-        if payment_list.background_action_status is not None:
+        if (
+            payment_list.background_action_status is not None
+            and payment_list.background_action_status not in PaymentList.BACKGROUND_ACTION_ERROR_STATES
+        ):
             raise ValidationError("Import in progress")
 
         if serializer.is_valid():
@@ -1247,9 +1251,22 @@ class FollowUpInstructionViewSet(
     def get_object(self) -> FollowUpInstruction:
         return get_object_or_404(self.get_queryset(), id=self.kwargs.get("pk"))
 
-    def _detail_response(self, instruction: FollowUpInstruction, status_code: int = status.HTTP_200_OK) -> Response:
+    def _detail_response(
+        self,
+        instruction: FollowUpInstruction,
+        status_code: int = status.HTTP_200_OK,
+        authorization_rate_update: dict[str, str | None] | None = None,
+        authorization_rate_lookup_failed: bool = False,
+    ) -> Response:
         return Response(
-            data=FollowUpInstructionDetailSerializer(instruction, context={"request": self.request}).data,
+            data=FollowUpInstructionDetailSerializer(
+                instruction,
+                context={
+                    "request": self.request,
+                    "authorization_rate_update": authorization_rate_update,
+                    "authorization_rate_lookup_failed": authorization_rate_lookup_failed,
+                },
+            ).data,
             status=status_code,
         )
 
@@ -1265,8 +1282,8 @@ class FollowUpInstructionViewSet(
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         instruction = FollowUpInstruction.objects.select_for_update().get(pk=self.get_object().pk)
-        if instruction.status not in (FollowUpInstruction.Status.OPEN, FollowUpInstruction.Status.IN_REVIEW):
-            raise ValidationError("Exchange rate can be changed only while the instruction is OPEN or IN_REVIEW")
+        if instruction.status != FollowUpInstruction.Status.OPEN:
+            raise ValidationError("Exchange rate can be changed only while the instruction is OPEN")
         check_concurrency_version_in_mutation(data.get("version"), instruction)
         if instruction.background_action_status not in (None, *FollowUpInstruction.BACKGROUND_ACTION_ERROR_STATES):
             raise ValidationError("Wait for the current instruction action to finish before changing the rate")
@@ -1274,12 +1291,14 @@ class FollowUpInstructionViewSet(
         user = self._request_user(request)
         old_instruction = cast("FollowUpInstruction", copy_model_object(instruction))
         custom_rate = data.get("custom_exchange_rate")
-        instruction.exchange_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
+        new_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
+        instruction.apply_exchange_rate(new_rate, timezone.now().date())
         instruction.custom_exchange_rate = custom_rate is not None
         instruction.custom_exchange_rate_set_by = user if custom_rate is not None else None
         instruction.save(
             update_fields=[
                 "exchange_rate",
+                "exchange_rate_last_changed_on",
                 "custom_exchange_rate",
                 "custom_exchange_rate_set_by",
                 "version",
@@ -1392,19 +1411,27 @@ class FollowUpInstructionViewSet(
         )
         return self._detail_response(instruction)
 
+    @extend_schema(request=AcceptanceProcessSerializer, responses=FollowUpInstructionDetailSerializer)
     @action(detail=True, methods=["post"])
     @transaction.atomic
     def authorize(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         instruction = self.get_object()
+        old_instruction = cast("FollowUpInstruction", copy_model_object(instruction))
         user = self._request_user(request)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        instruction = FollowUpInstructionService(instruction=instruction).acceptance_process(
+        service = FollowUpInstructionService(instruction=instruction)
+        instruction = service.acceptance_process(
             PaymentList.Action.AUTHORIZE.value,
             user,
             serializer.validated_data.get("comment"),
         )
-        return self._detail_response(instruction)
+        log_follow_up_instruction_change(instruction, old_instruction, str(user.pk))
+        return self._detail_response(
+            instruction,
+            authorization_rate_update=service.authorization_rate_update,
+            authorization_rate_lookup_failed=service.authorization_rate_lookup_failed,
+        )
 
     @action(detail=True, methods=["post"], url_path="mark-as-released")
     @transaction.atomic
@@ -1903,6 +1930,10 @@ class PaymentPlanManagerialViewSet(
     def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         return super().list(request, *args, **kwargs)
 
+    @extend_schema(
+        request=PaymentPlanBulkActionSerializer,
+        responses={200: PaymentPlanBulkAuthorizationResponseSerializer, 204: None},
+    )
     @action(
         detail=False,
         methods=["post"],
@@ -1918,11 +1949,20 @@ class PaymentPlanManagerialViewSet(
         # One AD lookup for the whole batch, made by the first plan that passes its checks, before that plan locks
         # any row; the rows locked by earlier plans stay locked until the loop ends.
         get_actor_snapshot = cache(partial(build_actor_snapshot, cast("User", request.user)))
-        payment_plans = PaymentPlan.objects.filter(
-            id__in=serializer.validated_data["ids"], cycle__program__business_area=self.business_area
-        ).select_related("cycle__program")
+        payment_plans = (
+            PaymentPlan.objects.filter(
+                id__in=serializer.validated_data["ids"], cycle__program__business_area=self.business_area
+            )
+            .select_related("cycle__program", "currency")
+            .order_by("created_at", "pk")
+        )
+        results = []
         for payment_plan in payment_plans:
-            self._perform_payment_plan_action(payment_plan, action_name, comment, request, get_actor_snapshot)
+            result = self._perform_payment_plan_action(payment_plan, action_name, comment, request, get_actor_snapshot)
+            if result is not None:
+                results.append(result)
+        if action_name == PaymentList.Action.AUTHORIZE.value:
+            return Response({"results": results}, status=status.HTTP_200_OK)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def _perform_payment_plan_action(
@@ -1932,15 +1972,18 @@ class PaymentPlanManagerialViewSet(
         comment: str,
         request: Request,
         get_actor_snapshot: Callable[[], ActorSnapshot],
-    ) -> None:
+    ) -> dict[str, Any] | None:
         if action_name == PaymentList.Action.REVIEW.value and payment_plan.vision_managed:
-            return
+            return None
         permission = self.ACTION_PERMISSIONS[action_name]
         if not request.user.has_perm(permission.value, payment_plan.cycle.program):
             raise PermissionDenied(detail={"required_permissions": [permission.value]})
 
+        program_code = payment_plan.cycle.program.code
+        currency_vision_code = payment_plan.currency.vision_code if payment_plan.currency else None
         old_payment_plan = copy_model_object(payment_plan)
-        payment_plan = PaymentPlanService(payment_plan).acceptance_process(
+        service = PaymentPlanService(payment_plan)
+        payment_plan = service.acceptance_process(
             action_name, cast("User", request.user), comment, get_actor_snapshot()
         )
         log_create(
@@ -1951,6 +1994,18 @@ class PaymentPlanManagerialViewSet(
             old_object=old_payment_plan,
             new_object=payment_plan,
         )
+        if action_name == PaymentList.Action.AUTHORIZE.value:
+            return {
+                "id": str(payment_plan.pk),
+                "unicef_id": payment_plan.unicef_id,
+                "name": payment_plan.name,
+                "program_code": program_code,
+                "currency_vision_code": currency_vision_code,
+                "custom_exchange_rate": payment_plan.custom_exchange_rate,
+                "authorization_rate_update": service.authorization_rate_update,
+                "authorization_rate_lookup_failed": service.authorization_rate_lookup_failed,
+            }
+        return None
 
 
 class AccountViewSet(
@@ -2391,8 +2446,8 @@ class PaymentPlanViewSet(
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         payment_plan = PaymentPlan.objects.select_for_update().get(pk=self.get_object().pk)
-        if payment_plan.status not in (PaymentPlan.Status.OPEN, PaymentPlan.Status.IN_REVIEW):
-            raise ValidationError("Exchange rate can be changed only while the payment plan is OPEN or IN_REVIEW")
+        if payment_plan.status != PaymentPlan.Status.OPEN:
+            raise ValidationError("Exchange rate can be changed only while the payment plan is OPEN")
         check_concurrency_version_in_mutation(data.get("version"), payment_plan)
         if payment_plan.background_action_status not in (None, *PaymentPlan.BACKGROUND_ACTION_ERROR_STATES):
             raise ValidationError("Wait for the current payment plan action to finish before changing the rate")
@@ -2400,16 +2455,17 @@ class PaymentPlanViewSet(
             background_action_status__in=PaymentList.ENTITLEMENT_BACKGROUND_ACTION_STATES
         ).exists():
             raise ValidationError("Wait for the current entitlement action to finish before changing the rate")
-
         user = cast("User", request.user)
         old_payment_plan = cast("PaymentPlan", copy_model_object(payment_plan))
         custom_rate = data.get("custom_exchange_rate")
-        payment_plan.exchange_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
+        new_rate = custom_rate if custom_rate is not None else data["unore_exchange_rate"]
+        payment_plan.apply_exchange_rate(new_rate, timezone.now().date())
         payment_plan.custom_exchange_rate = custom_rate is not None
         payment_plan.custom_exchange_rate_set_by = user if custom_rate is not None else None
         payment_plan.save(
             update_fields=[
                 "exchange_rate",
+                "exchange_rate_last_changed_on",
                 "custom_exchange_rate",
                 "custom_exchange_rate_set_by",
                 "version",
@@ -2934,7 +2990,8 @@ class PaymentPlanViewSet(
     def _run_status_action(self, request: Request, action_method: Callable) -> Response:
         payment_plan = self.get_object()
         old_payment_plan = copy_model_object(payment_plan)
-        payment_plan = action_method(PaymentPlanService(payment_plan))
+        service = PaymentPlanService(payment_plan)
+        payment_plan = action_method(service)
         log_create(
             mapping=PaymentPlan.ACTIVITY_LOG_MAPPING,
             business_area_field="cycle.program.business_area",
@@ -2944,7 +3001,14 @@ class PaymentPlanViewSet(
             new_object=payment_plan,
         )
         return Response(
-            data=PaymentPlanDetailSerializer(payment_plan, context={"request": request}).data,
+            data=PaymentPlanDetailSerializer(
+                payment_plan,
+                context={
+                    "request": request,
+                    "authorization_rate_update": service.authorization_rate_update,
+                    "authorization_rate_lookup_failed": service.authorization_rate_lookup_failed,
+                },
+            ).data,
             status=status.HTTP_200_OK,
         )
 

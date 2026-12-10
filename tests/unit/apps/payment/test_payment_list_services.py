@@ -1,7 +1,5 @@
-from collections.abc import Generator
 from datetime import UTC, timedelta
 from decimal import Decimal
-import logging
 from typing import Any
 from unittest import mock
 from unittest.mock import patch
@@ -14,7 +12,6 @@ from django.utils import timezone
 from django.utils.timezone import now
 from freezegun import freeze_time
 import pytest
-import requests_mock as requests_mock_lib
 from rest_framework.exceptions import ValidationError
 from viewflow.fsm import TransitionNotAllowed
 
@@ -615,40 +612,15 @@ def test_open_sets_payment_items_currency_from_payment_plan(
     assert payment.currency_id == payment_list.payment_plan.currency_id
 
 
-@pytest.fixture
-def unore_unavailable(request: pytest.FixtureRequest, settings: Any) -> Generator[requests_mock_lib.Mocker, None, None]:
-    settings.USE_DUMMY_EXCHANGE_RATES = False
-    settings.EXCHANGE_RATES_API_KEY = "TEST_API_KEY"
-    settings.EXCHANGE_RATE_CACHE_EXPIRY = 60 * 60 * 24
-    with requests_mock_lib.Mocker() as adapter:
-        adapter.get(settings.EXCHANGE_RATES_API_URL, status_code=request.param)
-        yield adapter
-
-
 @freeze_time("2026-10-05")
-@pytest.mark.parametrize(
-    ("unore_unavailable", "expected_log_level"),
-    [
-        pytest.param(500, "WARNING", id="unore_server_error"),
-        pytest.param(400, "ERROR", id="hope_bad_request"),
-    ],
-    indirect=["unore_unavailable"],
-)
-def test_open_arrange_unore_unavailable_and_cache_empty_act_open_assert_payment_list_opened_without_exchange_rate(
-    draft_payment_list: PaymentList,
-    unore_unavailable: requests_mock_lib.Mocker,
-    expected_log_level: str,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level(logging.WARNING, logger="hope.apps.payment.services.payment_list_services"):
-        PaymentListService(payment_list=draft_payment_list).open()
+@patch("hope.models.payment_list.PaymentList.get_exchange_rate")
+def test_open_does_not_fetch_exchange_rate(mock_get_exchange_rate, draft_payment_list: PaymentList) -> None:
+    PaymentListService(payment_list=draft_payment_list).open()
 
     draft_payment_list.refresh_from_db()
-    assert unore_unavailable.called is True
     assert draft_payment_list.status == PaymentList.Status.OPEN
     assert draft_payment_list.exchange_rate is None
-    assert caplog.records[-1].name == "hope.apps.payment.services.payment_list_services"
-    assert caplog.records[-1].levelname == expected_log_level
+    mock_get_exchange_rate.assert_not_called()
 
 
 def test_create_raises_when_payment_plan_belongs_to_different_cycle(user: User, business_area: Any) -> None:
@@ -734,6 +706,7 @@ def test_create_follow_up_pp(
         source_payment_plan=pp.payment_plan,
         currency=pp.currency,
         financial_service_provider=pp.financial_service_provider,
+        exchange_rate=Decimal("2.00000000"),
     )
     program = pp.program_cycle.program
     purpose = pp.payment_plan_purposes.first()

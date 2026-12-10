@@ -194,6 +194,7 @@ export function FollowUpInstructionActions({
               }
               successMessage="Authorized"
               withComment
+              showRateUpdate
               dataCy="button-authorize"
             />
           )}

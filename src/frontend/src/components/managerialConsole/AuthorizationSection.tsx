@@ -2,6 +2,7 @@ import type { Dispatch, FC, SetStateAction } from 'react';
 import { useState } from 'react';
 import { BaseSection } from '@components/core/BaseSection';
 import type { PaginatedPaymentPlanManagerialList } from '@restgenerated/models/PaginatedPaymentPlanManagerialList';
+import type { PaymentPlanBulkAuthorizationResponse } from '@restgenerated/models/PaymentPlanBulkAuthorizationResponse';
 import type {
   BulkActionMutation,
   SelectAllHandler,
@@ -23,6 +24,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import { useTranslation } from 'react-i18next';
 import { AuthorizePaymentPlansModal } from '@components/managerialConsole/AuthorizePaymentPlansModal';
+import { BulkAuthorizationSummaryDialog } from '@components/managerialConsole/BulkAuthorizationSummaryDialog';
 import { UniversalMoment } from '@components/core/UniversalMoment';
 import { useSnackbar } from '@hooks/useSnackBar';
 import { BlackLink } from '@components/core/BlackLink';
@@ -55,6 +57,8 @@ export const AuthorizationSection: FC<AuthorizationSectionProps> = ({
   const { businessArea } = useBaseUrl();
   const { showMessage } = useSnackbar();
   const [searchText, setSearchText] = useState('');
+  const [authorizationSummary, setAuthorizationSummary] =
+    useState<PaymentPlanBulkAuthorizationResponse | null>(null);
 
   const {
     sortField,
@@ -162,17 +166,25 @@ export const AuthorizationSection: FC<AuthorizationSectionProps> = ({
         selectedPlansUnicefIds={selectedPlansUnicefIds}
         onAuthorize={async (_, comment) => {
           try {
-            await bulkAction.mutateAsync({
+            const result = await bulkAction.mutateAsync({
               ids: visibleSelectedIds,
               action: 'AUTHORIZE',
               comment: comment,
             });
-            showMessage(t('Payment Plan(s) Authorized'));
+            if (result) {
+              setAuthorizationSummary(result);
+            } else {
+              showMessage(t('Payment Plan(s) Authorized'));
+            }
             setSelectedAuthorized([]);
           } catch (e) {
             showApiErrorMessages(e, showMessage);
           }
         }}
+      />
+      <BulkAuthorizationSummaryDialog
+        summary={authorizationSummary}
+        onClose={() => setAuthorizationSummary(null)}
       />
     </>
   );

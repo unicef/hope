@@ -384,15 +384,32 @@ def test_changing_group_currency_clears_its_previous_rate(group_with_custom_rate
 @pytest.fixture
 def group_with_unore_rate_and_open_plan(open_group, cycle):
     open_group.exchange_rate = Decimal("1.25000000")
-    open_group.save(update_fields=["exchange_rate"])
+    open_group.exchange_rate_last_changed_on = date(2020, 1, 1)
+    open_group.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on"])
     PaymentListFactory(program_cycle=cycle, payment_plan=open_group, status=PaymentList.Status.OPEN)
     return open_group
 
 
-def test_changing_group_dates_clears_the_previous_unore_rate(group_with_unore_rate_and_open_plan):
+def test_changing_group_dates_keeps_previous_unore_rate(group_with_unore_rate_and_open_plan):
     PaymentPlanService(group_with_unore_rate_and_open_plan).assign_dispersion_dates(date(2099, 2, 1), date(2099, 2, 28))
 
-    assert group_with_unore_rate_and_open_plan.exchange_rate is None
+    assert group_with_unore_rate_and_open_plan.exchange_rate == Decimal("1.25000000")
+    assert group_with_unore_rate_and_open_plan.exchange_rate_last_changed_on == date(2020, 1, 1)
+
+
+@pytest.fixture
+def group_with_unore_rate_without_plan(open_group):
+    open_group.exchange_rate = Decimal("1.25000000")
+    open_group.exchange_rate_last_changed_on = date(2020, 1, 1)
+    open_group.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on"])
+    return open_group
+
+
+def test_changing_group_dates_without_lists_keeps_previous_unore_rate(group_with_unore_rate_without_plan):
+    PaymentPlanService(group_with_unore_rate_without_plan).assign_dispersion_dates(date(2099, 2, 1), date(2099, 2, 28))
+
+    assert group_with_unore_rate_without_plan.exchange_rate == Decimal("1.25000000")
+    assert group_with_unore_rate_without_plan.exchange_rate_last_changed_on == date(2020, 1, 1)
 
 
 def test_assign_currency_usdc_rejected_with_non_digital_delivery_mechanism(cycle, delivery_mechanism):
@@ -472,6 +489,10 @@ def group_in_authorization(group_in_approval, user):
     with patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task"):
         PaymentPlanService(group_in_approval).acceptance_process(PaymentList.Action.APPROVE.value, user)
     group_in_approval.refresh_from_db()
+    group_in_approval.exchange_rate = Decimal("1.00000000")
+    group_in_approval.exchange_rate_last_changed_on = date.today()
+    group_in_approval.custom_exchange_rate = True
+    group_in_approval.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "custom_exchange_rate"])
     return group_in_approval
 
 
@@ -572,13 +593,6 @@ def locked_group_recalculating(locked_payment_plan):
     return locked_payment_plan
 
 
-@pytest.fixture
-def group_in_review_recalculating(group_in_review):
-    group_in_review.background_action_status = PaymentPlan.BackgroundActionStatus.RECALCULATING
-    group_in_review.save(update_fields=["background_action_status"])
-    return group_in_review
-
-
 def test_lock_refuses_group_with_running_background_action(open_group_recalculating, locked_payment_list):
     with pytest.raises(ValidationError) as error:
         PaymentPlanService(open_group_recalculating).lock()
@@ -600,17 +614,6 @@ def test_abort_refuses_group_with_running_background_action(locked_group_recalcu
         PaymentPlanService(locked_group_recalculating).abort("stop", user)
 
     assert error.value.detail[0] == "Another background action is already in progress."
-
-
-def test_mark_as_released_refuses_group_with_running_background_action(
-    group_in_review_recalculating, locked_payment_list, user
-):
-    with pytest.raises(ValidationError) as error:
-        PaymentPlanService(group_in_review_recalculating).acceptance_process(PaymentList.Action.REVIEW.value, user)
-
-    assert error.value.detail[0] == "Another background action is already in progress."
-    group_in_review_recalculating.refresh_from_db()
-    assert group_in_review_recalculating.status == PaymentPlan.Status.IN_REVIEW
 
 
 @patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
@@ -962,15 +965,12 @@ def gateway_ready_vision_group(group_in_review, locked_payment_list):
 
 @pytest.mark.enable_activity_log
 @patch("hope.apps.payment.services.payment_list_services.send_to_payment_gateway_async_task")
-@patch("hope.apps.payment.services.payment_plan_services.recalculate_owner_exchange_rate_async_task")
 @patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
 def test_vision_release_sends_gateway_eligible_list_and_logs_it(
     mock_notify,
-    mock_recalculate,
     mock_gateway_send,
     gateway_ready_vision_group,
     django_capture_on_commit_callbacks,
-    django_assert_num_queries,
 ):
     group, payment_list = gateway_ready_vision_group
 
@@ -981,13 +981,11 @@ def test_vision_release_sends_gateway_eligible_list_and_logs_it(
     assert payment_list.status == PaymentList.Status.ACCEPTED
     assert payment_list.background_action_status == PaymentList.BackgroundActionStatus.SEND_TO_PAYMENT_GATEWAY
     mock_notify.assert_called_once()
-    mock_recalculate.assert_called_once()
     mock_gateway_send.assert_called_once()
     sent_list, user_id = mock_gateway_send.call_args.args
     assert sent_list.pk == payment_list.pk
     assert user_id == str(payment_list.created_by_id)
-    with django_assert_num_queries(1):
-        log = LogEntry.objects.get(object_id=payment_list.pk, changes__has_key="background_action_status")
+    log = LogEntry.objects.get(object_id=payment_list.pk, changes__has_key="background_action_status")
     assert log.changes["background_action_status"] == {
         "from": None,
         "to": PaymentList.BackgroundActionStatus.SEND_TO_PAYMENT_GATEWAY,
@@ -1015,6 +1013,10 @@ def accepted_group(group_in_review, user):
     with patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task"):
         PaymentPlanService(group_in_review).acceptance_process(PaymentList.Action.REVIEW.value, user)
     group_in_review.refresh_from_db()
+    group_in_review.exchange_rate = Decimal("2.00000000")
+    group_in_review.exchange_rate_last_changed_on = date.today()
+    group_in_review.custom_exchange_rate = False
+    group_in_review.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "custom_exchange_rate"])
     return group_in_review
 
 
@@ -1388,7 +1390,31 @@ def test_create_follow_up_creates_linked_group_from_source(
     assert follow_up_group.cycle == accepted_group.cycle
     assert follow_up_group.financial_service_provider == financial_service_provider
     assert follow_up_group.currency == currency
+    assert follow_up_group.exchange_rate is not None
+    assert follow_up_group.exchange_rate_last_changed_on == date.today()
+    assert follow_up_group.custom_exchange_rate is False
     assert follow_up_group.name == f"{accepted_group.name} Follow Up 1"
+
+
+@pytest.fixture
+def accepted_group_with_custom_rate(accepted_group, user):
+    accepted_group.custom_exchange_rate = True
+    accepted_group.custom_exchange_rate_set_by = user
+    accepted_group.save(update_fields=["custom_exchange_rate", "custom_exchange_rate_set_by"])
+    return accepted_group
+
+
+def test_create_follow_up_defaults_to_un_when_source_uses_custom_rate(
+    accepted_group_with_custom_rate, failed_payment, user
+):
+    follow_up_group = PaymentPlanService(accepted_group_with_custom_rate).create_linked_payment_plan(
+        PaymentList.PlanType.FOLLOW_UP, user, date(2099, 1, 1), date(2099, 12, 31)
+    )
+
+    assert follow_up_group.exchange_rate is not None
+    assert follow_up_group.exchange_rate_last_changed_on == date.today()
+    assert follow_up_group.custom_exchange_rate is False
+    assert follow_up_group.custom_exchange_rate_set_by is None
 
 
 def test_create_follow_up_puts_one_child_per_source_plan_in_linked_group(follow_up_group, locked_payment_list):
@@ -1525,14 +1551,44 @@ def test_create_top_up_from_amount_file_only_creates_children_for_funded_plans(
     assert child_plan.source_payment_list == locked_payment_list
 
 
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=2.0)
 def test_create_top_up_with_fixed_amount_creates_child_for_every_eligible_plan(
-    accepted_group, delivered_payment, second_plan_payment, user
+    mock_unore_rate, accepted_group, delivered_payment, second_plan_payment, user
 ):
     top_up_group = PaymentPlanService(accepted_group).create_linked_payment_plan(
         PaymentList.PlanType.TOP_UP, user, date(2099, 1, 1), date(2099, 12, 31), Decimal("10.00")
     )
 
     assert top_up_group.payment_lists.count() == 2
+    assert top_up_group.exchange_rate == Decimal("2.00000000")
+    assert top_up_group.exchange_rate_last_changed_on == date.today()
+    child_rates = list(
+        top_up_group.payment_lists.order_by().values_list("payment_plan__exchange_rate", flat=True).distinct()
+    )
+    assert child_rates == [Decimal(2)]
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=None)
+def test_create_top_up_rejects_unavailable_rate(mock_unore_rate, accepted_group, delivered_payment, user):
+    with pytest.raises(ValidationError, match="The UN exchange rate is unavailable"):
+        PaymentPlanService(accepted_group).create_linked_payment_plan(
+            PaymentList.PlanType.TOP_UP, user, date(2099, 1, 1), date(2099, 12, 31), Decimal("10.00")
+        )
+
+    assert not accepted_group.linked_payment_plans.filter(plan_type=PaymentList.PlanType.TOP_UP).exists()
+    mock_unore_rate.assert_called_once()
+
+
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=0.0)
+def test_create_top_up_rejects_nonpositive_rate(mock_unore_rate, accepted_group, delivered_payment, user):
+    with pytest.raises(ValidationError, match="A positive UN exchange rate is required"):
+        PaymentPlanService(accepted_group).create_linked_payment_plan(
+            PaymentList.PlanType.TOP_UP, user, date(2099, 1, 1), date(2099, 12, 31), Decimal("10.00")
+        )
+
+    assert not accepted_group.linked_payment_plans.filter(plan_type=PaymentList.PlanType.TOP_UP).exists()
+    mock_unore_rate.assert_called_once()
 
 
 def test_linked_group_rejects_currency_change(follow_up_group):

@@ -8,7 +8,12 @@ import openpyxl
 from openpyxl.cell import Cell
 
 from hope.apps.activity_log.utils import copy_model_object
-from hope.apps.payment.utils import bulk_log_payment_changes, get_quantity_in_usd, to_decimal
+from hope.apps.payment.utils import (
+    bulk_log_payment_changes,
+    get_or_set_entitlement_exchange_rate,
+    get_quantity_in_usd,
+    to_decimal,
+)
 from hope.apps.payment.xlsx.base_xlsx_import_service import XlsxImportBaseService
 from hope.apps.payment.xlsx.xlsx_error import XlsxError
 from hope.apps.payment.xlsx.xlsx_payment_list_base_service import (
@@ -29,6 +34,7 @@ class XlsxPaymentListImportService(XlsxPaymentListBaseService, XlsxImportBaseSer
     def __init__(self, payment_list: PaymentList, file: io.BytesIO | IO[bytes]) -> None:
         self.payment_list = payment_list
         self.pp_currency_exchange_date = self.payment_list.currency_exchange_date
+        self.entitlement_exchange_rate: Decimal | None = None
         self.file = file
         self.payments_dict: dict[str, Payment] = {str(x.unicef_id): x for x in payment_list.eligible_payments.all()}
         self.errors: list[XlsxError] = []
@@ -194,10 +200,14 @@ class XlsxPaymentListImportService(XlsxPaymentListBaseService, XlsxImportBaseSer
             converted_entitlement_amount = to_decimal(str(entitlement_amount)) or Decimal(0.0)
             if converted_entitlement_amount != payment.entitlement_quantity:
                 entitlement_date = timezone.now()
+                if self.entitlement_exchange_rate is None:
+                    self.entitlement_exchange_rate = get_or_set_entitlement_exchange_rate(
+                        self.payment_list, entitlement_date.date()
+                    )
                 entitlement_quantity_usd = get_quantity_in_usd(
                     amount=converted_entitlement_amount,
                     currency=self.payment_list.currency,
-                    exchange_rate=Decimal(self.payment_list.exchange_rate or 0),
+                    exchange_rate=self.entitlement_exchange_rate,
                     currency_exchange_date=self.pp_currency_exchange_date,
                 )
                 return Payment(

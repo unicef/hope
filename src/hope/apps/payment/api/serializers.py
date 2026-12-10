@@ -40,7 +40,6 @@ from hope.apps.household.const import (
     STATUS_ACTIVE,
     STATUS_INACTIVE,
 )
-from hope.apps.payment.celery_tasks import recalculate_owner_exchange_rate_async_task
 from hope.apps.payment.services.payment_list_services import PaymentListService
 from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.apps.payment.services.top_up_amount_service import parse_top_up_amount_file
@@ -932,11 +931,24 @@ class FollowUpInstructionListSerializer(AdminUrlSerializerMixin, serializers.Mod
         return reverse("download-follow-up-instruction-xlsx", args=[str(obj.id)])
 
 
+class AuthorizationRateUpdateSerializer(serializers.Serializer):
+    original_rate = serializers.CharField(allow_null=True)
+    latest_rate = serializers.CharField()
+    last_changed_on = serializers.DateField(allow_null=True)
+    original_total_usd = serializers.CharField()
+    latest_total_usd = serializers.CharField()
+    difference_usd = serializers.CharField()
+
+
 class OwnerExchangeRateSerializerMixin(serializers.Serializer):
     unore_exchange_rate = serializers.SerializerMethodField()
     unore_exchange_rate_unavailable = serializers.SerializerMethodField()
+    authorization_rate_update = serializers.SerializerMethodField()
+    authorization_rate_lookup_failed = serializers.SerializerMethodField()
 
     def _resolve_unore_exchange_rate(self, obj: PaymentPlan | FollowUpInstruction) -> tuple[float | None, bool]:
+        if self.context.get("authorization_rate_lookup_failed"):
+            return None, True
         if not hasattr(self, "_owner_unore_exchange_rate_cache"):
             rate: float | None = None
             unavailable = False
@@ -956,6 +968,14 @@ class OwnerExchangeRateSerializerMixin(serializers.Serializer):
 
     def get_unore_exchange_rate_unavailable(self, obj: PaymentPlan | FollowUpInstruction) -> bool:
         return self._resolve_unore_exchange_rate(obj)[1]
+
+    @extend_schema_field(AuthorizationRateUpdateSerializer(allow_null=True))
+    def get_authorization_rate_update(self, obj: PaymentPlan | FollowUpInstruction) -> dict[str, str | None] | None:
+        return self.context.get("authorization_rate_update")
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_authorization_rate_lookup_failed(self, obj: PaymentPlan | FollowUpInstruction) -> bool:
+        return self.context.get("authorization_rate_lookup_failed", False)
 
 
 class FollowUpInstructionDetailSerializer(OwnerExchangeRateSerializerMixin, FollowUpInstructionListSerializer):
@@ -977,6 +997,8 @@ class FollowUpInstructionDetailSerializer(OwnerExchangeRateSerializerMixin, Foll
             "closed_by",
             "export_pdf_file_summary",
             "exchange_rate",
+            "authorization_rate_update",
+            "authorization_rate_lookup_failed",
             "custom_exchange_rate",
             "unore_exchange_rate",
             "unore_exchange_rate_unavailable",
@@ -1278,6 +1300,21 @@ class PaymentPlanBulkActionSerializer(serializers.Serializer):
         ]
     )
     comment = serializers.CharField(max_length=COMMENT_MAX_LENGTH, required=False, allow_blank=True)
+
+
+class PaymentPlanBulkAuthorizationResultSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    unicef_id = serializers.CharField(allow_null=True)
+    name = serializers.CharField()
+    program_code = serializers.CharField()
+    currency_vision_code = serializers.CharField(allow_null=True)
+    custom_exchange_rate = serializers.BooleanField()
+    authorization_rate_update = AuthorizationRateUpdateSerializer(allow_null=True)
+    authorization_rate_lookup_failed = serializers.BooleanField()
+
+
+class PaymentPlanBulkAuthorizationResponseSerializer(serializers.Serializer):
+    results = PaymentPlanBulkAuthorizationResultSerializer(many=True)
 
 
 class TargetPopulationDetailSerializer(AdminUrlSerializerMixin, PaymentListListSerializer):
@@ -2141,14 +2178,6 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
 
     def update(self, instance: PaymentPlan, validated_data: dict) -> PaymentPlan:
         check_concurrency_version_in_mutation(validated_data.pop("version", None), instance)
-        currency_changed = "currency" in validated_data and validated_data["currency"] != instance.currency
-        dates_changed = (
-            "dispersion_start_date" in validated_data
-            and validated_data["dispersion_start_date"] != instance.dispersion_start_date
-        ) or (
-            "dispersion_end_date" in validated_data
-            and validated_data["dispersion_end_date"] != instance.dispersion_end_date
-        )
         service = PaymentPlanService(instance)
         if "financial_service_provider" in validated_data:
             service.assign_financial_service_provider(validated_data.pop("financial_service_provider"))
@@ -2159,18 +2188,7 @@ class PaymentPlanUpdateSerializer(PaymentPlanConfigurationMixin, serializers.Mod
                 validated_data.pop("dispersion_start_date", instance.dispersion_start_date),
                 validated_data.pop("dispersion_end_date", instance.dispersion_end_date),
             )
-        payment_plan = super().update(instance, validated_data)
-        if (
-            payment_plan.currency_id
-            and (currency_changed or (dates_changed and not payment_plan.custom_exchange_rate))
-            and payment_plan.payment_lists.exists()
-        ):
-            if not payment_plan.can_start_background_action:
-                raise serializers.ValidationError(
-                    "Wait for the current payment plan action to finish before changing the rate"
-                )
-            payment_plan = cast("PaymentPlan", recalculate_owner_exchange_rate_async_task(payment_plan))
-        return payment_plan
+        return super().update(instance, validated_data)
 
 
 class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSerializerMixin, PaymentPlanListSerializer):
@@ -2210,6 +2228,8 @@ class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSeri
             "has_verification",
             "closure_summary",
             "exchange_rate",
+            "authorization_rate_update",
+            "authorization_rate_lookup_failed",
             "custom_exchange_rate",
             "unore_exchange_rate",
             "unore_exchange_rate_unavailable",

@@ -1,4 +1,3 @@
-from datetime import date
 from decimal import Decimal
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
@@ -8,15 +7,15 @@ from django.db import models
 from django.db.backends.postgresql.psycopg_any import NumericRange
 from django.db.models import Count, Sum
 from django.db.models.functions import Coalesce
-from django.utils import timezone
 
 from hope.apps.activity_log.utils import create_mapping_dict
-from hope.models.approval import COMMENT_MAX_LENGTH, Approval
+from hope.models.approval import COMMENT_MAX_LENGTH
 from hope.models.file_temp import FileTemp
 from hope.models.payment import Payment
 from hope.models.utils import (
     AdminUrlMixin,
     ConcurrencyModel,
+    ExchangeRateOwnerMixin,
     LongNameIndex,
     TimeStampedUUIDModel,
     UnicefIdentifiedModel,
@@ -26,8 +25,12 @@ if TYPE_CHECKING:
     from hope.models import AcceptanceProcessThreshold
 
 
-class FollowUpInstruction(TimeStampedUUIDModel, UnicefIdentifiedModel, ConcurrencyModel, AdminUrlMixin):
-    ACTIVITY_LOG_MAPPING = create_mapping_dict(["exchange_rate", "custom_exchange_rate", "custom_exchange_rate_set_by"])
+class FollowUpInstruction(
+    TimeStampedUUIDModel, UnicefIdentifiedModel, ConcurrencyModel, AdminUrlMixin, ExchangeRateOwnerMixin
+):
+    ACTIVITY_LOG_MAPPING = create_mapping_dict(
+        ["exchange_rate", "exchange_rate_last_changed_on", "custom_exchange_rate", "custom_exchange_rate_set_by"]
+    )
 
     class Status:
         OPEN = "OPEN"
@@ -106,6 +109,7 @@ class FollowUpInstruction(TimeStampedUUIDModel, UnicefIdentifiedModel, Concurren
     exchange_rate = models.DecimalField(
         decimal_places=8, blank=True, null=True, max_digits=15, help_text="Exchange Rate [sys]"
     )
+    exchange_rate_last_changed_on = models.DateField(null=True, blank=True)
     custom_exchange_rate = models.BooleanField(default=False, help_text="Custom Exchange Rate flag [sys]")
     custom_exchange_rate_set_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -184,15 +188,6 @@ class FollowUpInstruction(TimeStampedUUIDModel, UnicefIdentifiedModel, Concurren
             if candidate in statuses:
                 return candidate
         return statuses[0]
-
-    @property
-    def currency_exchange_date(self) -> date:
-        if self.status in (self.Status.ACCEPTED, self.Status.FINISHED, self.Status.CLOSED):
-            process = self.approval_process.first()
-            if process and (approval := process.approvals.filter(type=Approval.FINANCE_RELEASE).first()):
-                return approval.created_at.date()
-        today = timezone.now().date()
-        return min(today, self.dispersion_end_date) if self.dispersion_end_date else today
 
     @property
     def total_entitled_quantity_usd(self) -> Decimal:

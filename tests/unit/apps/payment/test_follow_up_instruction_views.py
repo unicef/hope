@@ -705,7 +705,9 @@ def test_follow_up_instruction_approve(
     assert pp.status == PaymentList.Status.IN_AUTHORIZATION
 
 
+@patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=1.0)
 def test_follow_up_instruction_authorize(
+    mock_unore_rate,
     follow_up_context: dict[str, Any],
     create_user_role_with_permissions: Any,
 ) -> None:
@@ -734,6 +736,7 @@ def test_follow_up_instruction_authorize(
     assert response.status_code == status.HTTP_200_OK
     pp.refresh_from_db()
     assert pp.status == PaymentList.Status.IN_REVIEW
+    assert mock_unore_rate.called
 
 
 def test_follow_up_instruction_mark_as_released(

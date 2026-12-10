@@ -25,8 +25,13 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Yup from 'yup';
+import type { AuthorizationRateUpdate } from '@restgenerated/models/AuthorizationRateUpdate';
 import { useProgramContext } from '../../../../../programContext';
 import { COMMENT_MAX_LENGTH } from 'src/config';
+import {
+  ExchangeRateLookupFailureDialog,
+  ExchangeRateUpdateDialog,
+} from '../../ExchangeRateUpdateDialog';
 import type { PaymentPlanDetail } from '../types';
 
 export type PaymentPlanAcceptanceAction =
@@ -126,7 +131,33 @@ export function AcceptanceActionPaymentPlanButton({
   const { showMessage } = useSnackbar();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [rateUpdate, setRateUpdate] = useState<AuthorizationRateUpdate | null>(
+    null,
+  );
+  const [rateLookupFailed, setRateLookupFailed] = useState(false);
   const config = ACTIONS[action];
+
+  const invalidatePaymentPlanQueries = async (): Promise<void> => {
+    await Promise.all(
+      [
+        RestService.restBusinessAreasProgramsPaymentPlansRetrieve,
+        RestService.restBusinessAreasProgramsPaymentPlansList,
+        RestService.restBusinessAreasProgramsPaymentListsList,
+      ].map((fn) =>
+        queryClient.invalidateQueries({ queryKey: restQueryKey(fn) }),
+      ),
+    );
+  };
+
+  const closeRateUpdate = (): void => {
+    setRateUpdate(null);
+    void invalidatePaymentPlanQueries();
+  };
+
+  const closeRateLookupFailure = (): void => {
+    setRateLookupFailed(false);
+    void invalidatePaymentPlanQueries();
+  };
 
   const { mutate, isPending } = useMutation({
     mutationFn: (comment: string) =>
@@ -136,18 +167,20 @@ export function AcceptanceActionPaymentPlanButton({
         id: paymentPlan.id,
         requestBody: { comment },
       }),
-    onSuccess: async () => {
+    onSuccess: async (response) => {
       showMessage(t(config.successMessage));
       setDialogOpen(false);
-      await Promise.all(
-        [
-          RestService.restBusinessAreasProgramsPaymentPlansRetrieve,
-          RestService.restBusinessAreasProgramsPaymentPlansList,
-          RestService.restBusinessAreasProgramsPaymentListsList,
-        ].map((fn) =>
-          queryClient.invalidateQueries({ queryKey: restQueryKey(fn) }),
-        ),
-      );
+      if (action === 'authorize') {
+        if (response.authorizationRateUpdate) {
+          setRateUpdate(response.authorizationRateUpdate);
+          return;
+        }
+        if (response.authorizationRateLookupFailed) {
+          setRateLookupFailed(true);
+          return;
+        }
+      }
+      await invalidatePaymentPlanQueries();
     },
     onError: (error) => showApiErrorMessages(error, showMessage),
   });
@@ -249,6 +282,15 @@ export function AcceptanceActionPaymentPlanButton({
               </DialogActions>
             </DialogFooter>
           </Dialog>
+          <ExchangeRateUpdateDialog
+            rateUpdate={rateUpdate}
+            currencyVisionCode={paymentPlan.currencyVisionCode}
+            onClose={closeRateUpdate}
+          />
+          <ExchangeRateLookupFailureDialog
+            open={rateLookupFailed}
+            onClose={closeRateLookupFailure}
+          />
         </>
       )}
     </Formik>

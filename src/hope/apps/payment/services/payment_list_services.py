@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from decimal import Decimal
 from itertools import groupby
 import logging
@@ -24,9 +24,7 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 from django.utils import timezone
-from requests import RequestException
 from rest_framework.exceptions import ValidationError
-from rest_framework.status import is_client_error
 from viewflow.fsm import NoTransition
 
 from hope.apps.account.actor_snapshot import ActorSnapshot
@@ -79,6 +77,7 @@ if TYPE_CHECKING:
     from django.db.models import QuerySet
 
     from hope.models import FollowUpInstruction
+
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +213,11 @@ class PaymentListService:
             raise ValidationError("This Payment List can be changed only while its Payment Plan is Open.")
         if payment_plan.background_action_status == PaymentPlan.BackgroundActionStatus.RECALCULATING:
             raise ValidationError("Wait for the Payment Plan exchange rate recalculation to finish.")
+        if payment_plan.background_action_status == PaymentPlan.BackgroundActionStatus.RECALCULATING_ERROR:
+            raise ValidationError(
+                "USD recalculation failed for this Payment Plan. Reapply the exchange rate or ask an administrator "
+                "to retry recalculation before changing Payment Lists."
+            )
 
     def validate_action(self) -> None:
         actions = list(self.actions_map.keys())
@@ -307,19 +311,6 @@ class PaymentListService:
             raise ValidationError("Payment Plan needs Dispersion Dates before a Payment List can be opened.")
         if dispersion_end_date <= timezone.now().date():
             raise ValidationError(f"Dispersion End Date [{dispersion_end_date}] cannot be a past date")
-        if payment_plan.exchange_rate is None:
-            try:
-                payment_plan.exchange_rate = self.payment_list.get_exchange_rate()
-            except RequestException as e:
-                if e.response is not None and is_client_error(e.response.status_code):
-                    logger.error("UNORE rejected exchange rate request for PaymentList %s: %s", self.payment_list.pk, e)
-                else:
-                    logger.warning(
-                        "Failed to fetch UNORE exchange rate for PaymentList %s: %s", self.payment_list.pk, e
-                    )
-                payment_plan.exchange_rate = None
-            payment_plan.save(update_fields=("exchange_rate", "updated_at", "version"))
-
         self.payment_list.save(update_fields=("status_date", "status", "updated_at"))
         self.payment_list.program_cycle.set_active()
 
@@ -1008,14 +999,29 @@ class PaymentListService:
         exchange_rate_owner = self.payment_list.exchange_rate_owner
         if exchange_rate_owner is None:
             raise ValidationError("A payment list needs a payment plan or Follow-Up Instruction for its exchange rate.")
-        if exchange_rate_owner.exchange_rate is None:
-            exchange_rate_owner.exchange_rate = self.payment_list.get_exchange_rate()
-            exchange_rate_owner.save(update_fields=["exchange_rate", "updated_at"])
+        if exchange_rate_owner.exchange_rate is None and (copy_entitlement or amounts is not None):
+            fetched_rate = self.payment_list.get_exchange_rate()
+            exchange_rate_owner = (
+                type(exchange_rate_owner).objects.select_for_update(of=("self",)).get(pk=exchange_rate_owner.pk)
+            )
+            if exchange_rate_owner.exchange_rate is None:
+                if fetched_rate is None:
+                    raise ValidationError("A positive exchange rate is required before child payments can be created.")
+                try:
+                    exchange_rate_owner.apply_exchange_rate(fetched_rate, timezone.now().date())
+                except ValueError as error:
+                    raise ValidationError(
+                        "A positive exchange rate is required before child payments can be created."
+                    ) from error
+                exchange_rate_owner.save(
+                    update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"]
+                )
 
         if not (split := self.payment_list.splits.first()):
             split = PaymentListSplit.objects.create(payment_list=self.payment_list)
 
-        exchange_rate = Decimal(self.payment_list.exchange_rate or 0)
+        exchange_rate = Decimal(exchange_rate_owner.exchange_rate or 0)
+        exchange_rate_date = exchange_rate_owner.exchange_rate_last_changed_on or timezone.now().date()
         # Without a rate on the plan, get_quantity_in_usd builds its own ExchangeRates — a full
         # rates fetch and parse — on every single call, so hand it one built up front.
         exchange_rates_client = ExchangeRates() if amounts and not exchange_rate else None
@@ -1027,11 +1033,16 @@ class PaymentListService:
                     amount=quantity,
                     currency=self.payment_list.currency,
                     exchange_rate=exchange_rate,
-                    currency_exchange_date=self.payment_list.currency_exchange_date,
+                    currency_exchange_date=exchange_rate_date,
                     exchange_rates_client=exchange_rates_client,
                 )
             if copy_entitlement:
-                return payment.entitlement_quantity, payment.entitlement_quantity_usd
+                return payment.entitlement_quantity, get_quantity_in_usd(
+                    amount=payment.entitlement_quantity,
+                    currency=self.payment_list.currency,
+                    exchange_rate=exchange_rate,
+                    currency_exchange_date=exchange_rate_date,
+                )
             return None, None
 
         copied_payments = []
@@ -1601,7 +1612,7 @@ class PaymentListService:
 
     @classmethod
     def send_reconciliation_overdue_emails(cls) -> None:
-        today = datetime.date.today()
+        today = dt.date.today()
 
         overdue_payment_lists = (
             PaymentList.objects.annotate(
@@ -1610,7 +1621,7 @@ class PaymentListService:
                         F("payment_plan__dispersion_start_date"),
                         F("follow_up_instruction__dispersion_start_date"),
                     )
-                    + F("program_cycle__program__reconciliation_window_in_days") * datetime.timedelta(days=1),
+                    + F("program_cycle__program__reconciliation_window_in_days") * dt.timedelta(days=1),
                     output_field=DateField(),
                 )
             )
