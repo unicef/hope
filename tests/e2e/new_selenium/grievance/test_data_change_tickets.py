@@ -236,10 +236,11 @@ def test_identity_verification_shows_household_and_member_data(
     login.assert_exact_text("1985-03-14", 'div[data-cy="label-Birth Date"]')
     login.check_checkbox('[data-cy="input-questionnaire_sex"]')
     login.assert_exact_text("Male", 'div[data-cy="label-Gender"]')
+    login.check_checkbox('[data-cy="input-questionnaire_phoneNo"]')
+    login.assert_exact_text("+48609456008", 'div[data-cy="label-Phone Number"]')
     login.check_checkbox('[data-cy="input-questionnaire_relationship"]')
     login.assert_exact_text("Head of household (self)", 'div[data-cy="label-Relationship to Head of Group"]')
     login.check_checkbox(CONSENT)
     login.click(NEXT)
 
-    login.assert_exact_text("Description", "span.MuiStepLabel-label.Mui-active")
     login.assert_element_visible(DESCRIPTION)

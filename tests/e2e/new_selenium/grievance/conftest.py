@@ -725,6 +725,7 @@ def ticket_household(grievance_program: Program) -> Household:
         head_of_household__birth_date=date(1985, 3, 14),
         head_of_household__relationship="HEAD",
         head_of_household__sex="MALE",
+        head_of_household__phone_no="+48 609 456 008",
     )
     IndividualFactory.create_batch(
         2,
