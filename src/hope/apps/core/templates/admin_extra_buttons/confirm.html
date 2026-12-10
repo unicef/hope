@@ -27,9 +27,9 @@
         </div>
         <form method="post" class="aeb-confirm-actions">
             {% csrf_token %}
-            <input type="button" class="btn btn-large btn-default"
+            <input type="button" class="btn btn-large aeb-cancel"
                    onclick="javascript:history.back()"
-                   value="{% translate 'Go Back' %}">
+                   value="{% translate 'Cancel' %}">
             <input type="submit" class="btn btn-large btn-danger" value="{% translate 'Confirm' %}">
         </form>
     </div>
@@ -75,10 +75,23 @@
             display: flex;
             flex-wrap: wrap;
             gap: 12px;
-            justify-content: space-between;
+            justify-content: flex-end;
         }
         .aeb-confirm-actions .btn {
             padding: 10px 22px;
+        }
+        .aeb-confirm-actions .aeb-cancel {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            color: var(--link-fg);
+            text-transform: uppercase;
+            font-weight: 500;
+            cursor: pointer;
+        }
+        .aeb-confirm-actions .aeb-cancel:hover,
+        .aeb-confirm-actions .aeb-cancel:focus {
+            background: var(--darkened-bg);
         }
         .aeb-confirm-actions .btn-danger {
             background: var(--delete-button-bg);
