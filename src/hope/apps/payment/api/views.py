@@ -2309,6 +2309,10 @@ class TargetPopulationViewSet(
                 payment_plan_group=payment_plan_group,
                 financial_service_provider=payment_plan.financial_service_provider,
                 delivery_mechanism=payment_plan.delivery_mechanism,
+                flag_exclude_if_active_adjudication_ticket=payment_plan.flag_exclude_if_active_adjudication_ticket,
+                flag_exclude_if_on_sanction_list=payment_plan.flag_exclude_if_on_sanction_list,
+                excluded_ids=payment_plan.excluded_ids,
+                exclusion_reason=payment_plan.exclusion_reason,
             )
             PaymentPlanService.copy_target_criteria(payment_plan, payment_plan_copy)
             payment_plan_copy.save()

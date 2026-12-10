@@ -305,6 +305,26 @@ def target_population_actions_context(
 
 
 @pytest.fixture
+def target_population_with_exclusions_context(
+    target_population_actions_context: dict[str, Any],
+    create_user_role_with_permissions: Any,
+) -> dict[str, Any]:
+    create_user_role_with_permissions(
+        target_population_actions_context["user"],
+        [Permissions.TARGETING_DUPLICATE],
+        target_population_actions_context["business_area"],
+        target_population_actions_context["program_active"],
+    )
+    target_population = target_population_actions_context["target_population"]
+    target_population.flag_exclude_if_active_adjudication_ticket = True
+    target_population.flag_exclude_if_on_sanction_list = True
+    target_population.excluded_ids = "HH-1, HH-2"
+    target_population.exclusion_reason = "Excluded for the copy test"
+    target_population.save()
+    return target_population_actions_context
+
+
+@pytest.fixture
 def pending_payments_context(
     api_client: Callable,
     business_area: Any,
@@ -1220,6 +1240,30 @@ def test_copy_tp(
         copied = PaymentPlan.objects.get(name="Copied TP test 123")
         assert copied.payment_plan_group == tp.payment_plan_group
         assert list(copied.payment_plan_purposes.values_list("pk", flat=True)) == [purpose.pk]
+
+
+def test_copy_tp_keeps_exclusion_flags_and_excluded_ids(
+    target_population_with_exclusions_context: dict[str, Any],
+) -> None:
+    data = {
+        "name": "Copied TP with exclusions",
+        "program_cycle_id": target_population_with_exclusions_context["cycle"].pk,
+        "payment_plan_group_id": target_population_with_exclusions_context["target_population"].payment_plan_group.pk,
+        "payment_plan_purposes": [str(target_population_with_exclusions_context["purpose"].id)],
+    }
+
+    response = target_population_with_exclusions_context["client"].post(
+        target_population_with_exclusions_context["url_copy"],
+        data,
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    copied = PaymentPlan.objects.get(name="Copied TP with exclusions")
+    assert copied.flag_exclude_if_active_adjudication_ticket is True
+    assert copied.flag_exclude_if_on_sanction_list is True
+    assert copied.excluded_ids == "HH-1, HH-2"
+    assert copied.exclusion_reason == "Excluded for the copy test"
 
 
 def test_copy_tp_validation_errors(
