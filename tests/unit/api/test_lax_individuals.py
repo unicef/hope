@@ -1242,7 +1242,7 @@ def test_individual_with_image_flex_field(lax_api_client, lax_push_url, stored_i
     assert response.data["accepted"] == 1
 
     individual = PendingIndividual.objects.get(unicef_id=list(response.data["individual_id_mapping"].values())[0])
-    assert individual.flex_fields["individual_photo"] == stored_image
+    assert individual.flex_fields["individual_photo_i_f"] == stored_image
 
 
 def test_individual_with_missing_image_flex_field_file_returns_error(
@@ -1261,7 +1261,7 @@ def test_individual_with_missing_image_flex_field_file_returns_error(
     assert response.data["accepted"] == 0
     assert response.data["errors"] == 1
     assert response.data["results"][0] == {
-        "flex_fields": {"individual_photo": [f"File '{missing_image}' does not exist in storage."]}
+        "flex_fields": {"individual_photo_i_f": [f"File '{missing_image}' does not exist in storage."]}
     }
     assert not PendingIndividual.objects.filter(country_workspace_id="IND_FLEX_IMG_MISSING").exists()
 
@@ -1283,7 +1283,7 @@ def test_individual_reports_flex_field_and_regular_field_errors_together(
     assert response.data["errors"] == 1
     assert response.data["results"][0] == {
         "photo": [f"File '{file_prefix}missing_photo.png' does not exist in storage."],
-        "flex_fields": {"individual_photo": [f"File '{file_prefix}missing_flex.png' does not exist in storage."]},
+        "flex_fields": {"individual_photo_i_f": [f"File '{file_prefix}missing_flex.png' does not exist in storage."]},
     }
 
 

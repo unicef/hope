@@ -5,7 +5,7 @@ from functools import cached_property, partial
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
-from django.db.models import Field, Model
+from django.db.models import Field, Model, Q
 from django.db.transaction import atomic
 from django.http import Http404
 from django.utils import timezone
@@ -233,7 +233,7 @@ class HandleFlexFieldsMixin:
 
     def _ensure_flex_fields_cache(self) -> None:
         if not hasattr(self, "registered_flex_fields_cache"):
-            self.registered_flex_fields_cache: dict[int, set[str] | None] = {
+            self.registered_flex_fields_cache: dict[int, dict[str, str] | None] = {
                 FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL: None,
                 FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD: None,
             }
@@ -245,16 +245,23 @@ class HandleFlexFieldsMixin:
                 FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD: None,
             }
 
-    def get_registered_flex_fields(self, associated_with: int) -> set[str] | None:
+    def get_registered_flex_fields(self, associated_with: int) -> dict[str, str] | None:
+        """Map every accepted key, the attribute name with or without its suffix, to the attribute name.
+
+        Covers global attributes and the ones of the programme the data is imported to.
+        """
         self._ensure_flex_fields_cache()
         if self.registered_flex_fields_cache[associated_with] is None:
-            flex_fields = FlexibleAttribute.objects.filter(
-                associated_with=associated_with,
-                is_removed=False,
-            ).values_list("name", flat=True)
-            self.registered_flex_fields_cache[associated_with] = {
-                name.removesuffix(self.suffix_mapping[associated_with]) for name in flex_fields
-            }
+            names = list(
+                FlexibleAttribute.objects.filter(
+                    Q(program__isnull=True) | Q(program=self._rdi_program),
+                    associated_with=associated_with,
+                    is_removed=False,
+                ).values_list("name", flat=True)
+            )
+            suffix = self.suffix_mapping[associated_with]
+            names_without_suffix = {name.removesuffix(suffix): name for name in names}
+            self.registered_flex_fields_cache[associated_with] = names_without_suffix | {name: name for name in names}
         return self.registered_flex_fields_cache[associated_with]
 
     def get_image_flex_fields(self, associated_with: int) -> set[str] | None:
@@ -265,27 +272,37 @@ class HandleFlexFieldsMixin:
                 type=FlexibleAttribute.IMAGE,
                 is_removed=False,
             ).values_list("name", flat=True)
-            self.image_flex_fields_cache[associated_with] = {
-                name.removesuffix(self.suffix_mapping[associated_with]) for name in flex_fields
-            }
+            self.image_flex_fields_cache[associated_with] = set(flex_fields)
         return self.image_flex_fields_cache[associated_with]
 
     def get_matching_flex_fields(self, flex_field_candidates: set[Any], associated_with: int) -> set[str]:
         registered_flex_fields = self.get_registered_flex_fields(associated_with=associated_with)
-        return flex_field_candidates & registered_flex_fields if registered_flex_fields is not None else set()
+        return flex_field_candidates & registered_flex_fields.keys() if registered_flex_fields is not None else set()
+
+    def _with_attribute_names(self, flex_fields: dict, associated_with: int) -> dict:
+        names = self.get_registered_flex_fields(associated_with) or {}
+        result = {}
+        for key, value in flex_fields.items():
+            attribute_name = names.get(key, key)
+            is_short_name = key != attribute_name
+            if is_short_name and attribute_name in flex_fields:
+                continue
+            result[attribute_name] = value
+        return result
 
     def handle_flex_fields(
         self, associated_with: int, model: type[Model], raw_data: dict, reserved_fields: set[Any] | None = None
     ) -> None:
-        if raw_data.get("flex_fields"):
-            return
+        flex_fields = raw_data.get("flex_fields")
+        if not flex_fields:
+            reserved_fields = reserved_fields or set()
+            model_fields = {f.name for f in model._meta.get_fields() if isinstance(f, Field)}
+            flex_field_candidates = raw_data.keys() - model_fields - reserved_fields
+            matching = self.get_matching_flex_fields(flex_field_candidates, associated_with)
+            flex_fields = {flex_field: raw_data.pop(flex_field) for flex_field in matching}
 
-        reserved_fields = reserved_fields or set()
-
-        model_fields = {f.name for f in model._meta.get_fields() if isinstance(f, Field)}
-        flex_field_candidates = raw_data.keys() - model_fields - reserved_fields
-        flex_fields = self.get_matching_flex_fields(flex_field_candidates, associated_with)
-        raw_data["flex_fields"] = {flex_field: raw_data.pop(flex_field) for flex_field in flex_fields}
+        if isinstance(flex_fields, dict):
+            raw_data["flex_fields"] = self._with_attribute_names(flex_fields, associated_with)
 
     def handle_individual_flex_fields(self, raw_data: dict, reserved_fields: set[Any] | None = None) -> None:
         self.handle_flex_fields(

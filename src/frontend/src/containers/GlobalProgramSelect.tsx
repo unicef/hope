@@ -111,9 +111,27 @@ const ButtonLabel = styled('span')`
   margin-right: 10px;
 `;
 
+const ALL_PROGRAMMES: Partial<ProgramDetail> = {
+  beneficiaryGroup: {
+    id: 'default-id',
+    name: 'Beneficiaries',
+    groupLabel: 'Group',
+    groupLabelPlural: 'Groups',
+    memberLabel: 'Member',
+    memberLabelPlural: 'Members',
+  },
+  id: 'all',
+  name: 'All Programmes',
+  status: ProgramStatusEnum.ACTIVE,
+  dataCollectingType: null,
+  pduFields: null,
+  code: null,
+  canImportRdi: true,
+};
+
 export const GlobalProgramSelect = () => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
-  const { businessArea, programId } = useBaseUrl();
+  const { businessArea, programId, isAllPrograms } = useBaseUrl();
   const { selectedProgram, setSelectedProgram } = useProgramContext();
   const navigate = useNavigate();
   const [queryParams, setQueryParams] = useState({});
@@ -162,7 +180,7 @@ export const GlobalProgramSelect = () => {
         throw err;
       }
     },
-    enabled: programId !== 'all' && !!programId,
+    enabled: !isAllPrograms && !!programId,
     retry: false,
   });
 
@@ -175,30 +193,15 @@ export const GlobalProgramSelect = () => {
     };
   }, []);
 
+  // The selected programme is derived from the URL only. Setting it in onChange too would
+  // race with navigate(), which react-router runs in a transition: the effect below would
+  // see the old programId and restore the previous programme.
   useEffect(() => {
-    // Initial setup for selectedProgram
-    setSelectedProgram({
-      beneficiaryGroup: {
-        id: 'default-id',
-        name: 'Beneficiaries',
-        groupLabel: 'Group',
-        groupLabelPlural: 'Groups',
-        memberLabel: 'Member',
-        memberLabelPlural: 'Members',
-      },
-      id: 'all',
-      name: 'All Programmes',
-      status: ProgramStatusEnum.ACTIVE,
-      dataCollectingType: null,
-      pduFields: null,
-      code: null,
-      canImportRdi: true,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (programId !== 'all') {
+    if (isAllPrograms) {
+      if (selectedProgram?.id !== 'all') {
+        setSelectedProgram(ALL_PROGRAMMES);
+      }
+    } else {
       if (
         program &&
         isMounted.current &&
@@ -231,10 +234,10 @@ export const GlobalProgramSelect = () => {
         });
       }
     }
-  }, [programId, selectedProgram, setSelectedProgram, program]);
+  }, [programId, isAllPrograms, selectedProgram, setSelectedProgram, program]);
 
   useEffect(() => {
-    if (!programId || programId === 'all' || loadingProgram) return;
+    if (!programId || isAllPrograms || loadingProgram) return;
 
     if (programError && programQueryError instanceof NotFoundError) {
       navigate('/404');
@@ -248,6 +251,7 @@ export const GlobalProgramSelect = () => {
     }
   }, [
     programId,
+    isAllPrograms,
     navigate,
     businessArea,
     loadingProgram,
@@ -288,22 +292,6 @@ export const GlobalProgramSelect = () => {
     if (selectedValue) {
       handleClose();
       if (selectedValue.id === 'all') {
-        setSelectedProgram({
-          beneficiaryGroup: {
-            id: 'default-id',
-            name: 'Beneficiaries',
-            groupLabel: 'Group',
-            groupLabelPlural: 'Groups',
-            memberLabel: 'Member',
-            memberLabelPlural: 'Members',
-          },
-          id: 'all',
-          name: 'All Programmes',
-          status: ProgramStatusEnum.ACTIVE,
-          dataCollectingType: null,
-          pduFields: null,
-          code: null,
-        });
         navigate(`/${businessArea}/programs/all/list`);
       } else {
         navigate(

@@ -1,3 +1,5 @@
+from itertools import cycle
+
 from extras.test_utils.factories import (
     BeneficiaryGroupFactory,
     DocumentFactory,
@@ -22,6 +24,18 @@ from hope.models import (
     Program,
     User,
 )
+
+IMPLEMENTING_PARTNERS = ("Plan International", "CARE", "World Vision")
+
+
+def generate_implementing_partners() -> None:
+    """Fill the implementing partner (org_name_enumerator) of Afghanistan households for the local filter."""
+    households = list(
+        Household.all_merge_status_objects.filter(business_area__slug="afghanistan").order_by("created_at", "pk")
+    )
+    for household, name in zip(households, cycle(IMPLEMENTING_PARTNERS)):
+        household.org_name_enumerator = name
+    Household.all_merge_status_objects.bulk_update(households, ["org_name_enumerator"], batch_size=1000)
 
 
 def generate_beneficiary_groups() -> None:

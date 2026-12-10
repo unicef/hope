@@ -24,10 +24,7 @@ class GrievanceDetailsPage(BaseComponents):
     ticket_assigment = 'div[data-cy="label-Assigned to"]'
     ticket_category = 'div[data-cy="label-Category"]'
     label_issue_type = 'div[data-cy="label-Issue Type"]'
-    # Labelled after the programme's beneficiary group, e.g. "Items Group ID".
-    ticket_household_id = 'div[data-cy="label-{} ID"]'
     ticket_target_id = 'div[data-cy="label-Target ID"]'
-    ticket_individual_id = 'div[data-cy="label-{} ID"]'
     ticket_payment_label = 'div[data-cy="label-Payment ID"]'
     label_payment_plan = 'div[data-cy="label-Payment Plan"]'
     label_payment_plan_verification = 'div[data-cy="label-Payment Plan Verification"]'
@@ -60,8 +57,6 @@ class GrievanceDetailsPage(BaseComponents):
     label_languages_spoken = 'div[data-cy="label-Languages Spoken"]'
     label_documentation = 'div[data-cy="label-Grievance Supporting Documents"]'
     label_description = 'div[data-cy="label-Description"]'
-    note_row = '[data-cy="note-row"]'
-    note_name = '[data-cy="note-name"]'
     label_gender_up = 'div[data-cy="label-GENDER"]'
     label_role = 'div[data-cy="label-role"]'
     label_phone_no = 'div[data-cy="label-phone no"]'
@@ -137,7 +132,6 @@ class GrievanceDetailsPage(BaseComponents):
     document_number_cell = 'td[data-cy="document-number-cell"]'
     admin2_name_cell = 'td[data-cy="admin2-name-cell"]'
     duplicate_tooltip = 'svg[data-cy="duplicate-tooltip"]'
-    input_new_note = 'textarea[data-cy="input-newNote"]'
     button_add_note = 'button[data-cy="button-add-note"]'
     activity_log_container = 'div[data-cy="activity-log-container"]'
     activity_log_title = 'h6[data-cy="activity-log-title"]'
@@ -149,10 +143,7 @@ class GrievanceDetailsPage(BaseComponents):
     heading_cell_change_from = 'div[data-cy="heading-cell-change_from"]'
     heading_cell_change_to = 'div[data-cy="heading-cell-change_to"]'
     pagination = 'div[data-cy="pagination"]'
-    button_admin = 'div[data-cy="button-admin"]'
     log_row = 'div[data-cy="log-row"]'
-    log_row_multiple = 'div[data-cy^="log-row-"]'
-    detail_row_status = 'div[data-cy="detail-row-status"]'
     payment_record = 'span[data-cy="payment-record"]'
     label_gender = 'div[data-cy="label-GENDER"]'
     grievance_verify = '[data-cy="grievance-verify"]'
@@ -268,14 +259,8 @@ class GrievanceDetailsPage(BaseComponents):
     def get_ticket_category(self) -> WebElement:
         return self.wait_for(self.ticket_category)
 
-    def get_ticket_household_id(self, group_label: str = "Items Group") -> WebElement:
-        return self.wait_for(self.ticket_household_id.format(group_label))
-
     def get_ticket_target_id(self) -> WebElement:
         return self.wait_for(self.ticket_target_id)
-
-    def get_ticket_individual_id(self, member_label: str = "Item") -> WebElement:
-        return self.wait_for(self.ticket_individual_id.format(member_label))
 
     def get_ticket_payment_label(self) -> WebElement:
         return self.wait_for(self.ticket_payment_label)
@@ -376,10 +361,6 @@ class GrievanceDetailsPage(BaseComponents):
     def get_button_new_note(self) -> WebElement:
         return self.wait_for(self.button_new_note)
 
-    def get_note_rows(self) -> [WebElement]:
-        self.wait_for(self.note_row)
-        return self.get_elements(self.note_row)
-
     def get_label_languages_spoken(self) -> WebElement:
         return self.wait_for(self.label_languages_spoken)
 
@@ -388,9 +369,6 @@ class GrievanceDetailsPage(BaseComponents):
 
     def get_label_description(self) -> WebElement:
         return self.wait_for(self.label_description)
-
-    def get_note_name(self) -> WebElement:
-        return self.wait_for(self.note_name)
 
     def get_label_gender_up(self) -> WebElement:
         return self.wait_for(self.label_gender_up)
@@ -620,9 +598,6 @@ class GrievanceDetailsPage(BaseComponents):
     def get_duplicate_tooltip(self) -> WebElement:
         return self.wait_for(self.duplicate_tooltip)
 
-    def get_input_new_note(self) -> WebElement:
-        return self.wait_for(self.input_new_note)
-
     def get_button_add_note(self) -> WebElement:
         return self.wait_for(self.button_add_note)
 
@@ -659,20 +634,9 @@ class GrievanceDetailsPage(BaseComponents):
     def get_button_cancel(self) -> WebElement:
         return self.wait_for(self.button_cancel)
 
-    def get_button_admin(self) -> WebElement:
-        return self.wait_for(self.button_admin)
-
     def get_log_row(self) -> [WebElement]:
         self.wait_for(self.log_row)
         return self.get_elements(self.log_row)
-
-    def get_log_row_multiple(self) -> [WebElement]:
-        self.wait_for(self.log_row_multiple)
-        return self.get_elements(self.log_row_multiple)
-
-    def get_detail_row_status(self) -> [WebElement]:
-        self.wait_for(self.detail_row_status)
-        return self.get_elements(self.detail_row_status)
 
     def get_payment_record(self) -> WebElement:
         return self.wait_for(self.payment_record)

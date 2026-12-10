@@ -494,6 +494,7 @@ def create_payment_verification_plan_with_status(
                 "registration_data_import": registration_data_import,
                 "admin2": Area.objects.order_by("?").first(),
                 "program": program,
+                "business_area": business_area,
             },
             {"registration_data_import": registration_data_import},
         )

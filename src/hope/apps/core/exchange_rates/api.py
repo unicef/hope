@@ -49,7 +49,12 @@ class ExchangeRateClientAPI(ExchangeRateClient):
             allowed_methods=None,
         )
         self._client.mount(self.api_url, HTTPAdapter(max_retries=retries))
-        self._client.headers.update({"Ocp-Apim-Subscription-Key": self.api_key})
+        self._client.headers.update(
+            {
+                "Ocp-Apim-Subscription-Key": self.api_key,
+                "Accept": "application/json",
+            }
+        )
 
     def fetch_exchange_rates(self, history_mode: str | None = HISTORY_MODE_PARAM_LATEST_12) -> dict:
         params = {}

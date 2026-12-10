@@ -630,7 +630,7 @@ def test_household_with_image_flex_field(
     assert response.data["accepted"] == 1
 
     household = PendingHousehold.objects.get(id=response.data["results"][0]["pk"])
-    assert household.flex_fields["household_photo"] == stored_image
+    assert household.flex_fields["household_photo_h_f"] == stored_image
 
 
 def test_household_with_missing_image_flex_field_file_returns_error(
@@ -660,7 +660,7 @@ def test_household_with_missing_image_flex_field_file_returns_error(
     assert response.data["accepted"] == 0
     assert response.data["errors"] == 1
     assert response.data["results"][0] == {
-        "flex_fields": {"household_photo": [f"File '{missing_image}' does not exist in storage."]}
+        "flex_fields": {"household_photo_h_f": [f"File '{missing_image}' does not exist in storage."]}
     }
 
 

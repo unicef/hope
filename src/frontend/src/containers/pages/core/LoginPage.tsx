@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { Logo } from '@components/core/Logo';
+import { CORE_PATH } from '@containers/pages/core/CorePage';
 import { API_BASE_URL, LOGIN_URL } from '../../../config';
 import type { FormEvent, ReactElement } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -67,6 +68,18 @@ export function LoginPage(): ReactElement {
     window.addEventListener('pageshow', handlePageShow);
     return () => window.removeEventListener('pageshow', handlePageShow);
   }, []);
+
+  useEffect(() => {
+    let typed = '';
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.length !== 1) return;
+      typed = (typed + e.key.toLowerCase()).slice(-CORE_PATH.length);
+      if (typed === CORE_PATH) navigate(`/${CORE_PATH}`);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [navigate]);
 
   const handleLogoClick = () => {
     clickCountRef.current += 1;
