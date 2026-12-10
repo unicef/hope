@@ -22,6 +22,7 @@ from extras.test_utils.factories import (
 )
 from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.grievance.services.data_change.household_data_update_service import HouseholdDataUpdateService
+from hope.apps.grievance.services.data_change.utils import apply_admin_area_changes
 from hope.apps.household.api.caches import get_household_list_program_key
 from hope.apps.household.const import ROLE_ALTERNATE
 from hope.models import Currency, FlexibleAttribute, Household, IndividualRoleInHousehold, Program, User
@@ -1197,6 +1198,45 @@ def test_close_household_update_applies_admin_level_change(
     assert household_with_admin_areas.admin2 == admin_area_hierarchy["new_admin2"]
     assert household_with_admin_areas.admin3 is None
     assert household_with_admin_areas.admin4 is None
+
+
+def test_apply_admin_area_changes_rejects_unknown_area_code(
+    household_with_admin_areas: Household,
+) -> None:
+    with pytest.raises(ValidationError, match="Invalid admin2 area for this business area: UNKNOWN"):
+        apply_admin_area_changes(household_with_admin_areas, {"admin2": "UNKNOWN"})
+
+
+def test_apply_admin_area_changes_rejects_areas_from_different_hierarchies(
+    household_with_admin_areas: Household, admin_area_hierarchy: dict[str, Any]
+) -> None:
+    other_admin1 = AreaFactory(area_type=admin_area_hierarchy["admin1"].area_type, p_code="T353366-1B")
+    other_admin2 = AreaFactory(
+        area_type=admin_area_hierarchy["admin2"].area_type,
+        p_code="T353366-2B",
+        parent=other_admin1,
+    )
+
+    with pytest.raises(ValidationError, match="Selected administrative areas must belong to the same hierarchy"):
+        apply_admin_area_changes(
+            household_with_admin_areas,
+            {"admin1": admin_area_hierarchy["admin1"].p_code, "admin2": other_admin2.p_code},
+        )
+
+
+def test_apply_admin_area_changes_rejects_missing_ancestor_level(
+    household_with_admin_areas: Household, admin_area_hierarchy: dict[str, Any]
+) -> None:
+    detached_admin2 = AreaFactory(
+        area_type=admin_area_hierarchy["admin2"].area_type,
+        p_code="T353366-2D",
+    )
+
+    with pytest.raises(ValidationError, match="Selected administrative areas must belong to the same hierarchy"):
+        apply_admin_area_changes(
+            household_with_admin_areas,
+            {"admin1": admin_area_hierarchy["admin1"].p_code, "admin2": detached_admin2.p_code},
+        )
 
 
 @pytest.fixture
