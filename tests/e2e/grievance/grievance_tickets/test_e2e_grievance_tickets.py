@@ -20,7 +20,7 @@ from extras.test_utils.factories import (
     IndividualFactory,
     IndividualRoleInHouseholdFactory,
     PaymentFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
     ProgramFactory,
 )
 from hope.apps.grievance.models import GrievanceTicket, TicketNeedsAdjudicationDetails
@@ -78,13 +78,13 @@ def household_social_worker() -> Household:
 
 @pytest.fixture
 def hh_with_payment_record(household_without_disabilities: Household) -> Payment:
-    payment_plan = PaymentPlanFactory(
+    payment_list = PaymentListFactory(
         program_cycle=household_without_disabilities.program.cycles.first(),
         business_area=household_without_disabilities.business_area,
         created_by=User.objects.first(),
     )
     return PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=household_without_disabilities,
         delivered_quantity_usd=None,
         business_area=household_without_disabilities.business_area,

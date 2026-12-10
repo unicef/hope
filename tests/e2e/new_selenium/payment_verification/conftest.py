@@ -12,7 +12,7 @@ from extras.test_utils.factories import (
     DeliveryMechanismFactory,
     FinancialServiceProviderFactory,
     PaymentFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
     PaymentVerificationFactory,
     PaymentVerificationPlanFactory,
 )
@@ -23,7 +23,7 @@ from hope.models import (
     BusinessArea,
     DataCollectingType,
     Payment,
-    PaymentPlan,
+    PaymentList,
     PaymentVerification,
     PaymentVerificationPlan,
     Program,
@@ -38,7 +38,7 @@ RECORD_STATUS = 'tr[role="checkbox"] div[data-cy="status-container"]'
 
 
 @pytest.fixture
-def pending_verification_payment_plan(business_area: BusinessArea) -> PaymentPlan:
+def pending_verification_payment_list(business_area: BusinessArea) -> PaymentList:
     """FINISHED payment plan in an ACTIVE program with a single PENDING verification plan.
 
     The MANUAL verification channel is used on purpose: it keeps activation deterministic
@@ -46,19 +46,19 @@ def pending_verification_payment_plan(business_area: BusinessArea) -> PaymentPla
     be ACTIVE so the frontend Activate button is enabled (it is disabled otherwise).
     """
     program = ProgramFactory(business_area=business_area, status=Program.ACTIVE)
-    payment_plan = PaymentPlanFactory(
+    payment_list = PaymentListFactory(
         business_area=business_area,
         program_cycle=program.cycles.first(),
-        status=PaymentPlan.Status.FINISHED,
+        status=PaymentList.Status.FINISHED,
         financial_service_provider=FinancialServiceProviderFactory(),
         delivery_mechanism=DeliveryMechanismFactory(),
     )
     PaymentVerificationPlanFactory(
-        payment_plan=payment_plan,
+        payment_list=payment_list,
         verification_channel=PaymentVerificationPlan.VERIFICATION_CHANNEL_MANUAL,
         sampling="FULL_LIST",
     )
-    return payment_plan
+    return payment_list
 
 
 @pytest.fixture
@@ -77,9 +77,9 @@ def create_verification(program: Program, channel: str) -> PaymentVerification:
     delivery_mechanism = DeliveryMechanismFactory(code="cash", name="Cash")
     fsp = FinancialServiceProviderFactory(name="Verification FSP")
     fsp.delivery_mechanisms.set([delivery_mechanism])
-    payment_plan = PaymentPlanFactory(
+    payment_list = PaymentListFactory(
         name="TEST",
-        status=PaymentPlan.Status.FINISHED,
+        status=PaymentList.Status.FINISHED,
         program_cycle=program.cycles.first(),
         business_area=program.business_area,
         start_date=date.today() - timedelta(days=30),
@@ -88,7 +88,7 @@ def create_verification(program: Program, channel: str) -> PaymentVerification:
         delivery_mechanism=delivery_mechanism,
     )
     payment = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         entitlement_quantity=DELIVERED_QUANTITY,
         delivered_quantity=DELIVERED_QUANTITY,
         currency=CurrencyFactory(code="PLN"),
@@ -97,7 +97,7 @@ def create_verification(program: Program, channel: str) -> PaymentVerification:
         status=Payment.STATUS_DISTRIBUTION_SUCCESS,
     )
     verification_plan = PaymentVerificationPlanFactory(
-        payment_plan=payment_plan,
+        payment_list=payment_list,
         verification_channel=channel,
         sampling="FULL_LIST",
         sample_size=0,
@@ -127,16 +127,16 @@ def xlsx_verification(verification_program: Program) -> PaymentVerification:
     return create_verification(verification_program, PaymentVerificationPlan.VERIFICATION_CHANNEL_XLSX)
 
 
-def verification_url(payment_plan: PaymentPlan) -> str:
-    program = payment_plan.program_cycle.program
+def verification_url(payment_list: PaymentList) -> str:
+    program = payment_list.program_cycle.program
     return (
-        f"/{payment_plan.business_area.slug}/programs/{program.code}"
-        f"/payment-verification/payment-plan/{payment_plan.id}"
+        f"/{payment_list.business_area.slug}/programs/{program.code}"
+        f"/payment-verification/payment-list/{payment_list.id}"
     )
 
 
-def activate_plan(browser: HopeTestBrowser, payment_plan: PaymentPlan) -> None:
-    browser.open(verification_url(payment_plan))
+def activate_plan(browser: HopeTestBrowser, payment_list: PaymentList) -> None:
+    browser.open(verification_url(payment_list))
     browser.wait_for_element_clickable(BUTTON_ACTIVATE).click()
     browser.wait_for_element_clickable(BUTTON_SUBMIT).click()
     browser.wait_for_text("ACTIVE", PLAN_STATUS)

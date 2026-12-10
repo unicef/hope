@@ -1,7 +1,8 @@
 import type { Dispatch, FC, SetStateAction } from 'react';
 import { useState } from 'react';
 import { BaseSection } from '@components/core/BaseSection';
-import type { PaginatedPaymentPlanList } from '@restgenerated/models/PaginatedPaymentPlanList';
+import type { PaginatedPaymentPlanManagerialList } from '@restgenerated/models/PaginatedPaymentPlanManagerialList';
+import type { PaymentPlanBulkAuthorizationResponse } from '@restgenerated/models/PaymentPlanBulkAuthorizationResponse';
 import type {
   BulkActionMutation,
   SelectAllHandler,
@@ -23,6 +24,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import { useTranslation } from 'react-i18next';
 import { AuthorizePaymentPlansModal } from '@components/managerialConsole/AuthorizePaymentPlansModal';
+import { BulkAuthorizationSummaryDialog } from '@components/managerialConsole/BulkAuthorizationSummaryDialog';
 import { UniversalMoment } from '@components/core/UniversalMoment';
 import { useSnackbar } from '@hooks/useSnackBar';
 import { BlackLink } from '@components/core/BlackLink';
@@ -37,7 +39,7 @@ interface AuthorizationSectionProps {
   setSelectedAuthorized: Dispatch<SetStateAction<string[]>>;
   handleSelect: SelectHandler;
   handleSelectAll: SelectAllHandler;
-  inAuthorizationData: PaginatedPaymentPlanList;
+  inAuthorizationData: PaginatedPaymentPlanManagerialList;
   bulkAction: BulkActionMutation;
   enableSearch?: boolean;
 }
@@ -55,6 +57,8 @@ export const AuthorizationSection: FC<AuthorizationSectionProps> = ({
   const { businessArea } = useBaseUrl();
   const { showMessage } = useSnackbar();
   const [searchText, setSearchText] = useState('');
+  const [authorizationSummary, setAuthorizationSummary] =
+    useState<PaymentPlanBulkAuthorizationResponse | null>(null);
 
   const {
     sortField,
@@ -83,13 +87,14 @@ export const AuthorizationSection: FC<AuthorizationSectionProps> = ({
       width: 200,
       renderCell: (params) => (
         <BlackLink
-          to={`/${businessArea}/programs/${params.row.programCode}/payment-module/${params.row.planType === 'FOLLOW_UP' ? 'followup-payment-plans' : 'payment-plans'}/${params.row.id}`}
+          to={`/${businessArea}/programs/${params.row.programCode}/payment-module/payment-plans/${params.row.id}`}
           newTab={true}
         >
           {params.value}
         </BlackLink>
       ),
     },
+    { field: 'name', headerName: t('Name'), width: 200 },
     { field: 'program', headerName: t('Programme Name'), width: 200 },
     {
       field: 'lastApprovalProcessDate',
@@ -161,17 +166,25 @@ export const AuthorizationSection: FC<AuthorizationSectionProps> = ({
         selectedPlansUnicefIds={selectedPlansUnicefIds}
         onAuthorize={async (_, comment) => {
           try {
-            await bulkAction.mutateAsync({
+            const result = await bulkAction.mutateAsync({
               ids: visibleSelectedIds,
               action: 'AUTHORIZE',
               comment: comment,
             });
-            showMessage(t('Payment Plan(s) Authorized'));
+            if (result) {
+              setAuthorizationSummary(result);
+            } else {
+              showMessage(t('Payment Plan(s) Authorized'));
+            }
             setSelectedAuthorized([]);
           } catch (e) {
             showApiErrorMessages(e, showMessage);
           }
         }}
+      />
+      <BulkAuthorizationSummaryDialog
+        summary={authorizationSummary}
+        onClose={() => setAuthorizationSummary(null)}
       />
     </>
   );

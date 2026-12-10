@@ -2,20 +2,26 @@ import datetime as dt
 from decimal import ROUND_HALF_UP, Decimal
 import hashlib
 import json
+import logging
 from math import ceil
 from typing import TYPE_CHECKING, Any, no_type_check
 
 from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
+from requests import RequestException
+from rest_framework.exceptions import ValidationError
 
 from hope.apps.activity_log.utils import create_diff
 from hope.apps.core.exchange_rates import ExchangeRates
 from hope.apps.utils.external_urls import frontend_url
 from hope.models import (
+    FollowUpInstruction,
     LogEntry,
     Payment,
+    PaymentList,
     PaymentPlan,
-    PaymentPlanGroup,
     PaymentVerification,
     PaymentVerificationPlan,
     User,
@@ -27,6 +33,8 @@ if TYPE_CHECKING:
 
     from hope.apps.core.exchange_rates.api import ExchangeRateClient
     from hope.models.currency import Currency
+
+logger = logging.getLogger(__name__)
 
 
 def _log_update(
@@ -46,7 +54,7 @@ def _log_update(
     resolves programs.
 
     The mappings include FK fields, which the diff dereferences to get a readable label, so each
-    call costs a few extra SELECTs - fine for writes that happen once per plan or group, never per
+    call costs a few extra SELECTs - fine for writes that happen once per payment list or payment plan, never per
     payment. ``user_id`` is None when a system task made the change.
     """
     if not changes:
@@ -62,6 +70,26 @@ def _log_update(
     log.programs.add(program_pk)
 
 
+def log_payment_list_change(
+    payment_list: PaymentList,
+    old_payment_list: PaymentList,
+    user_id: str | None,
+) -> None:
+    """Log a PaymentList change made outside a logging view.
+
+    Async tasks and the gateway/file sync flows touch the plan after the dispatching view took its
+    ``log_create()`` snapshot, or without any view at all, so the status, steficon rule and totals
+    they change would otherwise go unlogged.
+    """
+    _log_update(
+        payment_list,
+        create_diff(old_payment_list, payment_list, PaymentList.ACTIVITY_LOG_MAPPING),
+        business_area=payment_list.business_area,
+        program_pk=payment_list.program.pk,
+        user_id=user_id,
+    )
+
+
 def log_payment_plan_change(
     payment_plan: PaymentPlan,
     old_payment_plan: PaymentPlan,
@@ -69,83 +97,79 @@ def log_payment_plan_change(
 ) -> None:
     """Log a PaymentPlan change made outside a logging view.
 
-    Async tasks and the gateway/file sync flows touch the plan after the dispatching view took its
-    ``log_create()`` snapshot, or without any view at all, so the status, steficon rule and totals
-    they change would otherwise go unlogged.
-    """
-    _log_update(
-        payment_plan,
-        create_diff(old_payment_plan, payment_plan, PaymentPlan.ACTIVITY_LOG_MAPPING),
-        business_area=payment_plan.business_area,
-        program_pk=payment_plan.program.pk,
-        user_id=user_id,
-    )
-
-
-def log_payment_plan_group_change(
-    payment_plan_group: PaymentPlanGroup,
-    old_payment_plan_group: PaymentPlanGroup,
-    user_id: str | None,
-) -> None:
-    """Log a PaymentPlanGroup change made outside a logging view.
-
     The export and import tasks flip ``background_action_status`` after the dispatching view took
     its ``log_create()`` snapshot, so how the run ended - finished or error - would otherwise go
     unlogged.
     """
-    program = payment_plan_group.cycle.program
+    program = payment_plan.cycle.program
     _log_update(
-        payment_plan_group,
-        create_diff(old_payment_plan_group, payment_plan_group, PaymentPlanGroup.ACTIVITY_LOG_MAPPING),
+        payment_plan,
+        create_diff(old_payment_plan, payment_plan, PaymentPlan.ACTIVITY_LOG_MAPPING),
         business_area=program.business_area,
         program_pk=program.pk,
         user_id=user_id,
     )
 
 
-def _log_payment_plan_event(
-    payment_plan: PaymentPlan, user: "AbstractBaseUser | AnonymousUser | None", changes: dict[str, Any]
+def log_follow_up_instruction_change(
+    instruction: FollowUpInstruction,
+    old_instruction: FollowUpInstruction,
+    user_id: str | None,
 ) -> None:
-    """Attach a free-form activity-log entry to a PaymentPlan (events the field-diff cannot express)."""
+    _log_update(
+        instruction,
+        create_diff(old_instruction, instruction, FollowUpInstruction.ACTIVITY_LOG_MAPPING),
+        business_area=instruction.business_area,
+        program_pk=instruction.program_id,
+        user_id=user_id,
+    )
+
+
+def log_payment_event(
+    instance: PaymentList | PaymentPlan | FollowUpInstruction,
+    user: "AbstractBaseUser | AnonymousUser | None",
+    changes: dict[str, Any],
+) -> None:
+    """Log a free-form entry on a payment list, plan or instruction."""
     log = LogEntry.objects.create(
         action=LogEntry.UPDATE,
-        content_object=payment_plan,
+        content_object=instance,
         user=user,
-        business_area=payment_plan.business_area,
-        object_repr=str(payment_plan),
+        business_area=instance.business_area,
+        object_repr=str(instance),
         changes=changes,
     )
-    # program_cycle is a non-null FK and ProgramCycle.program is non-null, so program is always set.
-    log.programs.add(payment_plan.program.pk)
+    # Each supported model resolves its owning program directly or through its cycle.
+    log.programs.add(instance.program.pk)
 
 
-def log_payment_plan_approval(
-    payment_plan: PaymentPlan,
+def log_payment_list_approval(
+    payment_list: PaymentList | PaymentPlan | FollowUpInstruction,
     user: "AbstractBaseUser | AnonymousUser | None",
     approval_type: str,
     comment: str | None,
 ) -> None:
-    """Record an approval-workflow event (approve/authorize/release/reject) on the PaymentPlan.
+    """Record an approval-workflow event (approve/authorize/release/reject) on the PaymentList.
 
-    The PaymentPlan status transition is logged separately; this adds a readable entry capturing
+    The PaymentList status transition is logged separately; this adds a readable entry capturing
     WHO acted at which stage and any comment, which the field-diff log cannot express.
     """
     changes: dict[str, Any] = {"acceptance_process": {"from": None, "to": approval_type}}
     if comment:
         changes["comment"] = {"from": None, "to": comment}
-    _log_payment_plan_event(payment_plan, user, changes)
+    log_payment_event(payment_list, user, changes)
 
 
 def log_payment_plan_supporting_document(
-    payment_plan: PaymentPlan,
+    payment_list: PaymentList | PaymentPlan | FollowUpInstruction,
     user: "AbstractBaseUser | AnonymousUser | None",
     title: str,
     *,
     created: bool,
 ) -> None:
-    """Record upload/removal of a PaymentPlan supporting (compliance) document."""
+    """Record upload/removal of a supporting (compliance) document on a plan, payment plan or instruction."""
     changes = {"supporting_document": {"from": None, "to": title} if created else {"from": title, "to": None}}
-    _log_payment_plan_event(payment_plan, user, changes)
+    log_payment_event(payment_list, user, changes)
 
 
 def _value_repr(value: Any) -> str | None:
@@ -310,17 +334,166 @@ def get_quantity_in_usd(
     return Decimal(amount / Decimal(exchange_rate)).quantize(Decimal(".01"))
 
 
-def inactive_currency_reason(payment_plan: PaymentPlan) -> str | None:
+def get_owner_unore_exchange_rate(
+    owner: PaymentPlan | FollowUpInstruction, exchange_date: dt.date | None = None
+) -> float | None:
+    if owner.currency is None:
+        return None
+    if owner.currency.code == "USDC":
+        return 1.0
+    date = exchange_date or owner.currency_exchange_date
+    return ExchangeRates().get_exchange_rate_for_currency_code(owner.currency.vision_code, date)
+
+
+def apply_new_owner_un_rate(owner: PaymentPlan | FollowUpInstruction, applied_on: dt.date) -> None:
+    try:
+        unore_rate = get_owner_unore_exchange_rate(owner, applied_on)
+    except RequestException as error:
+        raise ValidationError("The UN exchange rate is unavailable. Please try again later.") from error
+    if unore_rate is None:
+        raise ValidationError("The UN exchange rate is unavailable. Please try again later.")
+    try:
+        owner.apply_exchange_rate(unore_rate, applied_on)
+    except ValueError as error:
+        raise ValidationError(
+            "A positive UN exchange rate is required before child payments can be created."
+        ) from error
+    owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
+
+
+def get_or_set_entitlement_exchange_rate(payment_list: PaymentList, applied_on: dt.date) -> Decimal:
+    payment_plan = PaymentPlan.objects.select_related("currency").get(pk=payment_list.payment_plan_id)
+    if payment_plan.background_action_status in (
+        PaymentPlan.BackgroundActionStatus.RECALCULATING,
+        PaymentPlan.BackgroundActionStatus.RECALCULATING_ERROR,
+    ):
+        raise ValidationError("Wait for the Payment Plan exchange rate recalculation before applying entitlement.")
+    if payment_plan.exchange_rate is not None:
+        return payment_plan.exchange_rate
+
+    unore_rate = get_owner_unore_exchange_rate(payment_plan, applied_on)
+    if unore_rate is None:
+        raise ValidationError("A positive UN exchange rate is required before entitlement can be applied.")
+
+    with transaction.atomic():
+        payment_plan = PaymentPlan.objects.select_for_update(of=("self",)).get(pk=payment_plan.pk)
+        if payment_plan.background_action_status in (
+            PaymentPlan.BackgroundActionStatus.RECALCULATING,
+            PaymentPlan.BackgroundActionStatus.RECALCULATING_ERROR,
+        ):
+            raise ValidationError("Wait for the Payment Plan exchange rate recalculation before applying entitlement.")
+        if payment_plan.exchange_rate is not None:
+            return payment_plan.exchange_rate
+        try:
+            rate = payment_plan.apply_exchange_rate(unore_rate, applied_on)
+        except ValueError as error:
+            raise ValidationError(
+                "A positive UN exchange rate is required before entitlement can be applied."
+            ) from error
+        payment_plan.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
+        return rate
+
+
+def recalculate_owner_eligible_payment_usd_amounts(
+    owner: PaymentPlan | FollowUpInstruction,
+    payment_lists: list[PaymentList],
+    rate: Decimal,
+    exchange_date: dt.date,
+) -> None:
+    cycles = {}
+    usd_fields = ["entitlement_quantity_usd", "delivered_quantity_usd"]
+    for payment_list in payment_lists:
+        updates = []
+        for payment in payment_list.eligible_payments.select_related(
+            "household_snapshot", "delivery_type", "currency"
+        ).iterator(chunk_size=1000):
+            payment.entitlement_quantity_usd = get_quantity_in_usd(
+                payment.entitlement_quantity, owner.currency, rate, exchange_date
+            )
+            payment.delivered_quantity_usd = get_quantity_in_usd(
+                payment.delivered_quantity, owner.currency, rate, exchange_date
+            )
+            updates.append(payment)
+            if len(updates) == 1000:
+                Payment.signature_manager.bulk_update_with_signature(updates, usd_fields, batch_size=1000)
+                updates.clear()
+        if updates:
+            Payment.signature_manager.bulk_update_with_signature(updates, usd_fields, batch_size=1000)
+        payment_list.update_money_fields()
+        cycles[payment_list.program_cycle_id] = payment_list.program_cycle
+    for cycle in cycles.values():
+        cycle.save()
+
+
+def update_owner_rate_for_authorization(
+    owner: PaymentPlan | FollowUpInstruction, payment_lists: list[PaymentList], user: User
+) -> tuple[dict[str, str | None] | None, bool]:
+    if owner.background_action_status is not None:
+        raise ValidationError(
+            f"Cannot authorize while the background status is {owner.get_background_action_status_display()}."
+        )
+    original_rate = owner.exchange_rate
+    checked_on = timezone.now().date()
+    try:
+        unore_rate = get_owner_unore_exchange_rate(owner, checked_on)
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "UN exchange rate comparison failed for %s %s, authorizer %s, date %s",
+            type(owner).__name__,
+            owner.pk,
+            user.pk,
+            checked_on,
+        )
+        return None, True
+    if unore_rate is None:
+        logger.warning(
+            "UN exchange rate comparison returned no rate for %s %s, authorizer %s, date %s",
+            type(owner).__name__,
+            owner.pk,
+            user.pk,
+            checked_on,
+        )
+        return None, True
+    last_changed_on = owner.exchange_rate_last_changed_on
+    try:
+        latest_rate = owner.apply_exchange_rate(unore_rate, checked_on)
+    except ValueError:
+        logger.warning(
+            "UN exchange rate comparison returned an invalid rate for %s %s, authorizer %s, date %s",
+            type(owner).__name__,
+            owner.pk,
+            user.pk,
+            checked_on,
+        )
+        return None, True
+    if latest_rate == original_rate:
+        return None, False
+
+    original_total = owner.total_entitled_quantity_usd
+    owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
+    recalculate_owner_eligible_payment_usd_amounts(owner, payment_lists, latest_rate, checked_on)
+    latest_total = owner.total_entitled_quantity_usd
+    return {
+        "original_rate": str(original_rate) if original_rate is not None else None,
+        "latest_rate": str(latest_rate),
+        "last_changed_on": last_changed_on.isoformat() if last_changed_on else None,
+        "original_total_usd": str(original_total),
+        "latest_total_usd": str(latest_total),
+        "difference_usd": str(latest_total - original_total),
+    }, False
+
+
+def inactive_currency_reason(payment_list: PaymentList) -> str | None:
     """Why the plan's amounts must not be sent to a Financial Service Provider, or None when they may.
 
     FSPs receive only the ISO code, which after a redenomination names the active variant, so amounts
     in an inactive variant would be paid out in the wrong denomination.
     """
-    currency = payment_plan.currency
+    currency = payment_list.currency
     if currency is None or currency.active:
         return None
     return (
-        f"Payment Plan {payment_plan.unicef_id}: currency {currency} is inactive; "
+        f"Payment List {payment_list.unicef_id}: currency {currency} is inactive; "
         f"its amounts cannot be sent to the Financial Service Provider."
     )
 
@@ -361,12 +534,12 @@ def get_payment_delivered_quantity_status_and_value(
     raise ValueError(f"Invalid delivered quantity {delivered_quantity}")
 
 
-PREPARE_PAYMENT_PLAN_LOCK_PREFIX = "prepare_payment_plan_async_task_"
+PREPARE_PAYMENT_LIST_LOCK_PREFIX = "prepare_payment_list_async_task_"
 
 
 def generate_cache_key(data: dict[str, Any]) -> str:
     task_params_str = json.dumps(data)
-    return PREPARE_PAYMENT_PLAN_LOCK_PREFIX + hashlib.sha256(task_params_str.encode()).hexdigest()
+    return PREPARE_PAYMENT_LIST_LOCK_PREFIX + hashlib.sha256(task_params_str.encode()).hexdigest()
 
 
 def get_link(api_url: str) -> str:

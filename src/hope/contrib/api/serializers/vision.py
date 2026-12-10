@@ -149,7 +149,7 @@ class PaymentPlanPayloadSerializer(serializers.Serializer):
         return business_area.code
 
     def get_gl_code(self, instance: Any) -> str:
-        payee_type = instance.program_cycle.program.data_collecting_type.payee_type
+        payee_type = instance.cycle.program.data_collecting_type.payee_type
         gl_code: str = payee_type.gl_code if payee_type is not None else ""
         return {"7700410": "FAM", "7700430": "INC"}.get(gl_code, "")
 

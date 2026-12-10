@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from unittest.mock import Mock, patch
 
@@ -6,9 +6,11 @@ from django.utils import timezone
 import pytest
 from test_utils.factories.core import CurrencyFactory
 
+from extras.test_utils.factories import FollowUpInstructionFactory, PaymentPlanFactory
 from hope.apps.core.exchange_rates.api import ExchangeRateClientDummy
 from hope.apps.core.exchange_rates.models import ExchangeRates
 from hope.apps.payment.utils import get_number_of_samples, get_quantity_in_usd
+from hope.models import FollowUpInstruction, PaymentPlan
 
 pytestmark = pytest.mark.django_db
 
@@ -16,6 +18,53 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def currency():
     return CurrencyFactory()
+
+
+@pytest.fixture(params=[PaymentPlanFactory, FollowUpInstructionFactory], ids=["payment-plan", "instruction"])
+def rate_owner(request) -> PaymentPlan | FollowUpInstruction:
+    return request.param(exchange_rate=Decimal(70), exchange_rate_last_changed_on=date(2026, 1, 1))
+
+
+def test_apply_exchange_rate_quantizes_and_sets_change_date(rate_owner, django_assert_num_queries) -> None:
+    applied_on = date(2026, 1, 2)
+
+    with django_assert_num_queries(0):
+        rate = rate_owner.apply_exchange_rate(72.123456789, applied_on)
+
+    assert rate == Decimal("72.12345679")
+    assert rate_owner.exchange_rate == rate
+    assert rate_owner.exchange_rate_last_changed_on == applied_on
+
+
+def test_apply_exchange_rate_preserves_date_when_rounded_rate_is_unchanged(rate_owner) -> None:
+    original_date = rate_owner.exchange_rate_last_changed_on
+
+    rate = rate_owner.apply_exchange_rate(70.000000004, date(2026, 1, 2))
+
+    assert rate == Decimal("70.00000000")
+    assert rate_owner.exchange_rate == Decimal(70)
+    assert rate_owner.exchange_rate_last_changed_on == original_date
+
+
+@pytest.mark.parametrize(
+    ("rate", "message"),
+    [
+        (0.0, "positive and finite"),
+        (-1.0, "positive and finite"),
+        (float("nan"), "positive and finite"),
+        (float("inf"), "positive and finite"),
+        (Decimal("0.000000001"), "positive and finite"),
+        (Decimal("1e30"), "fit eight decimal places"),
+    ],
+)
+def test_apply_exchange_rate_rejects_invalid_values(rate_owner, rate, message) -> None:
+    original_date = rate_owner.exchange_rate_last_changed_on
+
+    with pytest.raises(ValueError, match=message):
+        rate_owner.apply_exchange_rate(rate, date(2026, 1, 2))
+
+    assert rate_owner.exchange_rate == Decimal(70)
+    assert rate_owner.exchange_rate_last_changed_on == original_date
 
 
 def test_get_quantity_in_usd_returns_none_for_none_amount(currency, django_assert_num_queries) -> None:
