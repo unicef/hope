@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
-import { processFormData } from './request';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { ApiError } from './ApiError';
+import type { OpenAPIConfig } from './OpenAPI';
+import { processFormData, request } from './request';
 
 describe('processFormData', () => {
   it('should handle arrays with string values correctly', () => {
@@ -240,4 +242,59 @@ describe('processFormData', () => {
       ['items[1].value', '20']
     ]);
   });
+});
+
+describe('request', () => {
+  const config: OpenAPIConfig = {
+    BASE: '',
+    VERSION: '1.0.0',
+    WITH_CREDENTIALS: false,
+    CREDENTIALS: 'include',
+  };
+
+  const mockFetch = (response: Response) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+  };
+
+  const getError = async (): Promise<ApiError> => {
+    try {
+      await request(config, { method: 'GET', url: '/test' });
+    } catch (error) {
+      return error as ApiError;
+    }
+    throw new Error('Expected request to reject');
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps a non-JSON error body readable', async () => {
+    mockFetch(
+      new Response('Server exploded', {
+        status: 500,
+        headers: { 'Content-Type': 'text/plain' },
+      }),
+    );
+
+    const error = await getError();
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.body).toBe('Server exploded');
+  });
+
+  it('returns the JSON detail of an error response', async () => {
+    mockFetch(
+      new Response(JSON.stringify({ detail: 'Ticket GRV-0000001: denied.' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const error = await getError();
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.body).toEqual({ detail: 'Ticket GRV-0000001: denied.' });
+  });
+
 });

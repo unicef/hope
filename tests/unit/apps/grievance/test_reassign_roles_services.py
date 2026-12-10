@@ -1,5 +1,6 @@
 from typing import Any
 from unittest.mock import MagicMock
+from uuid import UUID
 
 import pytest
 from rest_framework.exceptions import ValidationError
@@ -77,6 +78,34 @@ def program_two(base_context: dict[str, Any]):
     return ProgramFactory(name="Test program TWO", business_area=base_context["business_area"])
 
 
+@pytest.fixture
+def alternate_collector_of_household_without_primary(base_context: dict[str, Any]) -> Individual:
+    household = HouseholdFactory(
+        program=base_context["program_one"],
+        business_area=base_context["business_area"],
+        create_role=False,
+    )
+    alternate_collector = IndividualFactory(
+        household=household,
+        program=base_context["program_one"],
+        business_area=base_context["business_area"],
+        registration_data_import=household.registration_data_import,
+    )
+    IndividualRoleInHouseholdFactory(household=household, individual=alternate_collector, role=ROLE_ALTERNATE)
+    return alternate_collector
+
+
+@pytest.fixture
+def housemate_sorted_before_head(base_context: dict[str, Any]) -> Individual:
+    return IndividualFactory(
+        id=UUID("00000000-0000-0000-0000-000000000001"),
+        household=base_context["household"],
+        program=base_context["program_one"],
+        business_area=base_context["business_area"],
+        registration_data_import=base_context["household"].registration_data_import,
+    )
+
+
 def test_reassign_roles_on_marking_as_duplicate_individual_service(base_context: dict[str, Any]) -> None:
     duplicated_individuals = Individual.objects.filter(id=base_context["primary_collector_individual"].id)
     role_reassign_data = {
@@ -151,7 +180,7 @@ def test_reassign_roles_on_marking_as_duplicate_individual_service_wrong_program
             base_context["user"],
             duplicated_individuals,
         )
-    assert str(error.value.detail[0]) == "Cannot reassign role to individual from different program"
+    assert str(error.value.detail[0]) == "A role can only be reassigned to an individual from the same programme."
 
 
 def test_reassign_roles_on_marking_as_duplicate_individual_service_reassign_without_duplicate(
@@ -181,7 +210,8 @@ def test_reassign_roles_on_marking_as_duplicate_individual_service_reassign_with
         )
     assert (
         str(error.value.detail[0])
-        == f"Individual ({base_context['primary_collector_individual'].unicef_id}) was not marked as duplicated"
+        == f"The role of individual {base_context['primary_collector_individual'].unicef_id} cannot be reassigned: "
+        "they are not marked as duplicate."
     )
 
 
@@ -217,7 +247,8 @@ def test_reassign_roles_on_marking_as_duplicate_individual_service_reassign_new_
         )
     assert (
         str(error.value.detail[0])
-        == f"Individual({base_context['no_role_individual'].unicef_id}) which get role PRIMARY was marked as duplicated"
+        == f"Individual {base_context['no_role_individual'].unicef_id} cannot be given a role because "
+        "they are marked as duplicate."
     )
 
 
@@ -343,8 +374,8 @@ def test_reassign_roles_on_marking_as_duplicate_individual_service_reassign_from
         )
     assert (
         str(error.value.detail[0])
-        == f"Individual with unicef_id {base_context['alternate_collector_individual'].unicef_id} does not have role "
-        f"PRIMARY in household with unicef_id {base_context['household'].unicef_id}"
+        == f"Individual {base_context['alternate_collector_individual'].unicef_id} is not the primary collector "
+        f"of household {base_context['household'].unicef_id}."
     )
 
 
@@ -367,10 +398,37 @@ def test_reassign_roles_on_marking_as_duplicate_individual_service_reassign_hoh_
             duplicated_individuals,
         )
     assert (
-        str(error.value.detail[0]) == f"Role for head of household in household with unicef_id "
-        f"{base_context['household'].unicef_id} was not reassigned, when individual "
-        f"({base_context['primary_collector_individual'].unicef_id}) was marked as "
-        f"duplicated"
+        str(error.value.detail[0])
+        == f"Individual {base_context['primary_collector_individual'].unicef_id} is the head of household "
+        f"{base_context['household'].unicef_id}. Choose a new head of household before marking them as duplicate."
+    )
+
+
+def test_reassign_roles_on_marking_as_duplicate_individual_service_hoh_and_housemate_duplicated_names_hoh(
+    base_context: dict[str, Any],
+    housemate_sorted_before_head: Individual,
+) -> None:
+    duplicated_individuals = Individual.objects.filter(
+        id__in=[base_context["primary_collector_individual"].id, housemate_sorted_before_head.id]
+    )
+    role_reassign_data = {
+        ROLE_PRIMARY: {
+            "role": ROLE_PRIMARY,
+            "new_individual": str(base_context["alternate_collector_individual"].id),
+            "household": str(base_context["household"].id),
+            "individual": str(base_context["primary_collector_individual"].id),
+        },
+    }
+    with pytest.raises(ValidationError) as error:
+        reassign_roles_on_marking_as_duplicate_individual_service(
+            role_reassign_data,
+            base_context["user"],
+            duplicated_individuals,
+        )
+    assert (
+        str(error.value.detail[0])
+        == f"Individual {base_context['primary_collector_individual'].unicef_id} is the head of household "
+        f"{base_context['household'].unicef_id}. Choose a new head of household before marking them as duplicate."
     )
 
 
@@ -394,8 +452,27 @@ def test_reassign_roles_on_marking_as_duplicate_individual_service_reassign_prim
         )
     assert (
         str(error.value.detail[0])
-        == f"Primary role in household with unicef_id {base_context['household'].unicef_id} is still assigned to "
-        f"duplicated individual({base_context['primary_collector_individual'].unicef_id})"
+        == f"Individual {base_context['primary_collector_individual'].unicef_id} is the primary collector of household "
+        f"{base_context['household'].unicef_id}. Choose a new primary collector before marking them as duplicate."
+    )
+
+
+def test_reassign_roles_on_marking_as_duplicate_individual_service_household_without_primary_collector(
+    base_context: dict[str, Any],
+    alternate_collector_of_household_without_primary: Individual,
+) -> None:
+    duplicated_individuals = Individual.objects.filter(id=alternate_collector_of_household_without_primary.id)
+
+    with pytest.raises(ValidationError) as error:
+        reassign_roles_on_marking_as_duplicate_individual_service(
+            {},
+            base_context["user"],
+            duplicated_individuals,
+        )
+
+    assert (
+        str(error.value.detail[0])
+        == f"Household {alternate_collector_of_household_without_primary.household.unicef_id} has no primary collector."
     )
 
 
@@ -434,7 +511,9 @@ def test_validate_role_reassignment_raises_when_programs_differ():
     individual_which_loses_role = MagicMock()
     individual_which_loses_role.program = MagicMock()
 
-    with pytest.raises(ValidationError, match="Cannot reassign role to individual from different program"):
+    with pytest.raises(
+        ValidationError, match="A role can only be reassigned to an individual from the same programme."
+    ):
         _validate_role_reassignment([], ROLE_PRIMARY, new_individual, individual_which_loses_role)
 
 
@@ -448,7 +527,7 @@ def test_validate_role_reassignment_raises_when_loser_not_in_duplicated_ids():
     individual_which_loses_role.id = "loser-id"
     individual_which_loses_role.unicef_id = "IND-001"
 
-    with pytest.raises(ValidationError, match="was not marked as duplicated"):
+    with pytest.raises(ValidationError, match="they are not marked as duplicate"):
         _validate_role_reassignment(["other-id"], ROLE_PRIMARY, new_individual, individual_which_loses_role)
 
 
@@ -463,7 +542,7 @@ def test_validate_role_reassignment_raises_when_new_individual_in_duplicated_ids
     individual_which_loses_role.id = "loser-id"
     individual_which_loses_role.unicef_id = "IND-001"
 
-    with pytest.raises(ValidationError, match="was marked as duplicated"):
+    with pytest.raises(ValidationError, match="they are marked as duplicate"):
         _validate_role_reassignment(["loser-id", "new-id"], ROLE_PRIMARY, new_individual, individual_which_loses_role)
 
 
