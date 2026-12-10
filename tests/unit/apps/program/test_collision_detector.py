@@ -1277,6 +1277,67 @@ def test_find_individual_collisions_maps_incoming_member_to_population_member_wi
     assert merge_destination_individual.phone_no == "+48123123123"
 
 
+@pytest.fixture
+def incoming_member_new_to_household(source_household: tuple[Household, Individual], program: Program) -> Individual:
+    return PendingIndividualFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-KEY-NEW",
+        household=source_household[0],
+    )
+
+
+def test_find_individual_collisions_leaves_out_incoming_member_new_to_household(
+    source_household: tuple[Household, Individual],
+    destination_household: tuple[Household, Individual],
+    merge_destination_individual: Individual,
+    incoming_member_new_to_household: Individual,
+    program: Program,
+) -> None:
+    detector = IdentificationKeyCollisionDetector(program)
+
+    collisions = detector.find_incoming_individual_collisions_with_population_individuals(
+        Household.all_objects.filter(pk=source_household[0].pk)
+    )
+
+    assert collisions == {source_household[1].id: merge_destination_individual.id}
+
+
+@pytest.fixture
+def members_with_blank_key_in_both_households(
+    source_household: tuple[Household, Individual],
+    destination_household: tuple[Household, Individual],
+    program: Program,
+) -> None:
+    PendingIndividualFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="",
+        household=source_household[0],
+    )
+    IndividualFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="",
+        household=destination_household[0],
+    )
+
+
+def test_find_individual_collisions_does_not_match_members_by_blank_key(
+    source_household: tuple[Household, Individual],
+    merge_destination_individual: Individual,
+    members_with_blank_key_in_both_households: None,
+    program: Program,
+) -> None:
+    detector = IdentificationKeyCollisionDetector(program)
+
+    collisions = detector.find_incoming_individual_collisions_with_population_individuals(
+        Household.all_objects.filter(pk=source_household[0].pk)
+    )
+
+    assert collisions == {source_household[1].id: merge_destination_individual.id}
+
+
 def test_find_individual_collisions_returns_nothing_for_household_without_collision(
     source_household: tuple[Household, Individual],
     program: Program,
@@ -1289,6 +1350,28 @@ def test_find_individual_collisions_returns_nothing_for_household_without_collis
         )
         == {}
     )
+
+
+@pytest.fixture
+def incoming_household_without_key(source_household: tuple[Household, Individual]) -> Household:
+    household, _ = source_household
+    household.identification_key = None
+    household.save(update_fields=["identification_key"])
+    return household
+
+
+def test_find_individual_collisions_returns_nothing_for_household_without_key(
+    incoming_household_without_key: Household,
+    destination_household: tuple[Household, Individual],
+    program: Program,
+) -> None:
+    detector = IdentificationKeyCollisionDetector(program)
+
+    collisions = detector.find_incoming_individual_collisions_with_population_individuals(
+        Household.all_objects.filter(pk=incoming_household_without_key.pk)
+    )
+
+    assert collisions == {}
 
 
 def test_noop_detector_detects_no_individual_collisions(

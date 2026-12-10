@@ -462,13 +462,13 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         self, population_hh_ids: Iterable[str]
     ) -> dict[tuple[str, str], Any]:
         """Map (household id, identification key) to the id of the member of these population households."""
-        population_members_rows = Individual.objects.filter(
-            household_id__in=population_hh_ids, identification_key__isnull=False
-        ).values_list("id", "household_id", "identification_key")
+        population_members_rows = (
+            Individual.objects.filter(household_id__in=population_hh_ids, identification_key__isnull=False)
+            .exclude(identification_key="")
+            .values_list("id", "household_id", "identification_key")
+        )
         population_hh_id_and_key_to_individual_id = {}
         for individual_id, household_id, key in population_members_rows:
-            if not key:
-                continue
             population_hh_id_and_key_to_individual_id[(str(household_id), key)] = individual_id
         return population_hh_id_and_key_to_individual_id
 
