@@ -361,7 +361,7 @@ def test_ticking_adjudication_flag_on_edit_saves_it_and_drops_household(
         browser.click('[data-cy="button-save"]')
 
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        browser.wait_for_text("2", HOUSEHOLDS_COUNT, timeout=20)
+        browser.wait_for_exact_text("2", HOUSEHOLDS_COUNT, timeout=20)
         browser.assert_text_not_visible(smallest_household_in_adjudication.unicef_id, "table")
         built_tp.refresh_from_db()
         assert built_tp.flag_exclude_if_active_adjudication_ticket is True
@@ -390,7 +390,7 @@ def test_ticking_sanction_flag_on_edit_saves_it_and_drops_household(
         browser.click('[data-cy="button-save"]')
 
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        browser.wait_for_text("2", HOUSEHOLDS_COUNT, timeout=20)
+        browser.wait_for_exact_text("2", HOUSEHOLDS_COUNT, timeout=20)
         browser.assert_text_not_visible(sanctioned_household.unicef_id, "table")
         built_tp.refresh_from_db()
         assert built_tp.flag_exclude_if_on_sanction_list is True

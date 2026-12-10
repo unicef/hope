@@ -113,7 +113,7 @@ def test_create_button_disabled_when_programme_not_active(
 
 
 def create_sortable_tp(
-    group: PaymentPlanGroup, name: str, status: str, households: int, age_in_days: int, creator_id: str
+    group: PaymentPlanGroup, name: str, status: str, households: int, age_in_days: int, creator_first_name: str
 ) -> PaymentPlan:
     tp = PaymentPlanFactory(
         name=name,
@@ -122,7 +122,7 @@ def create_sortable_tp(
         status=status,
         business_area=group.cycle.program.business_area,
         total_households_count=households,
-        created_by=UserFactory(pk=creator_id),
+        created_by=UserFactory(first_name=creator_first_name),
     )
     # created_at and updated_at are set on save, so date them afterwards.
     moment = timezone.now() - timedelta(days=age_in_days)
@@ -133,12 +133,8 @@ def create_sortable_tp(
 @pytest.fixture
 def sortable_tps(targeting_group: PaymentPlanGroup) -> tuple[PaymentPlan, PaymentPlan]:
     """Two target populations; the first one comes first in ascending order of every column."""
-    first = create_sortable_tp(
-        targeting_group, "A Locked TP", PaymentPlan.Status.TP_LOCKED, 1, 2, "00000000-0000-0000-0000-000000000001"
-    )
-    second = create_sortable_tp(
-        targeting_group, "B Open TP", PaymentPlan.Status.TP_OPEN, 5, 1, "ffffffff-ffff-ffff-ffff-fffffffffff1"
-    )
+    first = create_sortable_tp(targeting_group, "A Locked TP", PaymentPlan.Status.TP_LOCKED, 1, 2, "Alice")
+    second = create_sortable_tp(targeting_group, "B Open TP", PaymentPlan.Status.TP_OPEN, 5, 1, "Zoe")
     return first, second
 
 

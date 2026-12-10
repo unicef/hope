@@ -96,11 +96,11 @@ def test_rebuild_picks_up_newly_matching_households(
     ):
         browser.login(username="noperm_user")
         browser.open(tp_url(built_tp))
-        browser.wait_for_text("3", HOUSEHOLDS_COUNT)
+        browser.wait_for_exact_text("3", HOUSEHOLDS_COUNT)
 
         browser.click('button[data-cy="button-rebuild"]')
         browser.wait_for_text("Payment Plan has been rebuilt.")
-        browser.wait_for_text("4", HOUSEHOLDS_COUNT)
+        browser.wait_for_exact_text("4", HOUSEHOLDS_COUNT)
         browser.assert_text(household_added_after_build.unicef_id, "table")
         assert built_tp.payment_items.count() == 4
 
@@ -161,6 +161,6 @@ def test_duplicate_locked_tp_creates_open_copy(
 
         browser.wait_for_text("Copy of locked TP", 'h5[data-cy="page-header-title"]')
         browser.wait_for_text("OPEN", STATUS)
-        browser.wait_for_text("3", HOUSEHOLDS_COUNT)
+        browser.wait_for_exact_text("3", HOUSEHOLDS_COUNT)
         locked_tp.refresh_from_db()
         assert locked_tp.status == PaymentPlan.Status.TP_LOCKED

@@ -42,7 +42,7 @@ export const headCells: HeadCell<RegistrationDataImportList>[] = [
   {
     disablePadding: false,
     label: 'Imported by',
-    id: 'imported_by__first_name',
+    id: 'imported_by',
     numeric: false,
   },
   {
@@ -88,7 +88,7 @@ export const headCellsPeople: HeadCell<RegistrationDataImportList>[] = [
   {
     disablePadding: false,
     label: 'Imported by',
-    id: 'imported_by__first_name',
+    id: 'imported_by',
     numeric: false,
   },
   {
