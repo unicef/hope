@@ -607,6 +607,30 @@ def test_value_padded_with_whitespace_is_stripped(
     assert Individual.objects.filter(household=household, full_name="Baby Aye").exists()
 
 
+def test_zero_width_space_is_removed_from_core_and_flex_values(
+    household: Household, user: User, mother_name_flex_field: FlexibleAttribute, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [
+            (
+                "MCCT",
+                household.unicef_id,
+                "\u200bBaby\u200b Aye",
+                "MALE",
+                date(2026, 5, 12),
+                "SON_DAUGHTER",
+                "\u200bDaw\u200b Mya",
+            )
+        ],
+        header=(*DEFAULT_HEADER, "ind_mother_full_name_i_f"),
+    )
+
+    bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True)
+
+    individual = Individual.objects.get(household=household, full_name="Baby Aye")
+    assert individual.flex_fields["ind_mother_full_name_i_f"] == "Daw Mya"
+
+
 def test_text_birth_date_is_read_as_day_first(
     household: Household, user: User, write_workbook: Callable[..., str]
 ) -> None:
@@ -696,6 +720,43 @@ def test_unknown_sheet_name_raises(household: Household, user: User, write_workb
 
     with pytest.raises(KeyError, match="Worksheet Wrong does not exist"):
         bulk_add_individuals(path, "myanmar", "loader@unicef.org", sheet_name="Wrong")
+
+
+def test_instruction_row_below_the_header_is_skipped_with_first_data_row(
+    household: Household, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [
+            (
+                "Required. Programme",
+                "Required. Household ID",
+                "Required. Name",
+                "MALE or FEMALE",
+                "YYYY-MM-DD",
+                "Required",
+            ),
+            ("MCCT", household.unicef_id, "Baby Aye", "MALE", date(2026, 5, 12), "SON_DAUGHTER"),
+        ]
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", first_data_row=3, apply=True)
+
+    assert result["created"] == [3]
+    assert result["failed"] == []
+
+
+def test_header_below_a_title_row_is_read_with_header_row(
+    household: Household, user: User, write_workbook: Callable[..., str]
+) -> None:
+    path = write_workbook(
+        [DEFAULT_HEADER, ("MCCT", household.unicef_id, "Baby Aye", "MALE", date(2026, 5, 12), "SON_DAUGHTER")],
+        header=("Add Individual - MCCT",),
+    )
+
+    result = bulk_add_individuals(path, "myanmar", "loader@unicef.org", header_row=2, first_data_row=3, apply=True)
+
+    assert result["created"] == [3]
+    assert Individual.objects.filter(household=household, full_name="Baby Aye").exists()
 
 
 def test_egypt_layout_creates_son_daughter_with_national_id(

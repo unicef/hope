@@ -27,7 +27,11 @@ Options for files that do not follow the default layout:
 - ``column_aliases`` renames file columns (applied together, so two columns can swap names);
 - ``defaults`` gives values for individual fields that the row leaves blank, eg the relationship;
 - ``member_relationships`` additionally requires the ``individual_unicef_id`` member to have one of
-  these relationships to the head (eg ``HEAD`` or ``WIFE_HUSBAND``).
+  these relationships to the head (eg ``HEAD`` or ``WIFE_HUSBAND``);
+- ``header_row`` and ``first_data_row`` (1-based, default 1 and 2) skip title or instruction rows, eg
+  ``first_data_row=3`` when row 2 describes the columns.
+
+Zero-width spaces are removed from every cell, as they are invisible but break name matching and search.
 
 No notifications are sent: the ticket is created and closed below the API layer that emits them.
 
@@ -121,10 +125,11 @@ HEAD_WARNING = "relationship HEAD makes this individual the head of household an
 COLUMN_ALIASES = {"relationship to hh": "relationship_i_c"}
 # What a hard delete of an individual added by this script may remove along with it.
 ROLLBACK_CASCADE_ALLOWED = frozenset({"Individual", "Document", "IndividualIdentity"})
+ZERO_WIDTH_SPACE = "\u200b"
 
 
 def _clean_text(value: Any) -> str:
-    return str(value).strip()
+    return str(value).replace(ZERO_WIDTH_SPACE, "").strip()
 
 
 def _parse_date(value: Any) -> datetime.date:
@@ -490,14 +495,16 @@ def _open_sheet(path: str, sheet_name: str | None) -> Worksheet:
     return workbook.worksheets[0]
 
 
-def _sheet_columns(worksheet: Worksheet, column_aliases: dict[str, str] | None = None) -> tuple[list, dict]:
+def _sheet_columns(
+    worksheet: Worksheet, column_aliases: dict[str, str] | None = None, header_row: int = 1
+) -> tuple[list, dict]:
     """Header with the file's own names mapped onto expected column names.
 
     Every alias is looked up against the file's own name, so aliases do not chain and two columns can
     swap names (eg ``hh_unicef_id`` -> ``unicef_id`` and ``unicef_id`` -> ``individual_unicef_id``).
     """
     aliases = {**COLUMN_ALIASES, **(column_aliases or {})}
-    raw_headers = [_clean_text(cell.value) if cell.value is not None else None for cell in worksheet[1]]
+    raw_headers = [_clean_text(cell.value) if cell.value is not None else None for cell in worksheet[header_row]]
     aligned_headers = [aliases.get(name, name) if name is not None else None for name in raw_headers]
     duplicated = sorted({name for name in aligned_headers if name and aligned_headers.count(name) > 1})
     if duplicated:
@@ -516,8 +523,12 @@ def _ignored_columns(header: list, core_attributes: dict[str, dict], document_ke
     return [column for column in header if column and column not in known and not column.endswith(FLEX_FIELD_SUFFIX)]
 
 
-def _read_rows(worksheet: Worksheet, header: list, program_name: str | None = None) -> Iterator[tuple[int, dict]]:
-    for row_number, values in enumerate(worksheet.iter_rows(min_row=2, values_only=True), start=2):
+def _read_rows(
+    worksheet: Worksheet, header: list, program_name: str | None = None, first_data_row: int = 2
+) -> Iterator[tuple[int, dict]]:
+    for row_number, values in enumerate(
+        worksheet.iter_rows(min_row=first_data_row, values_only=True), start=first_data_row
+    ):
         if all(v is None or (isinstance(v, str) and not v.strip()) for v in values):
             continue
         row = dict(zip(header, values, strict=False))
@@ -538,19 +549,21 @@ def bulk_add_individuals(
     defaults: dict[str, Any] | None = None,
     member_relationships: tuple[str, ...] | None = None,
     default_document_issuer: str | None = None,
+    header_row: int = 1,
+    first_data_row: int = 2,
 ) -> dict[str, list]:
     business_area = BusinessArea.objects.get(slug=business_area_slug)
     user = User.objects.get(email=user_email)
     core_attributes = _individual_core_attributes()
     flex_attributes = serialize_flex_attributes()["individuals"]
     worksheet = _open_sheet(xlsx_path, sheet_name)
-    header, applied_aliases = _sheet_columns(worksheet, column_aliases)
+    header, applied_aliases = _sheet_columns(worksheet, column_aliases, header_row)
     document_keys = _document_type_keys(header, core_attributes)
     ignored_columns = _ignored_columns(header, core_attributes, document_keys)
     countries = _load_countries() if document_keys else {}
     document_types = set(DocumentType.objects.filter(key__in=document_keys).values_list("key", flat=True))
 
-    rows = list(_read_rows(worksheet, header, program_name))
+    rows = list(_read_rows(worksheet, header, program_name, first_data_row))
     programs = _load_programs(rows, business_area)
     households, unusable = _load_households(rows, programs)
     members = _load_members(rows, programs)
@@ -567,6 +580,7 @@ def bulk_add_individuals(
 
     print(f"file           : {xlsx_path}")
     print(f"sheet          : {worksheet.title}")
+    print(f"rows           : header {header_row}, data from {first_data_row}")
     print(f"business area  : {business_area.name}")
     print(f"acting as      : {user.email}")
     print(f"postpone dedup : {business_area.postpone_deduplication}")
