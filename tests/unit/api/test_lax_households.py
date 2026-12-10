@@ -19,7 +19,7 @@ from extras.test_utils.factories import (
     RoleFactory,
     UserFactory,
 )
-from hope.api.endpoints.rdi.stored_images import get_stored_image_directory
+from hope.api.endpoints.rdi.stored_files import get_stored_file_directory
 from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector
 from hope.models import (
     Area,
@@ -87,7 +87,7 @@ def lax_households_url(business_area: BusinessArea, rdi: RegistrationDataImport)
 
 @pytest.fixture
 def file_directory(rdi: RegistrationDataImport) -> str:
-    return get_stored_image_directory(rdi.business_area.slug, rdi.program.code)
+    return get_stored_file_directory(rdi.business_area.slug, rdi.program.code)
 
 
 @pytest.fixture
