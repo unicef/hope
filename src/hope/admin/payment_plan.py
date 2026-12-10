@@ -508,6 +508,7 @@ class PaymentPlanAdmin(ViewOnUiMixin, HOPEModelAdminBase):
         "dispersion_start_date",
         "dispersion_end_date",
         "exchange_rate",
+        "exchange_rate_last_changed_on",
         "custom_exchange_rate",
         "custom_exchange_rate_set_by",
         "created_by",

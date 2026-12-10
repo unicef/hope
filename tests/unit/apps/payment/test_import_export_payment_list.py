@@ -397,7 +397,7 @@ def test_entitlement_import_updates_only_modified_rows_for_household_program(
     # bulk_update of entitlements + signature_hash refresh path; pinned to catch N+1 regressions.
     # +2 constant queries for per-payment activity logging (bulk log insert, program m2m).
     ContentType.objects.get_for_model(Payment)  # warm cache so the count is order-independent
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         import_service.import_payment_list()
 
     payment_1.refresh_from_db()
@@ -459,7 +459,7 @@ def test_entitlement_import_updates_only_modified_rows_for_social_worker_program
     # bulk_update of entitlements + signature_hash refresh path; pinned to catch N+1 regressions.
     # +2 constant queries for per-payment activity logging (bulk log insert, program m2m).
     ContentType.objects.get_for_model(Payment)  # warm cache so the count is order-independent
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         import_service.import_payment_list()
 
     payment_1.refresh_from_db()

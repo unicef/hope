@@ -13,7 +13,7 @@ from django.utils import timezone
 from requests import RequestException
 from rest_framework.exceptions import ValidationError
 
-from hope.apps.activity_log.utils import create_diff
+from hope.apps.activity_log.utils import copy_model_object, create_diff
 from hope.apps.core.exchange_rates import ExchangeRates
 from hope.apps.utils.external_urls import frontend_url
 from hope.models import (
@@ -455,6 +455,7 @@ def update_owner_rate_for_authorization(
         )
         return None, True
     last_changed_on = owner.exchange_rate_last_changed_on
+    old_owner = copy_model_object(owner)
     try:
         latest_rate = owner.apply_exchange_rate(unore_rate, checked_on)
     except ValueError:
@@ -471,6 +472,11 @@ def update_owner_rate_for_authorization(
 
     original_total = owner.total_entitled_quantity_usd
     owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
+    user_id = str(user.pk)
+    if isinstance(owner, PaymentPlan):
+        log_payment_plan_change(owner, old_owner, user_id)
+    else:
+        log_follow_up_instruction_change(owner, old_owner, user_id)
     recalculate_owner_eligible_payment_usd_amounts(owner, payment_lists, latest_rate, checked_on)
     latest_total = owner.total_entitled_quantity_usd
     return {

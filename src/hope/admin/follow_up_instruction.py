@@ -34,6 +34,7 @@ class FollowUpInstructionAdmin(ViewOnUiMixin, HOPEModelAdminBase):
         "financial_service_provider",
         "currency",
         "exchange_rate",
+        "exchange_rate_last_changed_on",
         "custom_exchange_rate",
         "custom_exchange_rate_set_by",
         "status",

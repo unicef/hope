@@ -313,7 +313,7 @@ def test_create_top_up_arrange_fixed_amount_act_run_task_assert_query_count(
     # Django never clears this between tests, so without it the count depends on what ran before.
     ContentType.objects.clear_cache()
 
-    with django_assert_num_queries(76), django_capture_on_commit_callbacks(execute=True):
+    with django_assert_num_queries(77), django_capture_on_commit_callbacks(execute=True):
         PaymentListService(source_pp).create_top_up(user, payment_plan=top_up_group, fixed_amount=Decimal("25.00"))
 
 
