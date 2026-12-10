@@ -13,7 +13,7 @@ from django.utils import timezone
 from requests import RequestException
 from rest_framework.exceptions import ValidationError
 
-from hope.apps.activity_log.utils import copy_model_object, create_diff
+from hope.apps.activity_log.utils import create_diff
 from hope.apps.core.exchange_rates import ExchangeRates
 from hope.apps.utils.external_urls import frontend_url
 from hope.models import (
@@ -125,22 +125,22 @@ def log_follow_up_instruction_change(
     )
 
 
-def log_payment_list_event(
-    payment_list: PaymentList | PaymentPlan | FollowUpInstruction,
+def log_payment_event(
+    instance: PaymentList | PaymentPlan | FollowUpInstruction,
     user: "AbstractBaseUser | AnonymousUser | None",
     changes: dict[str, Any],
 ) -> None:
-    """Log a free-form entry on a payment list, payment plan or instruction (events the field diff cannot express)."""
+    """Log a free-form entry on a payment list, plan or instruction."""
     log = LogEntry.objects.create(
         action=LogEntry.UPDATE,
-        content_object=payment_list,
+        content_object=instance,
         user=user,
-        business_area=payment_list.business_area,
-        object_repr=str(payment_list),
+        business_area=instance.business_area,
+        object_repr=str(instance),
         changes=changes,
     )
-    # program_cycle is a non-null FK and ProgramCycle.program is non-null, so program is always set.
-    log.programs.add(payment_list.program.pk)
+    # Each supported model resolves its owning program directly or through its cycle.
+    log.programs.add(instance.program.pk)
 
 
 def log_payment_list_approval(
@@ -157,7 +157,7 @@ def log_payment_list_approval(
     changes: dict[str, Any] = {"acceptance_process": {"from": None, "to": approval_type}}
     if comment:
         changes["comment"] = {"from": None, "to": comment}
-    log_payment_list_event(payment_list, user, changes)
+    log_payment_event(payment_list, user, changes)
 
 
 def log_payment_plan_supporting_document(
@@ -169,7 +169,7 @@ def log_payment_plan_supporting_document(
 ) -> None:
     """Record upload/removal of a supporting (compliance) document on a plan, payment plan or instruction."""
     changes = {"supporting_document": {"from": None, "to": title} if created else {"from": title, "to": None}}
-    log_payment_list_event(payment_list, user, changes)
+    log_payment_event(payment_list, user, changes)
 
 
 def _value_repr(value: Any) -> str | None:
@@ -455,7 +455,6 @@ def update_owner_rate_for_authorization(
         )
         return None, True
     last_changed_on = owner.exchange_rate_last_changed_on
-    old_owner = copy_model_object(owner)
     try:
         latest_rate = owner.apply_exchange_rate(unore_rate, checked_on)
     except ValueError:
@@ -472,11 +471,16 @@ def update_owner_rate_for_authorization(
 
     original_total = owner.total_entitled_quantity_usd
     owner.save(update_fields=["exchange_rate", "exchange_rate_last_changed_on", "updated_at", "version"])
-    user_id = str(user.pk)
-    if isinstance(owner, PaymentPlan):
-        log_payment_plan_change(owner, old_owner, user_id)
-    else:
-        log_follow_up_instruction_change(owner, old_owner, user_id)
+    log_payment_event(
+        owner,
+        user,
+        {
+            "exchange_rate": {
+                "from": str(original_rate) if original_rate is not None else None,
+                "to": str(latest_rate),
+            }
+        },
+    )
     recalculate_owner_eligible_payment_usd_amounts(owner, payment_lists, latest_rate, checked_on)
     latest_total = owner.total_entitled_quantity_usd
     return {
