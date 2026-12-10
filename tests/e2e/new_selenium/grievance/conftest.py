@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from pathlib import Path
 from typing import NamedTuple
 
 from dateutil.relativedelta import relativedelta
@@ -18,7 +19,9 @@ from extras.test_utils.factories.household import (
     IndividualFactory,
     IndividualRoleInHouseholdFactory,
 )
+from extras.test_utils.factories.payment import PaymentFactory, PaymentPlanFactory
 from extras.test_utils.factories.program import ProgramFactory
+from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.grievance.constants import PRIORITY_HIGH, PRIORITY_MEDIUM, URGENCY_URGENT, URGENCY_VERY_URGENT
 from hope.apps.grievance.models import GrievanceTicket, TicketNeedsAdjudicationDetails
 from hope.apps.household.const import ROLE_ALTERNATE, ROLE_PRIMARY
@@ -26,10 +29,12 @@ from hope.models import (
     Area,
     BeneficiaryGroup,
     BusinessArea,
+    Country,
     DataCollectingType,
     Feedback,
     Household,
     Individual,
+    Payment,
     Program,
     User,
 )
@@ -634,3 +639,177 @@ def feedback_household(feedback_program: Program) -> Household:
         registration_data_import=household.registration_data_import,
     )
     return household
+
+
+# --- New tickets and their processing ---------------------------------------------
+
+GRIEVANCE_PROGRAM_NAME = "Grievance Program"
+DOCUMENT_EXAMPLE = str(Path(__file__).parents[2] / "helpers" / "document_example.png")
+PAGE_TITLE = 'h5[data-cy="page-header-title"]'
+NEXT = 'button[data-cy="button-submit"]'
+DIALOG_SUBMIT = 'div[role="dialog"] button[data-cy="button-submit"]'
+CONSENT = '[data-cy="input-consent"]'
+DESCRIPTION = 'textarea[data-cy="input-description"]'
+LOOK_UP_HOUSEHOLD = 'button[data-cy="look-up-household"]'
+
+
+def household_row(household: Household) -> str:
+    return f'tr[data-cy="household-table-row"]:contains("{household.unicef_id}")'
+
+
+def member_row(individual: Individual) -> str:
+    return f'tr[data-cy="individual-table-row"]:contains("{individual.unicef_id}")'
+
+
+def look_up_button(title: str) -> str:
+    return f'div[data-cy="look-up-button"]:contains("{title}")'
+
+
+def start_new_ticket(browser: HopeTestBrowser) -> None:
+    """Open the new ticket form from the Grievance Tickets list reached through the side menu."""
+    browser.open_nav_section("Grievance")
+    browser.click('a[data-cy="nav-Grievance Tickets"]')
+    browser.assert_exact_text("Grievance Tickets", PAGE_TITLE)
+    browser.click('a[data-cy="button-new-ticket"]')
+
+
+def choose_ticket_type(browser: HopeTestBrowser, category: str, issue_type: str) -> None:
+    browser.select_dropdown_option("category", category)
+    browser.select_dropdown_option("issueType", issue_type)
+    browser.assert_exact_text(category, 'div[data-cy="select-category"]')
+    browser.assert_exact_text(issue_type, 'div[data-cy="select-issueType"]')
+    browser.click(NEXT)
+    browser.wait_for_element_visible(LOOK_UP_HOUSEHOLD)
+
+
+def give_consent(browser: HopeTestBrowser) -> None:
+    browser.click(NEXT)
+    browser.check_checkbox(CONSENT)
+    browser.click(NEXT)
+
+
+def select_household(browser: HopeTestBrowser, household: Household) -> None:
+    browser.click(household_row(household))
+
+
+def select_household_and_member(browser: HopeTestBrowser, household: Household) -> None:
+    browser.click(household_row(household))
+    browser.click('button[data-cy="look-up-individual"]')
+    browser.click(member_row(household.head_of_household))
+
+
+@pytest.fixture
+def grievance_program(business_area: BusinessArea) -> Program:
+    """Uses the "Main Menu" group created by ``create_super_user``, like the old suite."""
+    return ProgramFactory(
+        name=GRIEVANCE_PROGRAM_NAME,
+        status=Program.ACTIVE,
+        business_area=business_area,
+        beneficiary_group=BeneficiaryGroup.objects.get(name="Main Menu"),
+        start_date=datetime.now() - relativedelta(months=1),
+        end_date=datetime.now() + relativedelta(months=1),
+    )
+
+
+@pytest.fixture
+def ticket_household(grievance_program: Program) -> Household:
+    """A household of three: the head and two members, with the data the identity check shows."""
+    household = HouseholdFactory(
+        program=grievance_program,
+        business_area=grievance_program.business_area,
+        size=3,
+        village="Wroclaw",
+        address="Karta-e-Mamorin",
+        country_origin=Country.objects.get(name="Afghanistan"),
+        head_of_household__full_name="Jan Kowalski",
+        head_of_household__birth_date=date(1985, 3, 14),
+        head_of_household__relationship="HEAD",
+        head_of_household__sex="MALE",
+        head_of_household__phone_no="+48 609 456 008",
+    )
+    IndividualFactory.create_batch(
+        2,
+        household=household,
+        program=grievance_program,
+        business_area=grievance_program.business_area,
+        registration_data_import=household.registration_data_import,
+    )
+    household.refresh_from_db()
+    return household
+
+
+@pytest.fixture
+def household_without_roles(grievance_program: Program) -> Household:
+    """Nobody in this household holds a role, so the Group Data Update form has no role rows."""
+    return HouseholdFactory(
+        program=grievance_program,
+        business_area=grievance_program.business_area,
+        create_role=False,
+    )
+
+
+@pytest.fixture
+def ticket_payment(ticket_household: Household) -> Payment:
+    program = ticket_household.program
+    payment = PaymentFactory(
+        parent=PaymentPlanFactory(program_cycle=program.cycles.first(), business_area=program.business_area),
+        household=ticket_household,
+        collector=ticket_household.head_of_household,
+    )
+    payment.refresh_from_db()
+    return payment
+
+
+@pytest.fixture
+def linkable_referral(grievance_program: Program) -> GrievanceTicket:
+    """The only other ticket in the business area, so the linked ticket look-up lists just this one."""
+    return _referral(grievance_program, description="Ticket to link")
+
+
+@pytest.fixture
+def na_ticket_on_details(grievance_program: Program, me: User) -> TicketNeedsAdjudicationDetails:
+    """A Needs Adjudication ticket for approval, decided on the ticket details page.
+
+    The golden record heads its household and is its primary collector, so both roles
+    are handed over to the second possible duplicate in ``role_reassign_data``. The golden
+    record starts marked as distinct.
+    """
+    household = HouseholdFactory(
+        program=grievance_program,
+        business_area=grievance_program.business_area,
+        create_role=False,
+    )
+    golden = household.head_of_household
+    first, second = IndividualFactory.create_batch(
+        2,
+        household=household,
+        program=grievance_program,
+        business_area=grievance_program.business_area,
+        registration_data_import=household.registration_data_import,
+    )
+    role = IndividualRoleInHouseholdFactory(household=household, individual=golden, role=ROLE_PRIMARY)
+    household.refresh_from_db()
+    ticket = GrievanceTicketFactory(
+        business_area=grievance_program.business_area,
+        category=GrievanceTicket.CATEGORY_NEEDS_ADJUDICATION,
+        issue_type=GrievanceTicket.ISSUE_TYPE_BIOGRAPHICAL_DATA_SIMILARITY,
+        status=GrievanceTicket.STATUS_FOR_APPROVAL,
+        assigned_to=me,
+        consent=True,
+        household_unicef_id=household.unicef_id,
+    )
+    ticket.programs.set([grievance_program])
+    ticket.refresh_from_db()
+    reassignment = {"household": str(household.id), "individual": str(golden.id), "new_individual": str(second.id)}
+    details = TicketNeedsAdjudicationDetailsFactory(
+        ticket=ticket,
+        golden_records_individual=golden,
+        is_multiple_duplicates_version=True,
+        role_reassign_data={
+            "HEAD": {"role": "HEAD", **reassignment},
+            str(role.id): {"role": ROLE_PRIMARY, **reassignment},
+        },
+    )
+    details.possible_duplicates.set([first, second])
+    details.selected_distinct.set([golden])
+    return details
