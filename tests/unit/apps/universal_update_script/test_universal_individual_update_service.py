@@ -1418,6 +1418,22 @@ def test_handle_country_field_resolves_country_or_none(
     assert handle_country_field("Poland", "country_origin", individual.household, business_area, program) == poland
 
 
+def test_handle_facility_field_resolves_facility_without_ctx(
+    business_area: object, program: Program, individual: Individual, facility: Facility
+) -> None:
+    assert (
+        handle_facility_field(
+            facility.name,
+            "facility",
+            individual.household,
+            business_area,
+            program,
+            admin_p_code=facility.admin_area.p_code,
+        )
+        == facility
+    )
+
+
 def test_get_generator_handler_renders_country_name_and_list(poland: Country) -> None:
     assert get_generator_handler(poland)(poland) == "Poland"
     assert get_generator_handler(["SEEING", "HEARING"])(["SEEING", "HEARING"]) == "SEEING,HEARING"
@@ -2555,3 +2571,15 @@ def test_validate_documents_enforces_document_type_regex_validators_without_extr
     with django_assert_num_queries(1):
         errors = service.validate_documents((individual.unicef_id, "BAD-99", "Poland"), headers, individual, 2)
     assert errors == ["Row: 2 - Document number BAD-99 for field national_id_no_i_c does not match required format"]
+
+
+def test_fetch_individuals_by_unicef_id_skips_blank_ids(
+    universal_update_minimal: UniversalUpdate,
+    individual: Individual,
+) -> None:
+    service = UniversalIndividualUpdateService(universal_update_minimal)
+    assert service._fetch_individuals_by_unicef_id([individual.unicef_id]) == {individual.unicef_id: [individual]}
+
+    individual.unicef_id = ""
+    individual.save(update_fields=["unicef_id"])
+    assert service._fetch_individuals_by_unicef_id([""]) == {}
