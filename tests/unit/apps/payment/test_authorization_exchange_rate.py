@@ -244,6 +244,7 @@ def test_first_authorizer_applies_changed_rate_to_eligible_payments(
     mock_unore_rate.assert_called_once()
 
 
+@pytest.mark.enable_activity_log
 @patch("hope.apps.payment.utils.get_owner_unore_exchange_rate", return_value=72.0)
 def test_authorization_logs_rate_change_once(
     mock_unore_rate,
