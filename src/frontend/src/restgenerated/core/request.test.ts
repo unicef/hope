@@ -2,6 +2,30 @@ import { describe, it, expect } from 'vitest';
 import { processFormData } from './request';
 
 describe('processFormData', () => {
+  it('preserves numbered Admin field names in nested grievance data', () => {
+    const formData = processFormData({
+      extras: {
+        issueType: {
+          householdDataUpdateIssueTypeExtras: {
+            householdData: {
+              admin1: 'AA1',
+              admin2: 'AA2',
+              admin3: 'AA3',
+              admin4: 'AA4',
+            },
+          },
+        },
+      },
+    });
+
+    expect(Array.from(formData.entries())).toEqual(
+      [1, 2, 3, 4].map((level) => [
+        `extras.issue_type.household_data_update_issue_type_extras.household_data.admin${level}`,
+        `AA${level}`,
+      ]),
+    );
+  });
+
   it('should handle arrays with string values correctly', () => {
     const testData = {
       foo: ['bar', 'baz']

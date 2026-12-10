@@ -34712,6 +34712,16 @@
                             "type": "string",
                             "readOnly": true
                         },
+                        "facility": {
+                            "type": "string",
+                            "readOnly": true,
+                            "default": ""
+                        },
+                        "facility_admin_area": {
+                            "type": "string",
+                            "readOnly": true,
+                            "default": ""
+                        },
                         "consent": {
                             "type": "boolean",
                             "nullable": true,
@@ -34767,6 +34777,8 @@
                         "admin_url",
                         "currency",
                         "delivered_quantities",
+                        "facility",
+                        "facility_admin_area",
                         "facility_name",
                         "first_registration_date",
                         "flex_fields",
@@ -35063,6 +35075,16 @@
                         "admin4": {
                             "$ref": "#/components/schemas/AreaSimple"
                         },
+                        "facility": {
+                            "type": "string",
+                            "readOnly": true,
+                            "default": ""
+                        },
+                        "facility_admin_area": {
+                            "type": "string",
+                            "readOnly": true,
+                            "default": ""
+                        },
                         "first_registration_date": {
                             "type": "string",
                             "format": "date",
@@ -35143,6 +35165,8 @@
                         "admin3",
                         "admin4",
                         "delivered_quantities",
+                        "facility",
+                        "facility_admin_area",
                         "first_registration_date",
                         "geopoint",
                         "id",
@@ -35228,7 +35252,16 @@
                 "HouseholdUpdateData": {
                     "type": "object",
                     "properties": {
-                        "admin_area_title": {
+                        "admin1": {
+                            "type": "string"
+                        },
+                        "admin2": {
+                            "type": "string"
+                        },
+                        "admin3": {
+                            "type": "string"
+                        },
+                        "admin4": {
                             "type": "string"
                         },
                         "status": {
@@ -35258,6 +35291,10 @@
                         },
                         "address": {
                             "type": "string"
+                        },
+                        "zip_code": {
+                            "type": "string",
+                            "nullable": true
                         },
                         "female_age_group_0_5_count": {
                             "type": "integer"
@@ -36862,6 +36899,11 @@
                             "type": "string",
                             "description": "People update"
                         },
+                        "zip_code": {
+                            "type": "string",
+                            "nullable": true,
+                            "description": "People update"
+                        },
                         "village": {
                             "type": "string",
                             "description": "People update"
@@ -36890,7 +36932,27 @@
                             "type": "string",
                             "description": "People update"
                         },
-                        "admin_area_title": {
+                        "admin1": {
+                            "type": "string",
+                            "description": "People update"
+                        },
+                        "admin2": {
+                            "type": "string",
+                            "description": "People update"
+                        },
+                        "admin3": {
+                            "type": "string",
+                            "description": "People update"
+                        },
+                        "admin4": {
+                            "type": "string",
+                            "description": "People update"
+                        },
+                        "facility": {
+                            "type": "string",
+                            "description": "People update"
+                        },
+                        "facility_admin_area": {
                             "type": "string",
                             "description": "People update"
                         }

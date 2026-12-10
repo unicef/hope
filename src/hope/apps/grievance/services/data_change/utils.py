@@ -31,9 +31,11 @@ from hope.apps.household.documents import get_household_doc, get_individual_doc
 from hope.models import (
     Account,
     AccountType,
+    Area,
     Country,
     Document,
     DocumentType,
+    Facility,
     FlexibleAttribute,
     Household,
     Individual,
@@ -47,6 +49,60 @@ if TYPE_CHECKING:
     from django.db.models import Model
 
 logger = logging.getLogger(__name__)
+
+ADMIN_AREA_FIELDS = ("admin1", "admin2", "admin3", "admin4")
+
+
+def resolve_facility(household: Household, name: str | None, admin_area_p_code: str | None) -> Facility | None:
+    if not name:
+        return None
+    facilities = Facility.objects.filter(name=name.upper(), business_area=household.business_area)
+    if admin_area_p_code:
+        facilities = facilities.filter(admin_area__p_code=admin_area_p_code)
+    if len(facilities) != 1:
+        scope = f" in admin area {admin_area_p_code}" if admin_area_p_code else ""
+        raise ValidationError(f"Ticket cannot be closed, {name} does not match exactly one facility{scope}")
+    return facilities[0]
+
+
+def facility_admin_area_p_code(household: Household) -> str | None:
+    return household.facility.admin_area.p_code if household.facility else None
+
+
+def get_admin_area_p_code(household: Household, field_name: str) -> str | None:
+    area = getattr(household, field_name)
+    return area.p_code if area else None
+
+
+def apply_admin_area_changes(household: Household, changes: dict[str, str]) -> None:
+    if not changes:
+        return
+
+    selected_areas = {}
+    for field_name, p_code in changes.items():
+        level = int(field_name[-1])
+        area = Area.objects.filter(
+            p_code=p_code,
+            area_type__area_level=level,
+            area_type__country__business_areas=household.business_area,
+        ).first()
+        if area is None:
+            raise ValidationError(f"Invalid {field_name} area for this business area: {p_code}")
+        selected_areas[level] = area
+
+    deepest_area = selected_areas[max(selected_areas)]
+    current_area: Area | None = deepest_area
+    seen_levels = set()
+    while current_area:
+        level = current_area.area_type.area_level
+        seen_levels.add(level)
+        if level in selected_areas and selected_areas[level].pk != current_area.pk:
+            raise ValidationError("Selected administrative areas must belong to the same hierarchy")
+        current_area = current_area.parent
+    if not selected_areas.keys() <= seen_levels:
+        raise ValidationError("Selected administrative areas must belong to the same hierarchy")
+
+    household.set_admin_areas(deepest_area)
 
 
 def to_date_string(data: dict, field_name: str) -> None:

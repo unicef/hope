@@ -707,7 +707,7 @@ def test_grievance_create_household_data_change_with_admin_area(
                 "household_data_update_issue_type_extras": {
                     "household": str(grievance_context["household"].id),
                     "household_data": {
-                        "admin_area_title": grievance_context["area"].p_code,
+                        "admin1": grievance_context["area"].p_code,
                         "flexFields": {},
                     },
                 }
@@ -998,6 +998,15 @@ def test_people_update_fields_offered_in_the_picker_are_accepted_by_the_serializ
     offered = {field["name"] for field in FieldFactory.from_scope(Scope.PEOPLE_UPDATE)}
 
     assert offered - set(IndividualUpdateDataSerializer().fields) == set()
+
+
+@pytest.mark.parametrize("serializer_class", [HouseholdUpdateDataSerializer, IndividualUpdateDataSerializer])
+def test_data_change_serializer_accepts_zip_code(serializer_class: Any, django_assert_num_queries: Any) -> None:
+    serializer = serializer_class(data={"zip_code": "NEW456"})
+
+    with django_assert_num_queries(0):
+        assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data["zip_code"] == "NEW456"
 
 
 @pytest.mark.parametrize(

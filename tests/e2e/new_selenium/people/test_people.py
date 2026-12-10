@@ -166,7 +166,7 @@ def test_person_data_updated_after_grievance_ticket_processed(
     language_row = 'tr[role="checkbox"]:nth-child(2)'
     login.assert_text("Gender", gender_row)
     login.assert_text("Female", gender_row)
-    login.assert_text("Preferred Language", language_row)
+    login.assert_text("Preferred language", language_row)
     login.assert_text("English", language_row)
 
     js_click(login, 'button[data-cy="button-assign"]')

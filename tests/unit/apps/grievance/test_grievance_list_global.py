@@ -8,7 +8,12 @@ from rest_framework import status
 from rest_framework.reverse import reverse
 
 from extras.test_utils.factories.account import PartnerFactory, UserFactory
-from extras.test_utils.factories.core import BeneficiaryGroupFactory, BusinessAreaFactory, DataCollectingTypeFactory
+from extras.test_utils.factories.core import (
+    BeneficiaryGroupFactory,
+    BusinessAreaFactory,
+    DataCollectingTypeFactory,
+    FacilityFactory,
+)
 from extras.test_utils.factories.geo import AreaFactory, AreaTypeFactory, CountryFactory
 from extras.test_utils.factories.grievance import (
     GrievanceTicketFactory,
@@ -96,6 +101,18 @@ def country() -> Any:
 @pytest.fixture
 def admin_type(country: Any) -> Any:
     return AreaTypeFactory(country=country, area_level=1)
+
+
+@pytest.fixture
+def facility_areas_for_data_change(afghanistan: BusinessArea, ukraine: BusinessArea) -> str:
+    country = CountryFactory()
+    area_type = AreaTypeFactory(country=country, area_level=2)
+    area = AreaFactory(area_type=area_type, p_code="GV-FAC-AREA", name="Facility Area")
+    other_area = AreaFactory(area_type=area_type, p_code="OTHER-FAC-AREA", name="Other Facility Area")
+    FacilityFactory(business_area=afghanistan, admin_area=area, name="GV Clinic")
+    FacilityFactory(business_area=afghanistan, admin_area=area, name="GV Hospital")
+    FacilityFactory(business_area=ukraine, admin_area=other_area, name="Other Clinic")
+    return area.p_code
 
 
 @pytest.fixture
@@ -824,6 +841,7 @@ def test_all_edit_household_fields_attributes(
     user: User,
     afghanistan: BusinessArea,
     create_user_role_with_permissions: Callable,
+    facility_areas_for_data_change: str,
 ) -> None:
     create_user_role_with_permissions(
         user,
@@ -835,50 +853,6 @@ def test_all_edit_household_fields_attributes(
     response = client.get(
         reverse(
             "api:grievance-tickets:grievance-tickets-global-all-edit-household-fields-attributes",
-            kwargs={"business_area_slug": afghanistan.slug},
-        )
-    )
-    assert response.status_code == status.HTTP_200_OK
-
-    data = response.json()
-    assert isinstance(data, list)
-    assert len(data) == 41
-
-    first_field = data[0]
-    assert "id" in first_field
-    assert "name" in first_field
-    assert "type" in first_field
-    assert "labels" in first_field
-    assert "label_en" in first_field
-    assert "hint" in first_field
-    assert "choices" in first_field
-    assert "associated_with" in first_field
-    assert "is_flex_field" in first_field
-
-    field_names = [field["name"] for field in data]
-    assert "size" in field_names
-    assert "residence_status" in field_names
-    assert "country" in field_names
-
-    assert all(field["associated_with"] == "Household" for field in data)
-
-
-def test_all_edit_people_fields_attributes(
-    api_client: Any,
-    user: User,
-    afghanistan: BusinessArea,
-    create_user_role_with_permissions: Callable,
-) -> None:
-    create_user_role_with_permissions(
-        user,
-        [Permissions.GRIEVANCES_CREATE],
-        afghanistan,
-        whole_business_area_access=True,
-    )
-    client = api_client(user)
-    response = client.get(
-        reverse(
-            "api:grievance-tickets:grievance-tickets-global-all-edit-people-fields-attributes",
             kwargs={"business_area_slug": afghanistan.slug},
         )
     )
@@ -900,10 +874,67 @@ def test_all_edit_people_fields_attributes(
     assert "is_flex_field" in first_field
 
     field_names = [field["name"] for field in data]
+    assert "size" in field_names
+    assert "residence_status" in field_names
+    assert "country" in field_names
+    assert {"admin1", "admin2", "admin3", "admin4"}.issubset(field_names)
+
+    facility_admin_area = next(field for field in data if field["name"] == "facility_admin_area")
+    assert facility_admin_area["type"] == "SELECT_ONE"
+    assert [choice["value"] for choice in facility_admin_area["choices"]] == [facility_areas_for_data_change]
+
+    assert all(field["associated_with"] == "Household" for field in data)
+
+
+def test_all_edit_people_fields_attributes(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    create_user_role_with_permissions: Callable,
+    facility_areas_for_data_change: str,
+) -> None:
+    create_user_role_with_permissions(
+        user,
+        [Permissions.GRIEVANCES_CREATE],
+        afghanistan,
+        whole_business_area_access=True,
+    )
+    client = api_client(user)
+    response = client.get(
+        reverse(
+            "api:grievance-tickets:grievance-tickets-global-all-edit-people-fields-attributes",
+            kwargs={"business_area_slug": afghanistan.slug},
+        )
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    data = response.json()
+    assert isinstance(data, list)
+    assert len(data) == 52
+
+    first_field = data[0]
+    assert "id" in first_field
+    assert "name" in first_field
+    assert "type" in first_field
+    assert "labels" in first_field
+    assert "label_en" in first_field
+    assert "hint" in first_field
+    assert "choices" in first_field
+    assert "associated_with" in first_field
+    assert "is_flex_field" in first_field
+
+    field_names = [field["name"] for field in data]
     assert "full_name" in field_names
     assert "birth_date" in field_names
     assert "sex" in field_names
     assert "relationship" in field_names
+    assert {"admin1", "admin2", "admin3", "admin4", "zip_code", "photo", "facility", "facility_admin_area"}.issubset(
+        field_names
+    )
+
+    facility_admin_area = next(field for field in data if field["name"] == "facility_admin_area")
+    assert facility_admin_area["type"] == "SELECT_ONE"
+    assert [choice["value"] for choice in facility_admin_area["choices"]] == [facility_areas_for_data_change]
 
 
 def test_all_add_individuals_fields_attributes(

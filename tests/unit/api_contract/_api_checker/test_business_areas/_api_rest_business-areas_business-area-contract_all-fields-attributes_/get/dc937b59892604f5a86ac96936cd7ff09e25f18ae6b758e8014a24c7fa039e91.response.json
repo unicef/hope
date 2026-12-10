@@ -222,10 +222,10 @@
             "labels": [
                 {
                     "language": "English(EN)",
-                    "label": "Household resides in which admin1?"
+                    "label": "Household resides in which Admin 1?"
                 }
             ],
-            "label_en": "Household resides in which admin1?",
+            "label_en": "Household resides in which Admin 1?",
             "hint": "",
             "choices": [],
             "associated_with": "Household",
@@ -239,10 +239,10 @@
             "labels": [
                 {
                     "language": "English(EN)",
-                    "label": "Household resides in which admin2?"
+                    "label": "Household resides in which Admin 2?"
                 }
             ],
-            "label_en": "Household resides in which admin2?",
+            "label_en": "Household resides in which Admin 2?",
             "hint": "",
             "choices": [],
             "associated_with": "Household",
@@ -256,10 +256,10 @@
             "labels": [
                 {
                     "language": "English(EN)",
-                    "label": "Household resides in which admin3?"
+                    "label": "Household resides in which Admin 3?"
                 }
             ],
-            "label_en": "Household resides in which admin3?",
+            "label_en": "Household resides in which Admin 3?",
             "hint": "",
             "choices": [],
             "associated_with": "Household",
@@ -273,10 +273,10 @@
             "labels": [
                 {
                     "language": "English(EN)",
-                    "label": "Household resides in which admin4?"
+                    "label": "Household resides in which Admin 4?"
                 }
             ],
-            "label_en": "Household resides in which admin4?",
+            "label_en": "Household resides in which Admin 4?",
             "hint": "",
             "choices": [],
             "associated_with": "Household",

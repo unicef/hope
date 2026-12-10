@@ -410,6 +410,7 @@ def test_build_flex_arg_dict_from_list_if_exists_keeps_only_present_keys():
         ("CamelCaseWord", "Camel_case_word"),
         ("Camel2Case", "Camel_2_case"),
         ("already_snake_case", "already_snake_case"),
+        ("admin1", "admin1"),
     ],
 )
 def test_to_snake_case(camel, expected):

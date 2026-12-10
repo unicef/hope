@@ -14,6 +14,7 @@ from rest_framework.reverse import reverse
 from extras.test_utils.factories import (
     BusinessAreaFactory,
     CurrencyFactory,
+    FacilityFactory,
     HouseholdFactory,
     IndividualFactory,
     IndividualRoleInHouseholdFactory,
@@ -501,6 +502,8 @@ def assert_base_grievance_data(
                 "program_code": individual.program.code,
                 "admin3": None,
                 "admin4": None,
+                "facility": "",
+                "facility_admin_area": "",
                 "first_registration_date": f"{individual.household.first_registration_date:%Y-%m-%d}",
                 "last_registration_date": f"{individual.household.last_registration_date:%Y-%m-%d}",
                 "total_cash_received": None,
@@ -536,6 +539,8 @@ def assert_base_grievance_data(
                         },
                         "admin3": None,
                         "admin4": None,
+                        "facility": "",
+                        "facility_admin_area": "",
                         "country": role.household.country.name,
                         "country_origin": role.household.country_origin.name,
                         "address": role.household.address,
@@ -1342,6 +1347,8 @@ def test_grievance_detail_delete_household(
             },
             "admin3": None,
             "admin4": None,
+            "facility": "",
+            "facility_admin_area": "",
             "first_registration_date": ticket_details.reason_household.first_registration_date.strftime("%Y-%m-%d"),
             "last_registration_date": ticket_details.reason_household.last_registration_date.strftime("%Y-%m-%d"),
             "total_cash_received": None,
@@ -1480,6 +1487,8 @@ def test_grievance_detail_system_flagging(
             },
             "admin3": None,
             "admin4": None,
+            "facility": "",
+            "facility_admin_area": "",
             "country": golden_records_individual.household.country.name,
             "country_origin": golden_records_individual.household.country_origin.name,
             "address": golden_records_individual.household.address,
@@ -1837,6 +1846,8 @@ def test_grievance_detail_needs_adjudication(
             },
             "admin3": None,
             "admin4": None,
+            "facility": "",
+            "facility_admin_area": "",
             "country": golden_records_individual.household.country.name,
             "country_origin": golden_records_individual.household.country_origin.name,
             "address": golden_records_individual.household.address,
@@ -1947,6 +1958,8 @@ def test_grievance_detail_needs_adjudication(
             },
             "admin3": None,
             "admin4": None,
+            "facility": "",
+            "facility_admin_area": "",
             "country": individuals2[0].household.country.name,
             "country_origin": individuals2[0].household.country_origin.name,
             "address": individuals2[0].household.address,
@@ -2029,6 +2042,8 @@ def test_grievance_detail_needs_adjudication(
                 },
                 "admin3": None,
                 "admin4": None,
+                "facility": "",
+                "facility_admin_area": "",
                 "country": individuals2[0].household.country.name,
                 "country_origin": individuals2[0].household.country_origin.name,
                 "address": individuals2[0].household.address,
@@ -2123,6 +2138,8 @@ def test_grievance_detail_needs_adjudication(
         },
         "admin3": None,
         "admin4": None,
+        "facility": "",
+        "facility_admin_area": "",
         "country": duplicate.household.country.name,
         "country_origin": duplicate.household.country_origin.name,
         "address": duplicate.household.address,
@@ -3055,7 +3072,10 @@ def test_needs_adjudication_comparison_hides_accounts_without_the_delivery_permi
 def na_ticket_with_three_duplicates(
     afghanistan: BusinessArea, program: Program, na_grievance: GrievanceTicket, na_golden_record: Individual
 ) -> TicketNeedsAdjudicationDetails:
-    household = HouseholdFactory(program=program, business_area=afghanistan, create_role=False)
+    facility = FacilityFactory(
+        name="Duplicate Clinic", business_area=afghanistan, admin_area=AreaFactory(p_code="NA-FAC")
+    )
+    household = HouseholdFactory(program=program, business_area=afghanistan, create_role=False, facility=facility)
     duplicates = [IndividualFactory(household=household, program=program, business_area=afghanistan) for _ in range(3)]
     for duplicate in duplicates:
         IndividualRoleInHouseholdFactory(individual=duplicate, household=household, role=ROLE_ALTERNATE)
@@ -3101,7 +3121,12 @@ def test_needs_adjudication_comparison_query_count_for_three_duplicates(
         response = authenticated_client.get(url)
 
     assert response.status_code == status.HTTP_200_OK
-    assert len(response.data["ticket_details"]["possible_duplicates"]) == 3
+    duplicates = response.data["ticket_details"]["possible_duplicates"]
+    assert len(duplicates) == 3
+    assert duplicates[0]["household"]["facility"] == "DUPLICATE CLINIC"
+    assert duplicates[1]["household"]["facility"] == "DUPLICATE CLINIC"
+    assert duplicates[2]["household"]["facility"] == "DUPLICATE CLINIC"
+    assert duplicates[0]["household"]["facility_admin_area"] == "NA-FAC"
 
 
 @pytest.fixture

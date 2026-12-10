@@ -1,9 +1,6 @@
 import { GrievanceFlexFieldPhotoModal } from '../GrievancesPhotoModals/GrievanceFlexFieldPhotoModal';
 import type { ReactElement } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { RestService } from '@restgenerated/services/RestService';
-import { restQueryKey } from '@utils/queryKeys';
-import { useBaseUrl } from '@hooks/useBaseUrl';
+import { getSelectOneDisplayValue } from '../utils/helpers';
 
 export interface CurrentValueProps {
   field: {
@@ -21,37 +18,14 @@ export function CurrentValue({
   field,
   value,
 }: CurrentValueProps): ReactElement {
-  const { businessArea } = useBaseUrl();
-
-  const { data: areasData } = useQuery({
-    queryKey: restQueryKey(RestService.restBusinessAreasGeoAreasList, {
-      businessAreaSlug: businessArea,
-    }),
-    queryFn: () =>
-      RestService.restBusinessAreasGeoAreasList({
-        businessAreaSlug: businessArea,
-      }),
-    enabled: field?.name === 'admin_area_title' && !!businessArea,
-  });
-
   let displayValue;
 
-  if (
-    field?.name === 'country' ||
-    field?.name === 'country_origin' ||
-    field?.name === 'admin_area_title'
-  ) {
-    if (field.name === 'admin_area_title') {
-      const area = areasData?.find((a) => a.pCode === value);
-      displayValue = area ? `${area.name} - ${area.pCode}` : value || '-';
-    } else {
-      displayValue = value || '-';
-    }
+  if (field?.name === 'country' || field?.name === 'country_origin') {
+    displayValue = value || '-';
   } else {
     switch (field?.type) {
       case 'SELECT_ONE':
-        displayValue =
-          field.choices?.find((item) => item.value === value)?.labelEn || '-';
+        displayValue = getSelectOneDisplayValue(value, field.choices);
         break;
       case 'SELECT_MANY':
         if (value instanceof Array) {
@@ -76,6 +50,8 @@ export function CurrentValue({
         displayValue =
           typeof value === 'object' && value !== null && 'value' in value
             ? value.value
+            : typeof value === 'object' && value !== null && 'name' in value
+              ? value.name
             : value;
     }
   }
