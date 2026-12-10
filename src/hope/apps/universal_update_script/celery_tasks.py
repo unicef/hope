@@ -33,16 +33,22 @@ def run_universal_individual_update_async_task_action(job: AsyncJob) -> str:
         return RESULT_LOCKED
     try:
         universal_update.clear_logs()
-        universal_update.save_logs("Creating backup snapshot was started")
-        create_and_save_snapshot_chunked(universal_update)
-        universal_update.save_logs("Update was started")
         engine = UniversalIndividualUpdateService(
             universal_update,
             ignore_empty_values=True,
             deduplicate_es=True,
             deduplicate_documents=True,
         )
-        engine.execute()
+        universal_update.save_logs("Validation started")
+        errors = engine.validate_workbook()
+        if errors:
+            universal_update.save_log_lines(["Validation failed", *errors])
+            return RESULT_FAILED
+        universal_update.save_logs("Validation successful")
+        universal_update.save_logs("Creating backup snapshot was started")
+        create_and_save_snapshot_chunked(universal_update)
+        universal_update.save_logs("Update was started")
+        engine.execute(skip_validation=True)
         return RESULT_SUCCESS
     except SoftTimeLimitExceeded:  # pragma: no cover
         universal_update.save_logs("Task time limit exceeded")

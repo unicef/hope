@@ -1,3 +1,4 @@
+from collections import Counter
 import json
 import tempfile
 from typing import Callable
@@ -21,7 +22,15 @@ def _get_unicef_ids_from_sheet(ws: Worksheet) -> list[str]:
         col_index = header.index("unicef_id") + 1
     except ValueError:
         raise ValueError("The column 'unicef_id' was not found in the header row.")
-    return [row[col_index - 1] for row in ws.iter_rows(min_row=2, values_only=True)]
+    unicef_ids: list[str] = []
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        raw_value = row[col_index - 1]
+        if raw_value is None:
+            continue
+        cleaned = str(raw_value).strip()
+        if cleaned:
+            unicef_ids.append(cleaned)
+    return unicef_ids
 
 
 def _get_unicef_ids_from_workbook(workbook: Workbook, sheet_name: str | None = None) -> list[str]:
@@ -42,6 +51,10 @@ def create_and_save_snapshot_chunked(universal_update: UniversalUpdate) -> None:
 
 
 def create_snapshot_content(log_message: Callable[[str], None], program_id: str, unicef_ids: list[str]) -> str:
+    counts = Counter(unicef_ids)
+    duplicates = sorted(uid for uid, count in counts.items() if count > 1)
+    if duplicates:
+        raise ValueError(f"Duplicate unicef_ids found in update file: {duplicates}")
     db_count = Individual.objects.filter(unicef_id__in=unicef_ids, program_id=program_id).count()
     if db_count != len(unicef_ids):
         unicef_ids_from_db = list(
@@ -57,7 +70,7 @@ def create_snapshot_content(log_message: Callable[[str], None], program_id: str,
         .distinct("household_id")
         .values_list("household_id", flat=True)
     )
-    with tempfile.NamedTemporaryFile(mode="w+", delete=False, suffix=".json") as tmp_file:
+    with tempfile.NamedTemporaryFile(mode="w+", delete=True, suffix=".json") as tmp_file:
         tmp_file.write("[\n")
         first_item = True
         chunk_size = 10

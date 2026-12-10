@@ -225,3 +225,70 @@ def test_snapshot_json_generation_no_unicef_id(monkeypatch: MonkeyPatch, program
 
     with pytest.raises(Exception, match="The column 'unicef_id' was not found in the header row."):
         create_and_save_snapshot_chunked(uu)
+
+
+def test_snapshot_discards_empty_unicef_id_rows(monkeypatch: MonkeyPatch, program: Program) -> None:
+    uu = UniversalUpdate.objects.create(program=program, unicef_ids="IND-100")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["unicef_id"])
+    ws.append(["  IND-100  "])
+    ws.append([None])
+    ws.append(["   "])
+    ws.append([""])
+    excel_bytes = BytesIO()
+    wb.save(excel_bytes)
+    excel_bytes.seek(0)
+
+    uu.update_file.save("update_with_blanks.xlsx", ContentFile(excel_bytes.read()))
+    uu.save()
+
+    captured_unicef_ids: list[str] = []
+
+    def dummy_create_snapshot_content(
+        log_message: Callable[[str], None], program_id: str, unicef_ids: list[str]
+    ) -> str:
+        captured_unicef_ids.extend(unicef_ids)
+        return "[]"
+
+    monkeypatch.setattr(
+        "hope.apps.universal_update_script.universal_individual_update_service.create_backup_snapshot.create_snapshot_content",
+        dummy_create_snapshot_content,
+    )
+    create_and_save_snapshot_chunked(uu)
+    assert captured_unicef_ids == ["IND-100"]
+
+
+def test_snapshot_content_rejects_duplicate_unicef_ids(program: Program, individuals: Tuple[Individual]) -> None:
+    log_message: Callable[[str], None] = lambda message_log: None
+    with pytest.raises(ValueError, match=r"Duplicate unicef_ids found in update file: \['IND-00-0000\.0022'\]"):
+        create_snapshot_content(
+            log_message,
+            str(program.id),
+            ["IND-00-0000.0022", "IND-00-0000.0022"],
+        )
+
+
+def test_snapshot_content_removes_temporary_file(
+    monkeypatch: MonkeyPatch,
+    program: Program,
+    individuals: Tuple[Individual],
+) -> None:
+    import os
+    import tempfile
+
+    created_paths: list[str] = []
+    real_named_temp_file = tempfile.NamedTemporaryFile
+
+    def tracking_named_temp_file(*args, **kwargs):
+        handle = real_named_temp_file(*args, **kwargs)
+        created_paths.append(handle.name)
+        return handle
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", tracking_named_temp_file)
+
+    create_snapshot_content(lambda _msg: None, str(program.id), ["IND-00-0000.0022"])
+
+    assert len(created_paths) == 1
+    assert not os.path.exists(created_paths[0])
