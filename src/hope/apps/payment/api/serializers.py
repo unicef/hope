@@ -1913,6 +1913,25 @@ class TargetPopulationCreateSerializer(serializers.ModelSerializer):
         return payment_plan
 
 
+class TargetPopulationCheckIdsRuleSerializer(serializers.Serializer):
+    household_ids = serializers.CharField(required=False, allow_blank=True)
+    individual_ids = serializers.CharField(required=False, allow_blank=True)
+
+
+class TargetPopulationCheckIdsSerializer(serializers.Serializer):
+    rules = TargetPopulationCheckIdsRuleSerializer(many=True)
+    excluded_ids = serializers.CharField(allow_blank=True, default="")
+
+
+class TargetPopulationCheckIdsResultSerializer(serializers.Serializer):
+    duplicate = serializers.ListField(child=serializers.CharField())
+    invalid = serializers.ListField(child=serializers.CharField())
+    withdrawn = serializers.ListField(child=serializers.CharField())
+    excluded = serializers.ListField(child=serializers.CharField())
+    included = serializers.ListField(child=serializers.CharField())
+    included_households = serializers.ListField(child=serializers.CharField())
+
+
 class TargetPopulationCopySerializer(serializers.Serializer):
     name = serializers.CharField()
     target_population_id = serializers.CharField()

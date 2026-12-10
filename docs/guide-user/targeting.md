@@ -53,6 +53,25 @@ Click Payment Channel Validation, and select delivery mechanism and FSP.
 2. Once your done with targeting click on ‘MARK READY’ so that target population can be used to create a payment plan.
     ![Image](_screenshots/targeting/targ_16.png)
 
+## Targeting by IDs
+
+In the **Add Filter** dialog you can list household IDs, and in programmes that allow individual filters also individual IDs. An individual ID targets that individual's whole household.
+
+When you save a target population, on creation or after an edit, HOPE checks every ID entered in its filters. If some of them will not be targeted, a **Some IDs will not be targeted** dialog lists them before anything is saved:
+
+| Line | Which IDs |
+|---|---|
+| Duplicate | An ID entered more than once, across all filters. Each extra copy counts once |
+| Invalid | IDs that do not exist in this programme |
+| Withdrawn | Household IDs of withdrawn households, and individual IDs of individuals who are withdrawn or whose household is withdrawn |
+| Excluded | IDs whose household is listed in **Excluded Target Population Entries**, by its household ID or by the ID of any of its members |
+
+Each line shows the count and the IDs. The last line gives the number of valid and active IDs that remain and, in brackets, the number of households they belong to. A household entered by its own ID and by a member's ID counts as two IDs and one household. The other filters in the same rule and the exclusion options of the target population still apply. **PROCEED** saves the target population without the IDs listed; **CANCEL** returns to the form and saves nothing. When every ID will be targeted, the target population saves without the dialog.
+
+![The dialog after saving one valid household ID together with a repeated ID, an unknown ID, a withdrawn individual and a household excluded through one of its members](_screenshots/targeting/ids-not-targeted-dialog.png)
+
+The ID of a withdrawn individual does not bring their household into the target population. The household can still be targeted by its household ID or by the ID of an active member.
+
 ## Custom target populations
 
 In HOPE complex targetting requirements can be handled by the Steficon tool that allows for more in-depth targeting, such as using a score calculated upon multiple vulnerabilities. Country Offices can develop their own scoring (for example through a proxy means testing model) and engage with HQ support to develop the appropriate formula on HOPE. This score can be used as a second-tier criterion for inclusion or exclusion.

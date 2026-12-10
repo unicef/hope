@@ -40,7 +40,7 @@ class TargetingCriteriaRule(TimeStampedUUIDModel, TargetingCriteriaRuleQueryingB
         query = super().get_query()
 
         q_hh_ids = Q(unicef_id__in=self.household_ids.split(", "))
-        q_ind_ids = Q(individuals__unicef_id__in=self.individual_ids.split(", "))
+        q_ind_ids = Q(individuals__unicef_id__in=self.individual_ids.split(", "), individuals__withdrawn=False)
 
         if self.household_ids and self.individual_ids:
             query &= Q(q_hh_ids | q_ind_ids)
