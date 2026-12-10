@@ -33,6 +33,13 @@ Reference guide for writing SeleniumBase E2E tests in the HOPE project.
 11. Assert displayed values with `assert_exact_text`, on a selector that holds only the value.
     `assert_text` is a substring match (`"1"` passes for `"10"` or `"SYSTEM-GENERATED 1"`), so use it only for
     long prose where an exact match is impractical. Use `wait_for_text` only to wait for the page to update.
+12. No module-level selector constants: write selectors directly in the test. A selector built from data
+    (e.g. a table row for a given `unicef_id`) may be a small helper function.
+13. No XPath and no CSS-class selectors (`.MuiSelect-select`, `.Mui-disabled`, ...). Use `data-cy`, then
+    `role` / `aria-*` / `name`. If the element has none of these, add a `data-cy` in the frontend.
+14. Look up an element once: chain the action onto the wait, or keep the `WebElement` (see below).
+
+Check a module with `python tests/e2e/tools/audit_new_selenium.py tests/e2e/new_selenium/<module>`.
 
 ---
 
@@ -210,7 +217,7 @@ def test_feature_scenario(login: HopeTestBrowser) -> None:
     login.type('input[data-cy="input-field"]', "value")
 
     # Assert
-    login.assert_text("Expected Text", 'div[data-cy="label-Field"]')
+    login.assert_exact_text("Expected Value", 'div[data-cy="label-Field"]')
 ```
 
 ## Running Tests

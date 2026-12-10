@@ -1,0 +1,139 @@
+# Plan: bring `tests/e2e/new_selenium` in line with the test rules
+
+## Context
+The `new_selenium` suite was written over many PRs, alongside the migration in `SELENIUM_MIGRATION_PLAN.md`, and parts of it
+no longer follow the rules in `SELENIUM_E2E_PATTERNS.md` and `docs/guide-dev/testing.md`. This plan fixes it module by
+module, one PR each, in the order below.
+
+## Scope
+- **In scope:** the rules in `SELENIUM_E2E_PATTERNS.md` ("Test Style Rules"), plus the e2e parts of the
+  `testing.md` conventions: exact asserts, no selector constants, no XPath, no CSS-class selectors, one lookup per
+  element, no `if/for/while` in tests, factories only in fixtures.
+- **Out of scope:** switching tests from the superuser to `user_with_no_permissions`. The only exception is a test whose
+  scenario is about permissions: it must use `user_with_no_permissions` + `grant_permission`.
+- **Not changed:** working `data-cy` selectors on inputs stay. Don't switch them to `name`.
+- `grievance` goes last, after module 20 of `SELENIUM_MIGRATION_PLAN.md` is done.
+
+## Finding violations
+```bash
+.venv/bin/python tests/e2e/tools/audit_new_selenium.py                                     # whole suite
+.venv/bin/python tests/e2e/tools/audit_new_selenium.py tests/e2e/new_selenium/<module>     # one module
+```
+The script finds: `sleep`, XPath, `.Mui*` class selectors, module-level selector constants, `x = login` aliases,
+`old_factories`, `transactional_db`, test classes, non-infrastructure autouse fixtures, and, inside test bodies,
+`if/for/while`, factory calls, ORM setup (`objects.create`, `.save`, `bulk_create`) and `assert_text`.
+
+It does **not** find these. Check them by hand:
+- `assert_text` inside helpers;
+- `assert_exact_text` on a container that also holds the label;
+- `wait_for_text` used as the final check;
+- the same element looked up twice;
+- helper loops that branch on test data.
+
+The script flags every `assert_text`. One that checks long prose stays and is named in the PR description. Every other
+finding must be fixed, or the PR description says why it stays.
+
+## Checklist for every PR
+1. **Exact asserts:** for a displayed value, use `assert_exact_text` on a selector that holds only the value (see
+   "Assert values with an exact match" in `SELENIUM_E2E_PATTERNS.md`). Use `wait_for_text` only to wait for the page to
+   update. If it is the last check, follow it with an exact assert.
+2. **Inline selector constants** into the tests. A selector built from data (e.g. a row for a given `unicef_id`)
+   can stay as a small helper function.
+3. **No XPath:** use `data-cy` CSS selectors. If the frontend has no `data-cy` for the element, add one in the same PR.
+4. **No CSS-class selectors** (`.MuiTablePagination-select`, `.MuiSelect-select`, `.Mui-disabled`): use `data-cy`,
+   `role`, `aria-*` or `name`.
+5. **One lookup per element:** `wait_for_element_visible(x).click()`, or `el = find_element(x)` and use `el`.
+6. **No `if/for/while` in tests:** use `parametrize`, or move a repeated DOM action into a helper. A loop in a helper
+   may only repeat a DOM action or an assertion over a fixed list.
+7. **Factories only in fixtures:** move factory calls and ORM setup (`.save()`, `objects.create`) into fixtures.
+   ORM reads that check the result (`refresh_from_db`, `objects.get`) are fine.
+8. **Fixtures:** put them in the module `conftest.py` or the test file, reuse existing ones, no autouse, and use
+   `login` directly (no alias).
+9. Don't change what a test checks: the same scenario, with stricter assertions, never weaker.
+10. Update the progress table below in the same PR.
+
+## Verification
+```bash
+tox -e tests -- pytest tests/e2e/new_selenium/<module> --headless --no-migrations --create-db
+tox -e tests -- pytest tests/e2e/new_selenium/<module> --headless -n auto --dist=loadgroup --no-migrations --create-db
+tox -e lint
+tox -e mypy
+.venv/bin/python tests/e2e/tools/audit_new_selenium.py tests/e2e/new_selenium/<module>
+```
+
+## Progress
+Findings = output of `audit_new_selenium.py` on the module's files. "Before" is the baseline from 2026-12-10;
+"Left" is what remains after the PR, each one justified below.
+
+| PR | Modules | Before | Left | Status |
+|---|---|---:|---:|---|
+| 0+1 | docs, `tools/audit_new_selenium.py`; `auth`, `error_page`, `country_search`, `dashboard`, `activity_log`, `user_profile`, `navigation`, `managerial_console`, `accountability`, `filters` | 172 | 10 | 🟡 in review |
+| 2 | `people`, `programme_population` | 122 | | ⬜ |
+| 3 | `program_details` | 149 | | ⬜ |
+| 4 | `generic_import`, `registration_data_import` | 20 | | ⬜ |
+| 5 | `payment_verification` | 55 | | ⬜ |
+| 6 | `payment_module` part A (all files except B) | 96 | | ⬜ |
+| 7 | `payment_module` part B: `test_payment_plan_group.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_plan.py`, `conftest.py` | 26 | | ⬜ |
+| 8 | `targeting` | 66 | | ⬜ |
+| 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
+
+## Notes per module
+
+### PR 0+1: docs and small modules (done)
+- The pagination bar is asserted as one exact text, e.g.
+  `assert_exact_text("Rows per page:\n10\n1–1 of 1", 'div[data-cy="table-pagination"]')`, replacing
+  `.MuiTablePagination-select`. Use the same pattern in the remaining modules.
+- Table header order is asserted as `assert_exact_text("Col A\nCol B", "thead tr")`. Cells without a `data-cy` are
+  addressed with `td:nth-child(n)`.
+- Activity log timestamps are compared exactly with the stored `LogEntry.timestamp` (the business area's timezone is
+  UTC) instead of today's date.
+- The 10 findings left, kept on purpose:
+  - `user_profile` (8): `current-local-time` also shows the current clock time, so it can't be matched exactly.
+  - `country_search` (1): the "No results found…" sentence follows an empty `<h6>` and has no element of its own.
+  - `filters` (1): the searched value sits in a different column on each of the six lists, and targeting / payment
+    plans render an extra `tbody` row, so the value is matched within the table.
+
+### PR 2: `people` + `programme_population`
+- XPath: `programme_population/test_households.py:67` (Payments table body).
+- `PDUOnlineEditFactory` in test bodies: `test_periodic_data_online_templates.py:162,190`.
+- Check the helper loops: `open_from_menu`, `assert_exact_texts`, `check_rows`, `wait_for_rows`, `make`.
+- `.MuiTablePagination-select`: `people/test_people.py:17`.
+
+### PR 3: `program_details`
+- 117 `assert_text`.
+- Loops in tests: `test_create_program.py:90` (types the description one character at a time) and `:325` (selects ten
+  purposes).
+- `.MuiTablePagination-select`: `test_programme_users.py:20`.
+- Double lookups in `test_programme_cycles.py` (e.g. `:46`, `:209`).
+
+### PR 4: `generic_import` + `registration_data_import`
+- `registration_data_import` has no `assert_exact_text` yet.
+- Mostly inlining constants in `generic_import`.
+
+### PR 5: `payment_verification`
+- `assert_text` → exact.
+- `.MuiTablePagination-select`: `test_verification_list.py:45`.
+
+### PR 6: `payment_module` part A
+- XPath: `test_payment_plan_entitlement.py:36`.
+- `.MuiSelect-select` / `.Mui-disabled`: `test_payment_plan_entitlement.py:17-18`.
+- `.MuiTablePagination-select`: `test_payment_plan_list.py:73`.
+- Double lookups in `test_follow_up_instruction.py`.
+- There are 192 `wait_for_text` calls in the module: make sure none of them is the final check.
+
+### PR 7: `payment_module` part B
+- `.save()` setup in test bodies: `test_payment_plan_group.py:793,1130`.
+- Check the helper loops `_set_delivered_quantities` and `_create_source_plan`.
+- Inline the constants in `conftest.py`.
+
+### PR 8: `targeting`
+- Double lookups: `test_exclude_individual_ids_social_worker.py:137`, `test_target_population.py:180`.
+- Check the loop in the `select_many` helper (`conftest.py:94`).
+
+### PR 9: `grievance`
+- 11 XPath selectors in `test_feedback.py` (`row_with` and the household / individual row clicks).
+- `browser = login`: `test_household_data_update_admin_area.py:22`.
+- `assert_true(is_text_visible(...))` → exact asserts.
+- `ticket.save` at `test_needs_adjudication_management.py:231`: move it into a fixture. If the change made while the
+  operator is deciding *is* the scenario, keep it and explain why in the PR description.
+- Check the helper loops in `test_my_tasks.py`, `test_feedback.py` and `test_ticket_details.py`.

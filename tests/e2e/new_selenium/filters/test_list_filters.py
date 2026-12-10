@@ -10,11 +10,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.django_db()
 
-TABLE = "table"
-BUTTON_APPLY = 'button[data-cy="button-filters-apply"]'
-BUTTON_CLEAR = 'button[data-cy="button-filters-clear"]'
-PAGE_HEADER_TITLE = 'h5[data-cy="page-header-title"]'
-
 
 def program_url(program: Program, path: str) -> str:
     return f"/{program.business_area.slug}/programs/{program.code}/{path}"
@@ -222,21 +217,22 @@ def test_search_filter(
     pair: SearchPair = request.getfixturevalue(pair_fixture)
     search = f'[data-cy="{search_input}"] input'
     login.open(program_url(program, path))
-    login.assert_text(title, PAGE_HEADER_TITLE)
-    login.wait_for_text(pair.shown, TABLE)
-    login.wait_for_text(pair.hidden, TABLE)
+    login.assert_exact_text(title, 'h5[data-cy="page-header-title"]')
+    login.wait_for_text(pair.shown, "table")
+    login.wait_for_text(pair.hidden, "table")
 
     login.type(search, "Wrong value")
-    login.click(BUTTON_APPLY)
-    login.wait_for_text("No results", TABLE)
-    login.wait_for_text_not_visible(pair.shown, TABLE)
-    login.assert_text_not_visible(pair.hidden, TABLE)
+    login.click('button[data-cy="button-filters-apply"]')
+    login.wait_for_text("No results", "table")
+    login.wait_for_text_not_visible(pair.shown, "table")
+    login.assert_text_not_visible(pair.hidden, "table")
 
-    login.click(BUTTON_CLEAR)
-    login.wait_for_text(pair.shown, TABLE)
-    login.wait_for_text(pair.hidden, TABLE)
+    login.click('button[data-cy="button-filters-clear"]')
+    login.wait_for_text(pair.shown, "table")
+    login.wait_for_text(pair.hidden, "table")
 
     login.type(search, pair.shown)
-    login.click(BUTTON_APPLY)
-    login.wait_for_text_not_visible(pair.hidden, TABLE)
-    login.assert_text(pair.shown, TABLE)
+    login.click('button[data-cy="button-filters-apply"]')
+    login.wait_for_text_not_visible(pair.hidden, "table")
+    # The searched value sits in a different column on each list, so it is matched within the table.
+    login.assert_text(pair.shown, "table")
