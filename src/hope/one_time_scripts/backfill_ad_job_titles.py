@@ -1,65 +1,43 @@
-"""Fill in Active Directory job titles on approval records that existed before the snapshot columns.
+# Replace the job titles copied from user records with the titles Active Directory holds today.
+#
+# Payment migrations `copy_actor_from_user_record` (approvals, acceptance process senders) and
+# `copy_closed_by_from_user_record` (Payment Plan closer) copied name + job title from the user record into the
+# actor snapshot columns and marked them USER_RECORD. This script replaces the job title on every USER_RECORD row
+# with the one AD holds now and marks it AD. That also covers rows where the AD lookup failed at the moment of the
+# action, so run it once, right after the deploy that adds the snapshot columns.
+#
+# Run: exec into the backend container, start `./manage.py shell_plus`, paste this whole file, then call
+# `backfill_ad_job_titles()`. Needs AZURE_CLIENT_ID / AZURE_CLIENT_SECRET. Calling it again after fixing the cause
+# of a failed lookup touches only the rows still marked USER_RECORD.
+#
+# Output: users with the AD title applied (title and row count), users AD holds no title for, users AD does not
+# know, users whose lookup failed, and a summary line with the counts. Users outside the first list keep their
+# USER_RECORD rows unchanged.
 
-The payment migration that defines ``copy_actor_from_user_record`` copied name + job title from the user
-rows and marked them USER_RECORD. This replaces the title with the one AD holds today, for the same rows
-only: source still USER_RECORD and dated before that migration ran. Rows written after the deploy keep
-whatever the approval itself recorded, including a USER_RECORD fallback from an AD outage at that moment.
-
-Idempotent. Users AD holds no title for, users AD does not know, and users whose lookup fails keep their
-rows unchanged and are listed by email; the last line is the summary with the counts. Re-run after fixing
-the cause and only the remaining rows are touched. Needs AZURE_CLIENT_ID / AZURE_CLIENT_SECRET.
-
-Run from a Django shell::
-
-    from hope.one_time_scripts.backfill_ad_job_titles import backfill_ad_job_titles
-
-    backfill_ad_job_titles()
-"""
-
-from datetime import datetime
-from importlib import import_module
-import pkgutil
-
-from django.db.migrations.recorder import MigrationRecorder
-from django.db.models import QuerySet
 from django.http import Http404
 
 from hope.apps.account.actor_snapshot import JobTitleSource, fetch_ad_job_title
 from hope.apps.account.microsoft_graph import MicrosoftGraphAPI
-from hope.apps.payment import migrations as payment_migrations
-from hope.models import Approval, ApprovalProcess, User
+from hope.models import Approval, ApprovalProcess, PaymentPlan, User
 
-PREFILL_FUNCTION = "copy_actor_from_user_record"
-TARGETS: tuple[tuple[type[Approval] | type[ApprovalProcess], str, str], ...] = (
-    (Approval, "created_by", "created_at"),
-    (ApprovalProcess, "sent_for_approval_by", "sent_for_approval_date"),
-    (ApprovalProcess, "sent_for_authorization_by", "sent_for_authorization_date"),
-    (ApprovalProcess, "sent_for_finance_release_by", "sent_for_finance_release_date"),
+# (manager, actor field)
+TARGETS = (
+    (Approval.objects, "created_by"),
+    (ApprovalProcess.objects, "sent_for_approval_by"),
+    (ApprovalProcess.objects, "sent_for_authorization_by"),
+    (ApprovalProcess.objects, "sent_for_finance_release_by"),
+    (PaymentPlan.all_objects, "closed_by"),
 )
 
 
-def _pending_rows(
-    model: type[Approval] | type[ApprovalProcess], field: str, date_field: str, cutoff: datetime
-) -> QuerySet:
-    return model.objects.filter(
-        **{f"{field}_job_title_source": JobTitleSource.USER_RECORD, f"{date_field}__lte": cutoff}
-    )
+def pending_rows(manager, field):
+    return manager.filter(**{f"{field}_job_title_source": JobTitleSource.USER_RECORD})
 
 
-def backfill_ad_job_titles() -> None:
-    # Found by its function, not by its number: the number changes whenever the migrations are renumbered.
-    prefill_migration = next(
-        name
-        for _, name, _ in pkgutil.iter_modules(payment_migrations.__path__)
-        if hasattr(import_module(f"{payment_migrations.__name__}.{name}"), PREFILL_FUNCTION)
-    )
-    cutoff = MigrationRecorder.Migration.objects.get(app="payment", name=prefill_migration).applied
-    print(f"prefill migration: payment/{prefill_migration}, applied {cutoff}\n")
-
-    user_ids: set = set()
-    for model, field, date_field in TARGETS:
-        user_ids |= set(_pending_rows(model, field, date_field, cutoff).values_list(f"{field}_id", flat=True))
-
+def backfill_ad_job_titles():
+    user_ids = set()
+    for manager, field in TARGETS:
+        user_ids |= set(pending_rows(manager, field).order_by().values_list(f"{field}_id", flat=True).distinct())
     ms_graph = MicrosoftGraphAPI()
     updated_users = []
     no_title = []
@@ -77,15 +55,13 @@ def backfill_ad_job_titles() -> None:
         if not job_title:
             no_title.append(user.email)
             continue
-        rows = 0
-        for model, field, date_field in TARGETS:
-            rows += (
-                _pending_rows(model, field, date_field, cutoff)
-                .filter(**{field: user})
-                .update(**{f"{field}_job_title": job_title, f"{field}_job_title_source": JobTitleSource.AD})
-            )
+        rows = sum(
+            pending_rows(manager, field)
+            .filter(**{field: user})
+            .update(**{f"{field}_job_title": job_title, f"{field}_job_title_source": JobTitleSource.AD})
+            for manager, field in TARGETS
+        )
         updated_users.append(f"{user.email}: {job_title!r} on {rows} rows")
-
     print("users with AD title applied:")
     print("\n".join(updated_users))
     print("\nusers with no title in AD (left as USER_RECORD):")
