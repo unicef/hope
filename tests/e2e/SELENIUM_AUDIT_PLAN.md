@@ -28,7 +28,9 @@ It does **not** find these. Check them by hand:
 - `assert_exact_text` on a container that also holds the label;
 - `wait_for_text` used as the final check;
 - the same element looked up twice;
-- helper loops that branch on test data.
+- helper loops that branch on test data;
+- selector constants kept in a dict or list (`FILTERS = {...}`, `LIST_COLUMNS = {...}`);
+- `:contains(...)` in a selector.
 
 The script flags every `assert_text`. One that checks long prose stays and is named in the PR description. Every other
 finding must be fixed, or the PR description says why it stays.
@@ -67,7 +69,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 
 | PR | Modules | Before | Left | Status |
 |---|---|---:|---:|---|
-| 0+1 | docs, `tools/audit_new_selenium.py`; `auth`, `error_page`, `country_search`, `dashboard`, `activity_log`, `user_profile`, `navigation`, `managerial_console`, `accountability`, `filters` | 172 | 10 | 🟡 in review |
+| 0+1 | docs, `tools/audit_new_selenium.py`; `auth`, `error_page`, `country_search`, `dashboard`, `activity_log`, `user_profile`, `navigation`, `managerial_console`, `accountability`, `filters` | 172 | 5 | 🟡 in review |
 | 2 | `people`, `programme_population` | 122 | | ⬜ |
 | 3 | `program_details` | 149 | | ⬜ |
 | 4 | `generic_import`, `registration_data_import` | 20 | | ⬜ |
@@ -87,9 +89,9 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   addressed with `td:nth-child(n)`.
 - Activity log timestamps are compared exactly with the stored `LogEntry.timestamp` (the business area's timezone is
   UTC) instead of today's date.
-- The 10 findings left, kept on purpose:
-  - `user_profile` (8): `current-local-time` also shows the current clock time, so it can't be matched exactly.
-  - `country_search` (1): the "No results found…" sentence follows an empty `<h6>` and has no element of its own.
+- The 5 findings left, kept on purpose:
+  - `user_profile` (4): the effective timezone is shown next to the current clock time in `current-local-time`, so it
+    can't be matched exactly. The timezone source line has its own `data-cy="timezone-source"` and is exact.
   - `filters` (1): the searched value sits in a different column on each of the six lists, and targeting / payment
     plans render an extra `tbody` row, so the value is matched within the table.
 
@@ -113,6 +115,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 ### PR 5: `payment_verification`
 - `assert_text` → exact.
 - `.MuiTablePagination-select`: `test_verification_list.py:45`.
+- `:contains(...)`: `test_manual_verification.py:35`.
 
 ### PR 6: `payment_module` part A
 - XPath: `test_payment_plan_entitlement.py:36`.

@@ -60,8 +60,7 @@ def test_country_search_finds_beneficiary_by_id(
 def test_country_search_shows_no_results_for_unknown_id(household: Household, login: HopeTestBrowser) -> None:
     search(login, "HH", "HH-00-0000.0000")
 
-    # The message has no element of its own (an empty <h6> precedes it), and it is prose: a substring match is enough.
-    login.assert_text(
+    login.assert_exact_text(
         "No results found. Please adjust your search criteria and try again.",
-        'div[data-cy="page-details-container"]',
+        'h6[data-cy="no-results-message"]',
     )

@@ -212,7 +212,10 @@ export const PendingForReleaseSection: FC<PendingForReleaseSectionProps> = ({
           </TableHead>
           <TableBody>
             {sortedRows.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow
+                key={row.id}
+                data-cy={`row-release-${row.unicefId}`}
+              >
                 <TableCell padding="checkbox">
                   <Checkbox
                     checked={visibleSelectedIds.includes(row.id)}

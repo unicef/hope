@@ -111,22 +111,22 @@ def test_managerial_console_approve_authorize_and_release_payment_plan(
     open_managerial_console(login)
 
     filter_by_program(login, 'div[data-cy="program-select-approval"]', PROGRAM_NAME)
-    login.assert_element_not_visible(f'td:contains("{other_plan_in_approval.unicef_id}")')
+    login.assert_element_not_present(f'tr[data-cy="row-approval-{other_plan_in_approval.unicef_id}"]')
     login.check_checkbox('span[data-cy="select-all-approval"]')
     login.click('button[data-cy="approve-button"]')
     login.type('div[data-cy="comment-approve"] textarea', APPROVE_COMMENT)
     save_dialog(login, payment_plan)
 
-    login.assert_element(f'td[data-cy="column-field-authorization"]:contains("{payment_plan.unicef_id}")')
+    login.assert_element(f'tr[data-cy="row-authorization-{payment_plan.unicef_id}"]')
     filter_by_program(login, 'div[data-cy="program-select-authorization"]', PROGRAM_NAME)
-    login.assert_element_not_visible(f'td:contains("{other_plan_in_authorization.unicef_id}")')
+    login.assert_element_not_present(f'tr[data-cy="row-authorization-{other_plan_in_authorization.unicef_id}"]')
     login.check_checkbox('span[data-cy="select-all-authorization"]')
     login.click('button[data-cy="authorize-button"]')
     save_dialog(login, payment_plan)
 
-    login.assert_element(f'td[data-cy="column-field-release"]:contains("{payment_plan.unicef_id}")')
+    login.assert_element(f'tr[data-cy="row-release-{payment_plan.unicef_id}"]')
     filter_by_program(login, 'div[data-cy="program-select-release"]', PROGRAM_NAME)
-    login.assert_element_not_visible(f'td:contains("{other_plan_in_review.unicef_id}")')
+    login.assert_element_not_present(f'tr[data-cy="row-release-{other_plan_in_review.unicef_id}"]')
     login.check_checkbox('span[data-cy="select-all-release"]')
     login.click('button[data-cy="release-button"]')
     save_dialog(login, payment_plan)
@@ -156,7 +156,7 @@ def test_managerial_console_filter_change_clears_selection(
     open_managerial_console(login)
 
     filter_by_program(login, 'div[data-cy="program-select-authorization"]', PROGRAM_NAME)
-    login.assert_element_not_visible(f'td:contains("{other_plan_in_authorization.unicef_id}")')
+    login.assert_element_not_present(f'tr[data-cy="row-authorization-{other_plan_in_authorization.unicef_id}"]')
     login.check_checkbox('span[data-cy="select-authorization"]')
     login.assert_element('button[data-cy="authorize-button"]:enabled')
 
@@ -176,9 +176,9 @@ def test_managerial_console_search_filters_released_plans(
     login: HopeTestBrowser,
 ) -> None:
     open_managerial_console(login)
-    login.assert_element(f'td[data-cy="column-field-released"]:contains("{released_plan.unicef_id}")')
-    login.assert_element(f'td[data-cy="column-field-released"]:contains("{other_released_plan.unicef_id}")')
+    login.assert_element(f'tr[data-cy="row-released-{released_plan.unicef_id}"]')
+    login.assert_element(f'tr[data-cy="row-released-{other_released_plan.unicef_id}"]')
 
     login.type('div[data-cy="search-released"] input', released_plan.unicef_id)
-    login.assert_element_not_present(f'td[data-cy="column-field-released"]:contains("{other_released_plan.unicef_id}")')
+    login.assert_element_not_present(f'tr[data-cy="row-released-{other_released_plan.unicef_id}"]')
     login.assert_exact_text(released_plan.unicef_id, 'td[data-cy="column-field-released"]')

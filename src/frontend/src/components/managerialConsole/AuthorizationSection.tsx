@@ -215,7 +215,10 @@ export const AuthorizationSection: FC<AuthorizationSectionProps> = ({
           </TableHead>
           <TableBody>
             {sortedRows.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow
+                key={row.id}
+                data-cy={`row-authorization-${row.unicefId}`}
+              >
                 <TableCell padding="checkbox">
                   <Checkbox
                     checked={visibleSelectedIds.includes(row.id)}
