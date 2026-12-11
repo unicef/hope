@@ -25,7 +25,7 @@ from django.utils.translation import gettext_lazy as _
 from flags.state import flag_state
 from model_utils.models import SoftDeletableModel
 
-from hope.apps.account.actor_snapshot import actor_display
+from hope.apps.account.actor_snapshot import JobTitleSource, actor_display
 from hope.apps.activity_log.utils import create_mapping_dict
 from hope.apps.core.exchange_rates import ExchangeRates
 from hope.apps.core.utils import map_unicef_ids_to_households_unicef_ids
@@ -391,6 +391,10 @@ class PaymentPlan(
         related_name="closed_payment_plans",
         help_text="User who closed the payment plan",
     )
+    # Who closed the plan, as recorded at that moment
+    closed_by_name = models.CharField(max_length=301, blank=True, default="")
+    closed_by_job_title = models.CharField(max_length=255, blank=True, default="")
+    closed_by_job_title_source = models.CharField(max_length=16, blank=True, default="", choices=JobTitleSource.choices)
     closure_comment = models.TextField(
         null=True,
         blank=True,
