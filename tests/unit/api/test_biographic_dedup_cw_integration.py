@@ -210,13 +210,13 @@ def hde_biographic_findings() -> list[dict[str, Any]]:
     ]
     return [
         {
-            "first": {"reference_pk": first},
-            "second": {"reference_pk": second},
+            "reference_pk": first,
+            "matched_reference_pk": second,
+            "scope": "batch" if second.startswith("cw-rdi-") else "population",
             "score": score,
             "proximity_to_score": proximity_to_score,
-            "status_code": "200",
-            "config": "default",
-            "updated_at": "2026-10-14T00:00:00Z",
+            "matched_full_name": "",
+            "matched_birth_date": None,
         }
         for first, second, score, proximity_to_score in pairs
     ]
