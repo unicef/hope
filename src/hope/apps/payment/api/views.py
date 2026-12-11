@@ -1,5 +1,6 @@
+from collections.abc import Callable
 from decimal import Decimal
-from functools import cached_property
+from functools import cache, cached_property, partial
 from io import BytesIO
 import logging
 import mimetypes
@@ -207,6 +208,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+REJECT_PERMISSION_BY_STATUS: dict[str | None, Permissions] = {
+    PaymentPlan.Status.IN_APPROVAL: Permissions.PM_ACCEPTANCE_PROCESS_APPROVE,
+    PaymentPlan.Status.IN_AUTHORIZATION: Permissions.PM_ACCEPTANCE_PROCESS_AUTHORIZE,
+    PaymentPlan.Status.IN_REVIEW: Permissions.PM_ACCEPTANCE_PROCESS_FINANCIAL_REVIEW,
+}
 
 
 class ScopedPaymentPlanMixin:
@@ -792,7 +799,7 @@ class PaymentPlanViewSet(
     program_model_field = "program_cycle__program"
     queryset = (
         PaymentPlan.objects.exclude(status__in=PaymentPlan.PRE_PAYMENT_PLAN_STATUSES)
-        .select_related("program_cycle__program", "currency", "payment_plan_group")
+        .select_related("program_cycle__program__data_collecting_type", "currency", "payment_plan_group")
         .prefetch_related("child_plans")
         .order_by("-created_at")
     )
@@ -1475,19 +1482,12 @@ class PaymentPlanViewSet(
         payment_plan = self.get_object()
         old_payment_plan = copy_model_object(payment_plan)
 
-        def _get_reject_permission(status: str) -> Permissions | None:
-            status_to_perm_map = {
-                PaymentPlan.Status.IN_APPROVAL.name: Permissions.PM_ACCEPTANCE_PROCESS_APPROVE,
-                PaymentPlan.Status.IN_AUTHORIZATION.name: Permissions.PM_ACCEPTANCE_PROCESS_AUTHORIZE,
-                PaymentPlan.Status.IN_REVIEW.name: Permissions.PM_ACCEPTANCE_PROCESS_FINANCIAL_REVIEW,
-            }
-            return status_to_perm_map.get(status)
-
-        reject_permission = _get_reject_permission(payment_plan.status)
+        reject_permission = REJECT_PERMISSION_BY_STATUS.get(payment_plan.status)
         if reject_permission and not request.user.has_perm(reject_permission.value, payment_plan.program_cycle.program):
             raise PermissionDenied(detail={"required_permissions": [reject_permission.value]})
-        data = dict(request.data)
-        data["action"] = PaymentPlan.Action.REJECT
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = {"action": PaymentPlan.Action.REJECT, "comment": serializer.validated_data.get("comment")}
         payment_plan = PaymentPlanService(payment_plan).execute_update_status_action(input_data=data, user=request.user)
         log_create(
             mapping=PaymentPlan.ACTIVITY_LOG_MAPPING,
@@ -1507,8 +1507,9 @@ class PaymentPlanViewSet(
     def approve(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         payment_plan = self.get_object()
         old_payment_plan = copy_model_object(payment_plan)
-        data = dict(request.data)
-        data["action"] = PaymentPlan.Action.APPROVE
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = {"action": PaymentPlan.Action.APPROVE, "comment": serializer.validated_data.get("comment")}
         payment_plan = PaymentPlanService(payment_plan).execute_update_status_action(input_data=data, user=request.user)
         log_create(
             mapping=PaymentPlan.ACTIVITY_LOG_MAPPING,
@@ -1528,8 +1529,9 @@ class PaymentPlanViewSet(
     def authorize(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         payment_plan = self.get_object()
         old_payment_plan = copy_model_object(payment_plan)
-        data = dict(request.data)
-        data["action"] = PaymentPlan.Action.AUTHORIZE
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = {"action": PaymentPlan.Action.AUTHORIZE, "comment": serializer.validated_data.get("comment")}
         payment_plan = PaymentPlanService(payment_plan).execute_update_status_action(input_data=data, user=request.user)
         log_create(
             mapping=PaymentPlan.ACTIVITY_LOG_MAPPING,
@@ -1551,8 +1553,9 @@ class PaymentPlanViewSet(
         if payment_plan.vision_managed:
             raise ValidationError("Vision-managed Payment Plans are released automatically after FC assignment")
         old_payment_plan = copy_model_object(payment_plan)
-        data = dict(request.data)
-        data["action"] = PaymentPlan.Action.REVIEW
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = {"action": PaymentPlan.Action.REVIEW, "comment": serializer.validated_data.get("comment")}
         payment_plan = PaymentPlanService(payment_plan).execute_update_status_action(input_data=data, user=request.user)
         log_create(
             mapping=PaymentPlan.ACTIVITY_LOG_MAPPING,
@@ -1762,7 +1765,7 @@ class PaymentPlanViewSet(
     def reactivate_abort(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         payment_plan = self.get_object()
         old_payment_plan = copy_model_object(payment_plan)
-        payment_plan = PaymentPlanService(payment_plan).reactivate_abort()
+        payment_plan = PaymentPlanService(payment_plan).reactivate_abort(user_id=str(request.user.pk))
         log_create(
             mapping=PaymentPlan.ACTIVITY_LOG_MAPPING,
             business_area_field="business_area",
@@ -1784,7 +1787,7 @@ class PaymentPlanGlobalViewSet(
 ):
     queryset = (
         PaymentPlan.objects.exclude(status__in=PaymentPlan.PRE_PAYMENT_PLAN_STATUSES)
-        .select_related("currency", "payment_plan_group")
+        .select_related("program_cycle__program__data_collecting_type", "currency", "payment_plan_group")
         .prefetch_related("child_plans")
         .order_by("-created_at")
     )
@@ -1927,6 +1930,9 @@ class FollowUpInstructionViewSet(
     @transaction.atomic
     def reject(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         instruction = self.get_object()
+        reject_permission = REJECT_PERMISSION_BY_STATUS.get(instruction.status)
+        if reject_permission and not request.user.has_perm(reject_permission.value, instruction.program):
+            raise PermissionDenied(detail={"required_permissions": [reject_permission.value]})
         user = self._request_user(request)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -2388,6 +2394,11 @@ class PaymentPlanManagerialViewSet(
                 ],
             )
             .select_related("program_cycle__program")
+            .annotate(
+                has_unreconciled_payments=Exists(
+                    Payment.objects.eligible().unreconciled().filter(parent=OuterRef("pk"))
+                )
+            )
         )
 
     @etag_decorator(PaymentPlanKeyConstructor)
@@ -2408,8 +2419,9 @@ class PaymentPlanManagerialViewSet(
         action_name = serializer.validated_data["action"]
         comment = serializer.validated_data.get("comment", "")
         input_data = {"action": action_name, "comment": comment}
-        # One AD lookup for the whole batch; the rows locked by earlier plans stay locked until the loop ends.
-        actor_snapshot = build_actor_snapshot(cast("User", request.user))
+        # One AD lookup for the whole batch, made by the first plan that passes its checks, before that plan locks
+        # any row; the rows locked by earlier plans stay locked until the loop ends.
+        get_actor_snapshot = cache(partial(build_actor_snapshot, cast("User", request.user)))
         payment_plans: QuerySet[PaymentPlan] = PaymentPlan.objects.filter(
             id__in=serializer.validated_data["ids"]
         ).select_related(
@@ -2426,7 +2438,7 @@ class PaymentPlanManagerialViewSet(
                     input_data,
                     self.business_area,
                     request,
-                    actor_snapshot,
+                    get_actor_snapshot,
                 )
 
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -2438,7 +2450,7 @@ class PaymentPlanManagerialViewSet(
         input_data: dict,
         business_area: BusinessArea,
         request: Request,
-        actor_snapshot: ActorSnapshot,
+        get_actor_snapshot: Callable[[], ActorSnapshot],
     ) -> None:
         if input_data["action"] == PaymentPlan.Action.REVIEW.value and payment_plan.vision_managed:
             return
@@ -2460,7 +2472,7 @@ class PaymentPlanManagerialViewSet(
             old_payment_plan.export_file_delivery = copy_model_object(payment_plan.export_file_delivery)
 
         payment_plan = PaymentPlanService(payment_plan).execute_update_status_action(
-            input_data=input_data, user=request.user, actor_snapshot=actor_snapshot
+            input_data=input_data, user=request.user, actor_snapshot=get_actor_snapshot()
         )
         log_create(
             mapping=PaymentPlan.ACTIVITY_LOG_MAPPING,

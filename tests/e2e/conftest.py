@@ -22,62 +22,19 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver import Chrome
 from selenium.webdriver.chrome.options import Options
 
-from e2e.page_object.accountability.communication import AccountabilityCommunication
-from e2e.page_object.accountability.comunication_details import (
-    AccountabilityCommunicationDetails,
-)
-from e2e.page_object.accountability.surveys import AccountabilitySurveys
-from e2e.page_object.accountability.surveys_details import AccountabilitySurveysDetails
-from e2e.page_object.admin_panel.admin_panel import AdminPanel
-from e2e.page_object.country_dashboard.country_dashboard import CountryDashboard
-from e2e.page_object.country_search.country_search import CountrySearch
-from e2e.page_object.error_page.access_denied import AccessDenied
-from e2e.page_object.error_page.error_page import ErrorPage
-from e2e.page_object.filters import Filters
-from e2e.page_object.generic_import.generic_import import GenericImport
-from e2e.page_object.grievance.details_feedback_page import FeedbackDetailsPage
 from e2e.page_object.grievance.details_grievance_page import GrievanceDetailsPage
-from e2e.page_object.grievance.feedback import Feedback
-from e2e.page_object.grievance.grievance_dashboard import GrievanceDashboard
 from e2e.page_object.grievance.grievance_tickets import GrievanceTickets
-from e2e.page_object.grievance.new_feedback import NewFeedback
 from e2e.page_object.grievance.new_ticket import NewTicket
-from e2e.page_object.managerial_console.managerial_console import ManagerialConsole
-from e2e.page_object.payment_module.new_payment_plan import NewPaymentPlan
-from e2e.page_object.payment_module.payment_module import PaymentModule
-from e2e.page_object.payment_module.payment_module_details import PaymentModuleDetails
-from e2e.page_object.payment_module.program_cycle import ProgramCyclePage
-from e2e.page_object.payment_module.program_cycle_details import ProgramCycleDetailsPage
-from e2e.page_object.payment_verification.payment_record import PaymentRecord
-from e2e.page_object.payment_verification.payment_verification import (
-    PaymentVerification,
-)
-from e2e.page_object.payment_verification.payment_verification_details import (
-    PaymentVerificationDetails,
-)
-from e2e.page_object.people.people import People
-from e2e.page_object.people.people_details import PeopleDetails
-from e2e.page_object.program_log.payment_log import ProgramLog
-from e2e.page_object.programme_details.programme_details import ProgrammeDetails
-from e2e.page_object.programme_management.programme_management import (
-    ProgrammeManagement,
-)
 from e2e.page_object.programme_population.households import Households
 from e2e.page_object.programme_population.households_details import HouseholdsDetails
 from e2e.page_object.programme_population.individuals import Individuals
-from e2e.page_object.programme_population.individuals_details import IndividualsDetails
-from e2e.page_object.programme_population.periodic_data_update_templates import (
-    PDUXlsxTemplates,
-    PDUXlsxTemplatesDetails,
+from extras.test_utils.factories import (
+    BeneficiaryGroupFactory,
+    DocumentTypeFactory,
+    PayeeTypeFactory,
+    RoleFactory,
+    UserFactory,
 )
-from e2e.page_object.programme_population.periodic_data_update_uploads import (
-    PDUXlsxUploads,
-)
-from e2e.page_object.programme_users.programme_users import ProgrammeUsers
-from e2e.page_object.targeting.targeting import Targeting
-from e2e.page_object.targeting.targeting_create import TargetingCreate
-from e2e.page_object.targeting.targeting_details import TargetingDetails
-from extras.test_utils.factories import BeneficiaryGroupFactory, DocumentTypeFactory, RoleFactory, UserFactory
 from extras.test_utils.factories.geo import generate_small_areas_for_afghanistan_only
 from extras.test_utils.selenium import CLEAR_BROWSER_STORAGE_JS, reset_browser, session_cookie_for
 from hope.apps.account.permissions import Permissions
@@ -404,58 +361,13 @@ def login(browser: Chrome) -> Chrome:
 
 
 @pytest.fixture
-def filters(request: FixtureRequest, browser: Chrome) -> Filters:
-    return Filters(browser)
-
-
-@pytest.fixture
-def page_programme_management(request: FixtureRequest, browser: Chrome) -> ProgrammeManagement:
-    return ProgrammeManagement(browser)
-
-
-@pytest.fixture
-def page_programme_details(request: FixtureRequest, browser: Chrome) -> ProgrammeDetails:
-    return ProgrammeDetails(browser)
-
-
-@pytest.fixture
-def page_admin_panel(request: FixtureRequest, browser: Chrome) -> AdminPanel:
-    return AdminPanel(browser)
-
-
-@pytest.fixture
-def page_feedback(request: FixtureRequest, browser: Chrome) -> Feedback:
-    return Feedback(browser)
-
-
-@pytest.fixture
 def page_grievance_tickets(request: FixtureRequest, browser: Chrome) -> GrievanceTickets:
     return GrievanceTickets(browser)
 
 
 @pytest.fixture
-def page_feedback_details(request: FixtureRequest, browser: Chrome) -> FeedbackDetailsPage:
-    return FeedbackDetailsPage(browser)
-
-
-@pytest.fixture
-def page_new_feedback(request: FixtureRequest, browser: Chrome) -> NewFeedback:
-    return NewFeedback(browser)
-
-
-@pytest.fixture
 def page_households(request: FixtureRequest, browser: Chrome) -> Households:
     return Households(browser)
-
-
-@pytest.fixture
-def page_people(request: FixtureRequest, browser: Chrome) -> People:
-    return People(browser)
-
-
-@pytest.fixture
-def page_people_details(request: FixtureRequest, browser: Chrome) -> PeopleDetails:
-    return PeopleDetails(browser)
 
 
 @pytest.fixture
@@ -469,64 +381,6 @@ def page_individuals(request: FixtureRequest, browser: Chrome) -> Individuals:
 
 
 @pytest.fixture
-def page_individuals_details(request: FixtureRequest, browser: Chrome) -> IndividualsDetails:
-    return IndividualsDetails(browser)
-
-
-@pytest.fixture
-def page_pdu_xlsx_templates(request: FixtureRequest, browser: Chrome) -> PDUXlsxTemplates:
-    return PDUXlsxTemplates(browser)
-
-
-@pytest.fixture
-def page_pdu_xlsx_templates_details(
-    request: FixtureRequest,
-    browser: Chrome,
-) -> PDUXlsxTemplatesDetails:
-    return PDUXlsxTemplatesDetails(browser)
-
-
-@pytest.fixture
-def page_pdu_xlsx_uploads(request: FixtureRequest, browser: Chrome) -> PDUXlsxUploads:
-    return PDUXlsxUploads(browser)
-
-
-@pytest.fixture
-def page_targeting(request: FixtureRequest, browser: Chrome) -> Targeting:
-    return Targeting(browser)
-
-
-@pytest.fixture
-def page_payment_module(request: FixtureRequest, browser: Chrome) -> PaymentModule:
-    return PaymentModule(browser)
-
-
-@pytest.fixture
-def page_payment_record(request: FixtureRequest, browser: Chrome) -> PaymentRecord:
-    return PaymentRecord(browser)
-
-
-@pytest.fixture
-def page_payment_verification_details(request: FixtureRequest, browser: Chrome) -> PaymentVerificationDetails:
-    return PaymentVerificationDetails(browser)
-
-
-@pytest.fixture
-def page_payment_verification(request: FixtureRequest, browser: Chrome) -> PaymentVerification:
-    return PaymentVerification(browser)
-
-
-@pytest.fixture
-def page_targeting_details(request: FixtureRequest, browser: Chrome) -> TargetingDetails:
-    return TargetingDetails(browser)
-
-
-@pytest.fixture
-def page_targeting_create(request: FixtureRequest, browser: Chrome) -> TargetingCreate:
-    return TargetingCreate(browser)
-
-
-@pytest.fixture
 def page_grievance_details_page(request: FixtureRequest, browser: Chrome) -> GrievanceDetailsPage:
     return GrievanceDetailsPage(browser)
 
@@ -534,93 +388,6 @@ def page_grievance_details_page(request: FixtureRequest, browser: Chrome) -> Gri
 @pytest.fixture
 def page_grievance_new_ticket(request: FixtureRequest, browser: Chrome) -> NewTicket:
     return NewTicket(browser)
-
-
-@pytest.fixture
-def page_grievance_dashboard(request: FixtureRequest, browser: Chrome) -> GrievanceDashboard:
-    return GrievanceDashboard(browser)
-
-
-@pytest.fixture
-def page_managerial_console(request: FixtureRequest, browser: Chrome) -> ManagerialConsole:
-    return ManagerialConsole(browser)
-
-
-@pytest.fixture
-def page_payment_module_details(request: FixtureRequest, browser: Chrome) -> PaymentModuleDetails:
-    return PaymentModuleDetails(browser)
-
-
-@pytest.fixture
-def page_new_payment_plan(request: FixtureRequest, browser: Chrome) -> NewPaymentPlan:
-    return NewPaymentPlan(browser)
-
-
-@pytest.fixture
-def page_program_cycle(request: FixtureRequest, browser: Chrome) -> ProgramCyclePage:
-    return ProgramCyclePage(browser)
-
-
-@pytest.fixture
-def page_program_cycle_details(request: FixtureRequest, browser: Chrome) -> ProgramCycleDetailsPage:
-    return ProgramCycleDetailsPage(browser)
-
-
-@pytest.fixture
-def page_accountability_surveys(request: FixtureRequest, browser: Chrome) -> AccountabilitySurveys:
-    return AccountabilitySurveys(browser)
-
-
-@pytest.fixture
-def page_accountability_surveys_details(request: FixtureRequest, browser: Chrome) -> AccountabilitySurveysDetails:
-    return AccountabilitySurveysDetails(browser)
-
-
-@pytest.fixture
-def page_programme_users(request: FixtureRequest, browser: Chrome) -> ProgrammeUsers:
-    return ProgrammeUsers(browser)
-
-
-@pytest.fixture
-def page_accountability_communication(request: FixtureRequest, browser: Chrome) -> AccountabilityCommunication:
-    return AccountabilityCommunication(browser)
-
-
-@pytest.fixture
-def page_accountability_communication_details(
-    request: FixtureRequest, browser: Chrome
-) -> AccountabilityCommunicationDetails:
-    return AccountabilityCommunicationDetails(browser)
-
-
-@pytest.fixture
-def page_program_log(request: FixtureRequest, browser: Chrome) -> ProgramLog:
-    return ProgramLog(browser)
-
-
-@pytest.fixture
-def page_country_dashboard(request: FixtureRequest, browser: Chrome) -> CountryDashboard:
-    return CountryDashboard(browser)
-
-
-@pytest.fixture
-def page_country_search(request: FixtureRequest, browser: Chrome) -> CountrySearch:
-    return CountrySearch(browser)
-
-
-@pytest.fixture
-def page_error(request: FixtureRequest, browser: Chrome) -> ErrorPage:
-    return ErrorPage(browser)
-
-
-@pytest.fixture
-def page_access_denied(request: FixtureRequest, browser: Chrome) -> AccessDenied:
-    return AccessDenied(browser)
-
-
-@pytest.fixture
-def page_generic_import(request: FixtureRequest, browser: Chrome) -> GenericImport:
-    return GenericImport(browser)
 
 
 @pytest.fixture
@@ -656,17 +423,10 @@ def clear_downloaded_files(download_path: str) -> None:
         os.remove(os.path.join(download_path, file))
 
 
-@pytest.fixture
-def change_super_user(business_area: BusinessArea) -> None:
-    user = User.objects.filter(email="test@example.com").first()
-    user.partner = Partner.objects.get(name="UNHCR")
-    user.partner.allowed_business_areas.add(business_area)
-    user.save()
-    return user
-
-
 @pytest.fixture(autouse=True)
 def create_super_user(business_area: BusinessArea) -> User:
+    household_payee_type = PayeeTypeFactory(name="Household", gl_code="7700410", weight=30)
+
     BeneficiaryGroupFactory(
         id="913700c0-3b8b-429a-b68f-0cd3d2bcd09a",
         name="Main Menu",
@@ -674,7 +434,6 @@ def create_super_user(business_area: BusinessArea) -> User:
         group_label_plural="Items Groups",
         member_label="Item",
         member_label_plural="Items",
-        master_detail=True,
     )
 
     BeneficiaryGroupFactory(
@@ -684,7 +443,6 @@ def create_super_user(business_area: BusinessArea) -> User:
         group_label_plural="Households",
         member_label="Individual",
         member_label_plural="Individuals",
-        master_detail=False,
     )
 
     Partner.objects.get_or_create(name="TEST")
@@ -782,9 +540,13 @@ def create_super_user(business_area: BusinessArea) -> User:
     ]
 
     for dct in dct_list:
-        data_collecting_type, _ = DataCollectingType.objects.get_or_create(**dct)
+        data_collecting_type, _ = DataCollectingType.objects.get_or_create(
+            **{"payee_type": household_payee_type, **dct}
+        )
         data_collecting_type.limit_to.add(business_area)
         data_collecting_type.save()
+    household_payee_type.default_data_collecting_type = DataCollectingType.objects.filter(code="full").first()
+    household_payee_type.save()
     partner_role_assignment, _ = RoleAssignment.objects.get_or_create(
         business_area=business_area, partner=partner, role=role
     )

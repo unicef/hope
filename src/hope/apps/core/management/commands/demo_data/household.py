@@ -1,9 +1,12 @@
+from itertools import cycle
+
 from extras.test_utils.factories import (
     BeneficiaryGroupFactory,
     DocumentFactory,
     DocumentTypeFactory,
     HouseholdFactory,
     IndividualFactory,
+    PayeeTypeFactory,
     ProgramCycleFactory,
     ProgramFactory,
     RegistrationDataImportFactory,
@@ -22,6 +25,18 @@ from hope.models import (
     User,
 )
 
+IMPLEMENTING_PARTNERS = ("Plan International", "CARE", "World Vision")
+
+
+def generate_implementing_partners() -> None:
+    """Fill the implementing partner (org_name_enumerator) of Afghanistan households for the local filter."""
+    households = list(
+        Household.all_merge_status_objects.filter(business_area__slug="afghanistan").order_by("created_at", "pk")
+    )
+    for household, name in zip(households, cycle(IMPLEMENTING_PARTNERS)):
+        household.org_name_enumerator = name
+    Household.all_merge_status_objects.bulk_update(households, ["org_name_enumerator"], batch_size=1000)
+
 
 def generate_beneficiary_groups() -> None:
     BeneficiaryGroupFactory(
@@ -30,7 +45,7 @@ def generate_beneficiary_groups() -> None:
         group_label_plural="Households",
         member_label="Individual",
         member_label_plural="Individuals",
-        master_detail=True,
+        payee_type=PayeeTypeFactory(name="Household", gl_code="7700410"),
     )
     BeneficiaryGroupFactory(
         name="Social Workers",
@@ -38,7 +53,7 @@ def generate_beneficiary_groups() -> None:
         group_label_plural="Households",
         member_label="Individual",
         member_label_plural="Individuals",
-        master_detail=False,
+        payee_type=PayeeTypeFactory(name="Incentive Payee", gl_code="7700430"),
     )
 
 

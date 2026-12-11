@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from unittest.mock import MagicMock, PropertyMock, patch
 
 from flags.models import FlagState
@@ -9,6 +10,7 @@ from extras.test_utils.factories import (
     ApprovalProcessFactory,
     BusinessAreaFactory,
     FollowUpInstructionFactory,
+    FundsCommitmentFactory,
     FundsCommitmentHeaderFactory,
     FundsCommitmentItemFactory,
     PaymentPlanFactory,
@@ -17,8 +19,11 @@ from hope.apps.account.actor_snapshot import ActorSnapshot
 from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.contrib.vision.api import VisionAPI, VisionAPIError, VisionAPIMissingCredentialsError
 from hope.contrib.vision.choices import VisionErrorCode, VisionLogEntryType, VisionStatus
+from hope.contrib.vision.models import FundsCommitmentHeader
 from hope.contrib.vision.services import FundsCommitmentAssignmentError, VisionService
 from hope.contrib.vision.tasks import (
+    notify_payment_plan_closure_to_vision_async_task,
+    notify_payment_plan_closure_to_vision_async_task_action,
     notify_payment_plan_status_to_vision_async_task,
     notify_payment_plan_status_to_vision_async_task_action,
     send_payment_plan_to_vision_async_task,
@@ -54,6 +59,37 @@ def vision_enabled_payment_plan(vision_payment_plan: PaymentPlan) -> PaymentPlan
         value="True",
     )
     return vision_payment_plan
+
+
+@pytest.fixture
+def closed_sent_vision_payment_plan(vision_enabled_payment_plan: PaymentPlan) -> PaymentPlan:
+    vision_enabled_payment_plan.status = PaymentPlan.Status.CLOSED
+    vision_enabled_payment_plan.total_delivered_quantity = Decimal("8500.50")
+    vision_enabled_payment_plan.internal_data = {
+        "vision": {"sent": True, "vision_id": "V12345", "status": VisionStatus.RELEASED.value}
+    }
+    vision_enabled_payment_plan.save(update_fields=["status", "total_delivered_quantity", "internal_data"])
+    return vision_enabled_payment_plan
+
+
+@pytest.fixture
+def non_closed_sent_vision_payment_plan(vision_enabled_payment_plan: PaymentPlan) -> PaymentPlan:
+    VisionService.vision_data(vision_enabled_payment_plan)["sent"] = True
+    vision_enabled_payment_plan.save(update_fields=["internal_data"])
+    return vision_enabled_payment_plan
+
+
+@pytest.fixture
+def closure_notified_payment_plan(closed_sent_vision_payment_plan: PaymentPlan) -> PaymentPlan:
+    VisionService.vision_data(closed_sent_vision_payment_plan)["log"] = [
+        {
+            "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+            "payload": {},
+            "response": {"status": "ok"},
+        }
+    ]
+    closed_sent_vision_payment_plan.save(update_fields=["internal_data"])
+    return closed_sent_vision_payment_plan
 
 
 @pytest.fixture(params=["global", "business-area"])
@@ -192,33 +228,47 @@ def test_assign_funds_commitment_headers_from_callback_assigns_multiple_headers_
     assert set(vision_payment_plan.funds_commitment_headers.all()) == {first_header, second_header}
 
 
-def test_assign_funds_commitment_headers_from_callback_is_atomic_when_a_header_is_missing(
+def test_assign_funds_commitment_headers_from_callback_rejects_empty_numbers(
+    vision_payment_plan: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    with django_assert_num_queries(0), pytest.raises(FundsCommitmentAssignmentError) as error:
+        VisionService.assign_funds_commitment_headers_from_callback(vision_payment_plan, [])
+
+    assert error.value.status == VisionStatus.FC_NOT_FOUND
+    assert not vision_payment_plan.funds_commitment_headers.exists()
+
+
+def test_assign_funds_commitment_headers_from_callback_creates_missing_placeholder(
     vision_payment_plan: PaymentPlan,
     matching_fc_items: list,
     django_assert_num_queries,
 ) -> None:
-    with django_assert_num_queries(1), pytest.raises(FundsCommitmentAssignmentError) as error:
+    with django_assert_num_queries(8):
         VisionService.assign_funds_commitment_headers_from_callback(
             vision_payment_plan,
             ["FC123", "UNKNOWN"],
         )
 
-    assert error.value.status == VisionStatus.FC_NOT_FOUND
-    assert error.value.error_code is None
-    assert not vision_payment_plan.funds_commitment_headers.exists()
+    placeholder = FundsCommitmentHeader.objects.get(funds_commitment_number="UNKNOWN")
+    assert not placeholder.funds_commitment_items.exists()
+    assert set(vision_payment_plan.funds_commitment_headers.all()) == {
+        matching_fc_items[0].funds_commitment_header,
+        placeholder,
+    }
 
 
-def test_assign_funds_commitment_headers_from_callback_rejects_header_without_matching_business_area(
+def test_assign_funds_commitment_headers_from_callback_reuses_header_without_matching_business_area(
     vision_payment_plan: PaymentPlan,
     django_assert_num_queries,
 ) -> None:
     header = FundsCommitmentHeaderFactory(funds_commitment_number="FC123")
     FundsCommitmentItemFactory(funds_commitment_header=header, office=None)
 
-    with django_assert_num_queries(1), pytest.raises(FundsCommitmentAssignmentError) as error:
+    with django_assert_num_queries(4):
         VisionService.assign_funds_commitment_headers_from_callback(vision_payment_plan, ["FC123"])
 
-    assert error.value.status == VisionStatus.FC_NOT_FOUND
+    assert list(vision_payment_plan.funds_commitment_headers.all()) == [header]
 
 
 def test_assign_funds_commitment_headers_from_callback_allows_header_assigned_to_another_plan(
@@ -244,14 +294,13 @@ def test_process_callback_success_without_fc_records_creation_acknowledgement(
 ) -> None:
     VisionService.set_status(vision_payment_plan, current_status)
     with django_assert_num_queries(1):
-        fc_assignment_failed = VisionService.process_callback(
+        VisionService.process_callback(
             vision_payment_plan,
             vision_payment_plan_id="VISION-1",
             vision_result="SUCCESS",
             fc_numbers=[],
         )
 
-    assert fc_assignment_failed is False
     assert vision_payment_plan.status == PaymentPlan.Status.IN_REVIEW
     assert vision_payment_plan.vision_data == {
         "sent": True,
@@ -267,18 +316,16 @@ def test_process_callback_empty_status_does_not_confirm_plan_creation(
     VisionService.set_status(vision_payment_plan, VisionStatus.WAITING_FOR_CALLBACK)
 
     with django_assert_num_queries(1):
-        fc_assignment_failed = VisionService.process_callback(
+        VisionService.process_callback(
             vision_payment_plan,
             vision_payment_plan_id="00000110",
             vision_result="",
             fc_numbers=[],
         )
 
-    assert fc_assignment_failed is False
     assert vision_payment_plan.status == PaymentPlan.Status.IN_REVIEW
     assert vision_payment_plan.vision_data == {
         "sent": True,
-        "vision_id": "00000110",
         "status": VisionStatus.CALLBACK_FAILED.value,
         "error_code": VisionErrorCode.VISION_STATUS_FAILED.value,
     }
@@ -297,14 +344,13 @@ def test_process_callback_creation_acknowledgement_preserves_later_fc_failure(
     }
 
     with django_assert_num_queries(1):
-        fc_assignment_failed = VisionService.process_callback(
+        VisionService.process_callback(
             vision_payment_plan,
             vision_payment_plan_id="VISION-1",
             vision_result="SUCCESS",
             fc_numbers=[],
         )
 
-    assert fc_assignment_failed is False
     assert vision_payment_plan.vision_data == {
         "sent": True,
         "vision_id": "VISION-1",
@@ -313,50 +359,146 @@ def test_process_callback_creation_acknowledgement_preserves_later_fc_failure(
     }
 
 
-def test_process_callback_records_fc_assignment_failure(
+@pytest.mark.parametrize("vision_result", ["SUCCESS", "FC CREATE"])
+def test_process_callback_creates_placeholder_and_releases_plan(
     vision_payment_plan: PaymentPlan,
     django_assert_num_queries,
+    vision_result: str,
 ) -> None:
     VisionService.set_status(vision_payment_plan, VisionStatus.WAITING_FOR_CALLBACK)
 
-    with django_assert_num_queries(2):
-        fc_assignment_failed = VisionService.process_callback(
+    with (
+        patch(
+            "hope.apps.payment.services.payment_plan_services.PaymentPlanService.release_from_vision"
+        ) as mock_release,
+        patch.object(PaymentPlan, "can_send_to_payment_gateway", new_callable=PropertyMock, return_value=False),
+        django_assert_num_queries(10),
+    ):
+        VisionService.process_callback(
             vision_payment_plan,
             vision_payment_plan_id="VISION-1",
-            vision_result="SUCCESS",
+            vision_result=vision_result,
             fc_numbers=["UNKNOWN"],
         )
 
-    assert fc_assignment_failed is True
-    assert vision_payment_plan.status == PaymentPlan.Status.IN_REVIEW
     assert vision_payment_plan.vision_data == {
         "sent": True,
         "vision_id": "VISION-1",
         "fc_numbers": ["UNKNOWN"],
-        "status": VisionStatus.FC_NOT_FOUND.value,
+        "status": VisionStatus.RELEASED.value,
     }
+    placeholder = FundsCommitmentHeader.objects.get(funds_commitment_number="UNKNOWN")
+    assert list(vision_payment_plan.funds_commitment_headers.all()) == [placeholder]
+    assert not placeholder.funds_commitment_items.exists()
+    mock_release.assert_called_once_with(None)
     assert vision_payment_plan.sent_to_vision is True
 
 
-def test_process_callback_failure_stores_returned_fc_numbers(
+@pytest.fixture
+def callback_placeholder_with_synced_fc(
     vision_payment_plan: PaymentPlan,
     django_assert_num_queries,
-) -> None:
+) -> tuple[PaymentPlan, FundsCommitmentHeader, int, int]:
+    vision_payment_plan.business_area.code = "V001"
+    vision_payment_plan.business_area.save(update_fields=["code"])
     VisionService.set_status(vision_payment_plan, VisionStatus.WAITING_FOR_CALLBACK)
-    with django_assert_num_queries(1):
-        fc_assignment_failed = VisionService.process_callback(
+    with patch("hope.apps.payment.services.payment_plan_services.send_payment_notification_emails_async_task"):
+        VisionService.process_callback(
             vision_payment_plan,
             vision_payment_plan_id="VISION-1",
-            vision_result="ERROR",
+            vision_result="SUCCESS",
             fc_numbers=["FC123"],
         )
 
-    assert fc_assignment_failed is False
+    placeholder = FundsCommitmentHeader.objects.get(funds_commitment_number="FC123")
+    linked_header_id_before_sync = vision_payment_plan.funds_commitment_headers.values_list("pk", flat=True).get()
+
+    with django_assert_num_queries(1):
+        fc = FundsCommitmentFactory(
+            funds_commitment_number="FC123",
+            funds_commitment_item="001",
+            business_area=vision_payment_plan.business_area.code,
+            vendor_id="VENDOR-1",
+            posting_date=date(2026, 9, 1),
+            document_reference="REFERENCE-1",
+            fc_status="O",
+            currency_code="USD",
+            commitment_amount_usd=Decimal("100.50"),
+            commitment_amount_local=Decimal("100.25"),
+        )
+
+    return vision_payment_plan, placeholder, linked_header_id_before_sync, fc.pk
+
+
+def test_callback_placeholder_keeps_header_and_payment_plan_link_after_vision_sync(
+    callback_placeholder_with_synced_fc: tuple[PaymentPlan, FundsCommitmentHeader, int, int],
+    django_assert_num_queries,
+) -> None:
+    payment_plan, placeholder, linked_header_id_before_sync, rec_serial_number = callback_placeholder_with_synced_fc
+    assert placeholder.vendor_id is None
+    assert payment_plan.vision_status == VisionStatus.RELEASED.value
+
+    with django_assert_num_queries(3):
+        synced_header = FundsCommitmentHeader.objects.get(funds_commitment_number="FC123")
+        linked_headers = list(payment_plan.funds_commitment_headers.all())
+        item = synced_header.funds_commitment_items.get()
+
+    assert linked_header_id_before_sync == placeholder.pk == synced_header.pk
+    assert linked_headers == [synced_header]
+    assert synced_header.vendor_id == "VENDOR-1"
+    assert synced_header.posting_date == date(2026, 9, 1)
+    assert synced_header.document_reference == "REFERENCE-1"
+    assert synced_header.fc_status == "O"
+    assert synced_header.currency == "USD"
+    assert item.rec_serial_number == rec_serial_number
+    assert item.funds_commitment_header_id == synced_header.pk
+
+
+@pytest.mark.parametrize("fc_numbers", [[], ["FC123"]])
+def test_process_callback_failure_preserves_existing_fc_metadata(
+    vision_payment_plan: PaymentPlan,
+    django_assert_num_queries,
+    fc_numbers: list[str],
+) -> None:
+    VisionService.set_status(vision_payment_plan, VisionStatus.WAITING_FOR_CALLBACK)
+    vision_data = VisionService.vision_data(vision_payment_plan)
+    vision_data["vision_id"] = "VISION-OLD"
+    vision_data["fc_numbers"] = ["FC-OLD"]
+    with django_assert_num_queries(1):
+        VisionService.process_callback(
+            vision_payment_plan,
+            vision_payment_plan_id="VISION-1",
+            vision_result="ERROR",
+            fc_numbers=fc_numbers,
+        )
+
     assert vision_payment_plan.status == PaymentPlan.Status.IN_REVIEW
     assert vision_payment_plan.vision_data == {
         "sent": True,
-        "vision_id": "VISION-1",
-        "fc_numbers": ["FC123"],
+        "vision_id": "VISION-OLD",
+        "fc_numbers": ["FC-OLD"],
+        "status": VisionStatus.CALLBACK_FAILED.value,
+        "error_code": VisionErrorCode.VISION_STATUS_FAILED.value,
+    }
+
+
+def test_process_callback_fc_create_without_numbers_records_failure(
+    vision_payment_plan: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    VisionService.set_status(vision_payment_plan, VisionStatus.PP_CREATED)
+
+    with django_assert_num_queries(1):
+        VisionService.process_callback(
+            vision_payment_plan,
+            vision_payment_plan_id="VISION-1",
+            vision_result="FC CREATE",
+            fc_numbers=[],
+        )
+
+    assert vision_payment_plan.status == PaymentPlan.Status.IN_REVIEW
+    assert vision_payment_plan.vision_data == {
+        "sent": True,
         "status": VisionStatus.CALLBACK_FAILED.value,
         "error_code": VisionErrorCode.VISION_STATUS_FAILED.value,
     }
@@ -369,18 +511,15 @@ def test_process_callback_records_failure_when_fc_callback_has_no_success_status
     VisionService.set_status(vision_payment_plan, VisionStatus.PP_CREATED)
 
     with django_assert_num_queries(1):
-        fc_assignment_failed = VisionService.process_callback(
+        VisionService.process_callback(
             vision_payment_plan,
             vision_payment_plan_id="VISION-1",
             vision_result="",
             fc_numbers=["FC123"],
         )
 
-    assert fc_assignment_failed is False
     assert vision_payment_plan.vision_data == {
         "sent": True,
-        "vision_id": "VISION-1",
-        "fc_numbers": ["FC123"],
         "status": VisionStatus.CALLBACK_FAILED.value,
         "error_code": VisionErrorCode.VISION_STATUS_FAILED.value,
     }
@@ -392,21 +531,28 @@ def test_process_callback_reprocesses_existing_fc_assignment_failure(
 ) -> None:
     payment_plan = payment_plan_with_fc_assignment_failure
 
-    with django_assert_num_queries(2):
-        fc_assignment_failed = VisionService.process_callback(
+    with (
+        patch(
+            "hope.apps.payment.services.payment_plan_services.PaymentPlanService.release_from_vision"
+        ) as mock_release,
+        patch.object(PaymentPlan, "can_send_to_payment_gateway", new_callable=PropertyMock, return_value=False),
+        django_assert_num_queries(10),
+    ):
+        VisionService.process_callback(
             payment_plan,
             vision_payment_plan_id="VISION-RETRY",
             vision_result="SUCCESS",
             fc_numbers=["FC123"],
         )
 
-    assert fc_assignment_failed is True
     assert payment_plan.vision_data == {
         "sent": True,
         "vision_id": "VISION-RETRY",
         "fc_numbers": ["FC123"],
-        "status": VisionStatus.FC_NOT_FOUND.value,
+        "status": VisionStatus.RELEASED.value,
     }
+    assert list(payment_plan.funds_commitment_headers.values_list("funds_commitment_number", flat=True)) == ["FC123"]
+    mock_release.assert_called_once_with(None)
 
 
 @pytest.mark.parametrize(
@@ -437,14 +583,13 @@ def test_process_callback_recovers_failed_state_with_valid_fc(
         patch.object(PaymentPlan, "can_send_to_payment_gateway", new_callable=PropertyMock, return_value=False),
         django_assert_num_queries(6),
     ):
-        fc_assignment_failed = VisionService.process_callback(
+        VisionService.process_callback(
             vision_payment_plan,
             vision_payment_plan_id="VISION-RETRY",
             vision_result="SUCCESS",
             fc_numbers=["FC123"],
         )
 
-    assert fc_assignment_failed is False
     assert vision_payment_plan.vision_status == VisionStatus.RELEASED.value
     assert vision_payment_plan.sent_to_vision is True
     assert list(vision_payment_plan.funds_commitment_headers.all()) == [matching_fc_items[0].funds_commitment_header]
@@ -586,14 +731,12 @@ def test_disabled_vision_flag_keeps_stored_fc_failure_log_only(
     django_assert_num_queries,
 ) -> None:
     with django_assert_num_queries(1):
-        fc_assignment_failed = VisionService.process_callback(
+        VisionService.process_callback(
             vision_disabled_payment_plan_with_fc_failure,
             vision_payment_plan_id="VISION-1",
             vision_result="SUCCESS",
             fc_numbers=["FC123"],
         )
-
-    assert fc_assignment_failed is False
 
 
 def test_instruction_managed_plan_is_excluded_from_vision(
@@ -896,6 +1039,7 @@ def test_process_callback_assigns_fc_releases_and_sends_to_pg(
     assert vision_payment_plan.vision_status == VisionStatus.RELEASED.value
 
 
+@pytest.mark.parametrize("vision_result", ["SUCCESS", "FC CREATE"])
 @patch("hope.apps.payment.services.payment_plan_services.PaymentPlanService.execute_update_status_action")
 @patch("hope.apps.payment.services.payment_plan_services.PaymentPlanService.release_from_vision")
 def test_process_callback_assigns_fc_releases_without_pg_send(
@@ -904,6 +1048,7 @@ def test_process_callback_assigns_fc_releases_without_pg_send(
     vision_payment_plan: PaymentPlan,
     matching_fc_items: list,
     django_assert_num_queries,
+    vision_result: str,
 ) -> None:
     VisionService.set_status(vision_payment_plan, VisionStatus.WAITING_FOR_CALLBACK)
     snapshot = ActorSnapshot(name="Anna Nowak", job_title="Finance Officer", job_title_source="AD")
@@ -914,7 +1059,7 @@ def test_process_callback_assigns_fc_releases_without_pg_send(
         VisionService.process_callback(
             vision_payment_plan,
             vision_payment_plan_id="VISION-1",
-            vision_result="SUCCESS",
+            vision_result=vision_result,
             fc_numbers=["FC123"],
             actor_snapshot=snapshot,
         )
@@ -1072,6 +1217,210 @@ def test_notify_payment_plan_status_to_vision_queues_non_blocking_job(
 
 
 @patch("hope.contrib.vision.tasks.VisionAPI")
+def test_notify_payment_plan_closure_to_vision_task_calls_api(
+    mock_vision_api,
+    closed_sent_vision_payment_plan: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    job = MagicMock(config={"payment_plan_id": str(closed_sent_vision_payment_plan.pk)})
+
+    with django_assert_num_queries(1):
+        notify_payment_plan_closure_to_vision_async_task_action(job)
+
+    notified_payment_plan = mock_vision_api.return_value.notify_payment_plan_closure.call_args.args[0]
+    kwargs = mock_vision_api.return_value.notify_payment_plan_closure.call_args.kwargs
+    assert notified_payment_plan.pk == closed_sent_vision_payment_plan.pk
+    assert kwargs["total_amount_reconciled"] == closed_sent_vision_payment_plan.total_delivered_quantity
+    assert kwargs["closure_date"] == closed_sent_vision_payment_plan.status_date
+
+
+@patch("hope.contrib.vision.tasks.VisionAPI")
+def test_notify_payment_plan_closure_to_vision_task_skips_non_closed_plan(
+    mock_vision_api,
+    non_closed_sent_vision_payment_plan: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    job = MagicMock(config={"payment_plan_id": str(non_closed_sent_vision_payment_plan.pk)})
+
+    with django_assert_num_queries(1):
+        notify_payment_plan_closure_to_vision_async_task_action(job)
+
+    mock_vision_api.assert_not_called()
+
+
+@patch("hope.contrib.vision.tasks.VisionAPI")
+def test_notify_payment_plan_closure_to_vision_task_skips_successful_notification(
+    mock_vision_api,
+    closure_notified_payment_plan: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    job = MagicMock(config={"payment_plan_id": str(closure_notified_payment_plan.pk)})
+
+    with django_assert_num_queries(1):
+        notify_payment_plan_closure_to_vision_async_task_action(job)
+
+    mock_vision_api.assert_not_called()
+
+
+@patch("hope.models.AsyncJob.requeue")
+def test_notify_payment_plan_closure_to_vision_queues_non_blocking_job(
+    mock_requeue,
+    vision_enabled_payment_plan: PaymentPlan,
+) -> None:
+    notify_payment_plan_closure_to_vision_async_task(
+        vision_enabled_payment_plan,
+        str(vision_enabled_payment_plan.created_by_id),
+    )
+
+    mock_requeue.assert_called_once_with(
+        instance=vision_enabled_payment_plan,
+        owner_id=str(vision_enabled_payment_plan.created_by_id),
+        job_name="notify_payment_plan_closure_to_vision",
+        action="hope.contrib.vision.tasks.notify_payment_plan_closure_to_vision_async_task_action",
+        config={"payment_plan_id": str(vision_enabled_payment_plan.pk)},
+        group_key="payment",
+        description=f"Notify Vision that payment plan {vision_enabled_payment_plan.pk} was closed",
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "sent", "log", "expected"),
+    [
+        (PaymentPlan.Status.CLOSED, True, [], True),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"error": "Vision request failed"},
+                }
+            ],
+            True,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"status": "ok"},
+                }
+            ],
+            False,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"status": "ok"},
+                },
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"error": "later duplicate failed"},
+                },
+            ],
+            False,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [{"type": VisionLogEntryType.CLOSURE_NOTIFICATION.value, "payload": {}}],
+            True,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"error": "first attempt failed"},
+                },
+                {
+                    "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+                    "payload": {},
+                    "response": {"status": "ok"},
+                },
+            ],
+            False,
+        ),
+        (
+            PaymentPlan.Status.CLOSED,
+            True,
+            [
+                {
+                    "type": VisionLogEntryType.STATUS_NOTIFICATION.value,
+                    "payload": {"status": "ABORTED"},
+                    "response": {"error": "abort notification failed"},
+                }
+            ],
+            True,
+        ),
+        (PaymentPlan.Status.FINISHED, True, [], False),
+        (PaymentPlan.Status.CLOSED, False, [], False),
+    ],
+)
+def test_can_notify_vision_of_closure(
+    vision_enabled_payment_plan: PaymentPlan,
+    status: PaymentPlan.Status,
+    sent: bool,
+    log: list,
+    expected: bool,
+) -> None:
+    vision_enabled_payment_plan.status = status
+    vision_enabled_payment_plan.internal_data = {"vision": {"sent": sent, "log": log}}
+    vision_enabled_payment_plan.save(update_fields=["status", "internal_data"])
+
+    assert VisionService.can_notify_vision_of_closure(vision_enabled_payment_plan) is expected
+
+
+def test_closure_notification_entries_non_dict_vision_data_returns_empty(
+    vision_enabled_payment_plan: PaymentPlan,
+) -> None:
+    vision_enabled_payment_plan.internal_data = {"vision": "not-a-dict"}
+    assert VisionService.closure_notification_entries(vision_enabled_payment_plan) == []
+
+
+def test_closure_notification_entries_skips_non_dict_log_entries(
+    vision_enabled_payment_plan: PaymentPlan,
+) -> None:
+    entry = {
+        "type": VisionLogEntryType.CLOSURE_NOTIFICATION.value,
+        "payload": {},
+        "response": {"status": "ok"},
+    }
+    vision_enabled_payment_plan.internal_data = {"vision": {"sent": True, "log": ["oops", entry]}}
+    assert VisionService.closure_notification_entries(vision_enabled_payment_plan) == [entry]
+
+
+def test_can_notify_vision_of_closure_ignores_non_closure_log_entries(
+    vision_enabled_payment_plan: PaymentPlan,
+) -> None:
+    vision_enabled_payment_plan.status = PaymentPlan.Status.CLOSED
+    vision_enabled_payment_plan.internal_data = {
+        "vision": {
+            "sent": True,
+            "log": [
+                {
+                    "type": VisionLogEntryType.API_CALL.value,
+                    "payload": {},
+                    "response": {"error": "api call failed"},
+                }
+            ],
+        }
+    }
+    vision_enabled_payment_plan.save(update_fields=["status", "internal_data"])
+    assert VisionService.can_notify_vision_of_closure(vision_enabled_payment_plan) is True
+
+
+@patch("hope.contrib.vision.tasks.VisionAPI")
 def test_send_payment_plan_to_vision_task_skips_ineligible_plan(
     mock_vision_api,
     vision_disabled_payment_plan: PaymentPlan,
@@ -1140,7 +1489,7 @@ def test_send_payment_plan_to_vision_task_does_not_duplicate_persisted_failure_l
     mock_vision_api.return_value.send_payment_plan.side_effect = persist_failure_then_raise
     job = MagicMock(config={"payment_plan_id": str(vision_enabled_payment_plan.pk)})
 
-    with django_assert_num_queries(26), pytest.raises(VisionAPIError):
+    with django_assert_num_queries(23), pytest.raises(VisionAPIError):
         send_payment_plan_to_vision_async_task_action(job)
 
     vision_enabled_payment_plan.refresh_from_db()

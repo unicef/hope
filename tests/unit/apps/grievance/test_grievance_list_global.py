@@ -60,7 +60,7 @@ def social_dct() -> Any:
 
 @pytest.fixture
 def social_beneficiary_group() -> Any:
-    return BeneficiaryGroupFactory(master_detail=False)
+    return BeneficiaryGroupFactory()
 
 
 @pytest.fixture
@@ -445,6 +445,7 @@ def test_grievance_ticket_global_list_with_all_permissions(
                 "name": grievance_ticket.programs.first().name,
                 "status": grievance_ticket.programs.first().status,
                 "screen_beneficiary": grievance_ticket.programs.first().screen_beneficiary,
+                "is_social_worker_program": grievance_ticket.programs.first().is_social_worker_program,
             }
         ]
         household = getattr(getattr(grievance_ticket, "ticket_details", None), "household", None)

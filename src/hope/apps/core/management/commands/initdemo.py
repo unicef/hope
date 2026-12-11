@@ -78,6 +78,7 @@ from hope.apps.core.management.commands.demo_data.grievance import generate_fake
 from hope.apps.core.management.commands.demo_data.household import (
     generate_additional_doc_types,
     generate_beneficiary_groups,
+    generate_implementing_partners,
     generate_people_program,
     generate_rdi,
 )
@@ -87,6 +88,7 @@ from hope.apps.core.management.commands.demo_data.payment import (
     generate_payment_plan,
     generate_payment_plan_large,
     generate_reconciled_payment_plan,
+    generate_reconciliation_overdue_payment_plans,
     update_fsps,
 )
 from hope.apps.core.management.commands.demo_data.pdu import generate_pdu_data
@@ -171,6 +173,8 @@ class Command(BaseCommand):
         self.stdout.write("Generating real cash plans...")
         self.stdout.write("Generating reconciled payment plan...")
         generate_reconciled_payment_plan()
+        self.stdout.write("Generating reconciliation overdue payment plans...")
+        generate_reconciliation_overdue_payment_plans()
         if os.getenv("INITDEMO_LARGE_PAYMENT_PLAN"):
             self.stdout.write("Generating large payment plan...")
             generate_payment_plan_large()
@@ -187,6 +191,8 @@ class Command(BaseCommand):
         generate_aurora_test_data()
         self.stdout.write("Generating grievances...")
         generate_fake_grievances()
+        self.stdout.write("Generating implementing partners...")
+        generate_implementing_partners()
 
     def _create_users_from_email_lists(
         self, email_list: list[str], tester_list: list[str], role_with_all_perms: Role

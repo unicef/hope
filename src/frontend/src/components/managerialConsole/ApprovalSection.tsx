@@ -9,6 +9,7 @@ import type {
 } from './types';
 import {
   Table,
+  TableContainer,
   TableCell,
   TableHead,
   TableRow,
@@ -27,7 +28,9 @@ import { useSnackbar } from '@hooks/useSnackBar';
 import { BlackLink } from '@components/core/BlackLink';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { ProgramSelect, useSortAndFilter } from './useSortAndFilter';
+import { getVisibleSelection } from './visibleSelection';
 import { showApiErrorMessages } from '@utils/utils';
+import { responsiveValue } from 'src/responsive';
 
 interface ApprovalSectionProps {
   selectedApproved: string[];
@@ -63,25 +66,12 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
     filterRows,
   } = useSortAndFilter({ initialSortField: null, initialSortDirection: 'asc' });
 
-  const handleSelectAllApproved = () => {
-    const ids = inApprovalData.results.map((plan) => plan.id);
-    handleSelectAll(ids, selectedApproved, setSelectedApproved);
-  };
-
   const programs = inApprovalData?.results?.reduce<string[]>((acc, row) => {
     if (!acc.includes(row.program)) {
       acc.push(row.program);
     }
     return acc;
   }, []);
-
-  const allSelected = inApprovalData?.results?.every((plan) =>
-    selectedApproved.includes(plan.id),
-  );
-
-  const selectedPlansUnicefIds = inApprovalData?.results
-    .filter((plan) => selectedApproved.includes(plan.id))
-    .map((plan) => plan.unicefId);
 
   const columns = [
     {
@@ -119,6 +109,28 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
   );
   const sortedRows = sortRows(filteredRows);
 
+  const {
+    visibleIds,
+    visibleSelectedIds,
+    selectedPlansUnicefIds,
+    allSelected,
+  } = getVisibleSelection(sortedRows, selectedApproved);
+
+  const handleSelectAllApproved = () => {
+    handleSelectAll(visibleIds, visibleSelectedIds, setSelectedApproved);
+  };
+
+  // Drop the selection so plans hidden by the filter do not come back selected.
+  const handleProgramChange = (program: string) => {
+    setSelectedProgram(program);
+    setSelectedApproved([]);
+  };
+
+  const handleSearchChange = (text: string) => {
+    setSearchText(text);
+    setSelectedApproved([]);
+  };
+
   const title = t('Payment Plans pending for Approval');
 
   const buttons = (
@@ -129,7 +141,7 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
           value={searchText}
           data-cy="search-approval"
           size="small"
-          onChange={(e) => setSearchText(e.target.value)}
+          onChange={(e) => handleSearchChange(e.target.value)}
           slotProps={{
             input: {
               startAdornment: (
@@ -142,12 +154,12 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
         />
       )}
       <ApprovePaymentPlansModal
-        selectedPlansIds={selectedApproved}
+        selectedPlansIds={visibleSelectedIds}
         selectedPlansUnicefIds={selectedPlansUnicefIds}
         onApprove={async (_, comment) => {
           try {
             await bulkAction.mutateAsync({
-              ids: selectedApproved,
+              ids: visibleSelectedIds,
               action: 'APPROVE',
               comment: comment,
             });
@@ -163,67 +175,73 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
 
   return (
     <BaseSection title={title} buttons={buttons}>
-      <Table>
-        <TableHead>
-          <TableRow>
-            <TableCell padding="checkbox" style={{ width: '10%' }}>
-              <Box sx={{ flex: 1 }}>
-                <Checkbox
-                  data-cy="select-all-approval"
-                  checked={allSelected && selectedApproved.length > 0}
-                  onClick={handleSelectAllApproved}
-                />
-              </Box>
-            </TableCell>
-            {columns.map((column) => (
-              <TableCell key={column.field}>
-                {column.field === 'program' ? (
-                  <ProgramSelect
-                    dataCy="program-select-approval"
-                    selectedProgram={selectedProgram}
-                    setSelectedProgram={setSelectedProgram}
-                    programs={programs}
+      <TableContainer>
+        <Table sx={{ minWidth: responsiveValue<number | string>(700, 'auto') }}>
+          <TableHead>
+            <TableRow>
+              <TableCell padding="checkbox" style={{ width: '10%' }}>
+                <Box sx={{ flex: 1 }}>
+                  <Checkbox
+                    data-cy="select-all-approval"
+                    checked={allSelected}
+                    onClick={handleSelectAllApproved}
                   />
-                ) : (
-                  <TableSortLabel
-                    active={sortField === column.field}
-                    direction={sortDirection}
-                    onClick={() => handleSort(column.field)}
-                  >
-                    {column.headerName}
-                  </TableSortLabel>
-                )}
-              </TableCell>
-            ))}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {sortedRows.map((row) => (
-            <TableRow key={row.id}>
-              <TableCell padding="checkbox">
-                <Checkbox
-                  data-cy="select-approval"
-                  checked={selectedApproved.includes(row.id)}
-                  onChange={() =>
-                    handleSelect(selectedApproved, setSelectedApproved, row.id)
-                  }
-                />
+                </Box>
               </TableCell>
               {columns.map((column) => (
-                <TableCell
-                  data-cy="column-field"
-                  key={column.field}
-                  align="left"
-                >
-                  {column.renderCell
-                    ? column.renderCell({ value: row[column.field], row })
-                    : row[column.field]}
+                <TableCell key={column.field}>
+                  {column.field === 'program' ? (
+                    <ProgramSelect
+                      dataCy="program-select-approval"
+                      selectedProgram={selectedProgram}
+                      setSelectedProgram={handleProgramChange}
+                      programs={programs}
+                    />
+                  ) : (
+                    <TableSortLabel
+                      active={sortField === column.field}
+                      direction={sortDirection}
+                      onClick={() => handleSort(column.field)}
+                    >
+                      {column.headerName}
+                    </TableSortLabel>
+                  )}
                 </TableCell>
               ))}
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHead>
+          <TableBody>
+            {sortedRows.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    data-cy="select-approval"
+                    checked={visibleSelectedIds.includes(row.id)}
+                    onChange={() =>
+                      handleSelect(
+                        visibleSelectedIds,
+                        setSelectedApproved,
+                        row.id,
+                      )
+                    }
+                  />
+                </TableCell>
+                {columns.map((column) => (
+                  <TableCell
+                    data-cy="column-field"
+                    key={column.field}
+                    align="left"
+                  >
+                    {column.renderCell
+                      ? column.renderCell({ value: row[column.field], row })
+                      : row[column.field]}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
     </BaseSection>
   );
 };

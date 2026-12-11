@@ -40,6 +40,7 @@ const StyledDialogFooter = styled(DialogFooter)`
   && {
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: space-between;
   }
 `;
@@ -80,7 +81,7 @@ export const RegistrationDataImportCreateDialog = ({
       title={t(
         'Program has to be active to create a new RegistrationDataImport',
       )}
-      disabled={!isActiveProgram || !selectedProgram.canImportRdi}
+      disabled={!isActiveProgram || !selectedProgram?.canImportRdi}
     >
       {t('IMPORT')}
     </ButtonTooltip>

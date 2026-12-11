@@ -319,6 +319,24 @@ def locked_fsp_payment_plan(approver: User, business_area: Any, cycle: ProgramCy
 
 
 @pytest.fixture
+def payment_plan_tp_open(
+    user: User,
+    business_area: Any,
+    cycle: ProgramCycle,
+    fsp: FinancialServiceProvider,
+    dm_transfer_to_account: Any,
+) -> PaymentPlan:
+    return PaymentPlanFactory(
+        program_cycle=cycle,
+        created_by=user,
+        business_area=business_area,
+        status=PaymentPlan.Status.TP_OPEN,
+        delivery_mechanism=dm_transfer_to_account,
+        financial_service_provider=fsp,
+    )
+
+
+@pytest.fixture
 def acceptance_payment_plan(
     request: pytest.FixtureRequest, approver: User, business_area: Any, cycle: ProgramCycle
 ) -> PaymentPlan:
@@ -354,6 +372,21 @@ def in_authorization_payment_plan(approver: User, business_area: Any, cycle: Pro
     )
     ApprovalProcessFactory(payment_plan=payment_plan)
     return payment_plan
+
+
+@pytest.fixture
+def payment_plan_in_status(user: User, business_area: Any, cycle: ProgramCycle, pp_status: str) -> PaymentPlan:
+    return PaymentPlanFactory(
+        program_cycle=cycle,
+        created_by=user,
+        business_area=business_area,
+        status=pp_status,
+    )
+
+
+@pytest.fixture
+def group_in_other_cycle(program: Program) -> Any:
+    return PaymentPlanGroupFactory(cycle=ProgramCycleFactory(program=program))
 
 
 def test_delete_tp_open(payment_plan_base: PaymentPlan) -> None:
@@ -1822,49 +1855,73 @@ def test_send_for_approval_allows_retryable_background_error(
     notification_task.assert_called_once()
 
 
-def test_update_pp_program_cycle(payment_plan_base: PaymentPlan, program: Program) -> None:
+def test_update_pp_program_cycle(payment_plan_tp_open: PaymentPlan, program: Program) -> None:
     new_cycle = ProgramCycleFactory(program=program, title="New Cycle ABC")
     new_group = PaymentPlanGroupFactory(cycle=new_cycle)
 
-    PaymentPlanService(payment_plan_base).update(
+    PaymentPlanService(payment_plan_tp_open).update(
         {"program_cycle_id": new_cycle.id, "payment_plan_group_id": new_group.id}
     )
 
-    payment_plan_base.refresh_from_db()
-    assert payment_plan_base.program_cycle.title == "New Cycle ABC"
-    assert payment_plan_base.payment_plan_group == new_group
+    payment_plan_tp_open.refresh_from_db()
+    assert payment_plan_tp_open.program_cycle.title == "New Cycle ABC"
+    assert payment_plan_tp_open.payment_plan_group == new_group
 
 
-def test_edit_cycle_requires_group_from_new_cycle(payment_plan_base: PaymentPlan, program: Program) -> None:
+def test_edit_cycle_requires_group_from_new_cycle(payment_plan_tp_open: PaymentPlan, program: Program) -> None:
     new_cycle = ProgramCycleFactory(program=program)
     new_group = PaymentPlanGroupFactory(cycle=new_cycle)
 
-    PaymentPlanService(payment_plan_base).update(
+    PaymentPlanService(payment_plan_tp_open).update(
         {"program_cycle_id": new_cycle.id, "payment_plan_group_id": new_group.id}
     )
 
-    payment_plan_base.refresh_from_db()
-    assert payment_plan_base.program_cycle == new_cycle
-    assert payment_plan_base.payment_plan_group == new_group
+    payment_plan_tp_open.refresh_from_db()
+    assert payment_plan_tp_open.program_cycle == new_cycle
+    assert payment_plan_tp_open.payment_plan_group == new_group
 
 
-def test_edit_cycle_rejects_group_from_old_cycle(payment_plan_base: PaymentPlan, program: Program) -> None:
-    old_group = payment_plan_base.payment_plan_group
+def test_edit_cycle_rejects_group_from_old_cycle(payment_plan_tp_open: PaymentPlan, program: Program) -> None:
+    old_group = payment_plan_tp_open.payment_plan_group
     new_cycle = ProgramCycleFactory(program=program)
 
     with pytest.raises(ValidationError) as error:
-        PaymentPlanService(payment_plan_base).update(
+        PaymentPlanService(payment_plan_tp_open).update(
             {"program_cycle_id": new_cycle.id, "payment_plan_group_id": old_group.id}
         )
     assert error.value.detail[0] == "Payment Plan Group does not exist in the given Programme Cycle."
 
 
-def test_edit_cycle_rejects_missing_group(payment_plan_base: PaymentPlan, program: Program) -> None:
+def test_edit_cycle_rejects_missing_group(payment_plan_tp_open: PaymentPlan, program: Program) -> None:
     new_cycle = ProgramCycleFactory(program=program)
 
     with pytest.raises(ValidationError) as error:
-        PaymentPlanService(payment_plan_base).update({"program_cycle_id": new_cycle.id})
+        PaymentPlanService(payment_plan_tp_open).update({"program_cycle_id": new_cycle.id})
     assert error.value.detail[0] == "Payment Plan Group is required when changing Programme Cycle."
+
+
+@pytest.mark.parametrize(
+    "pp_status",
+    [
+        pytest.param(PaymentPlan.Status.TP_LOCKED, id="tp-locked"),
+        pytest.param(PaymentPlan.Status.OPEN, id="open"),
+        pytest.param(PaymentPlan.Status.ACCEPTED, id="accepted"),
+    ],
+)
+def test_edit_cycle_outside_tp_open_raises_and_keeps_cycle(
+    pp_status: str,
+    payment_plan_in_status: PaymentPlan,
+    group_in_other_cycle: Any,
+    cycle: ProgramCycle,
+) -> None:
+    with pytest.raises(ValidationError) as error:
+        PaymentPlanService(payment_plan_in_status).update(
+            {"program_cycle_id": group_in_other_cycle.cycle_id, "payment_plan_group_id": group_in_other_cycle.id}
+        )
+
+    assert error.value.detail[0] == "Programme Cycle can be changed only within Open status"
+    payment_plan_in_status.refresh_from_db()
+    assert payment_plan_in_status.program_cycle == cycle
 
 
 def test_update_pp_vulnerability_score(payment_plan_base: PaymentPlan) -> None:
@@ -2075,6 +2132,16 @@ def test_create_payments_marks_invalid_wallet_not_eligible(
     assert payment.status == Payment.STATUS_NOT_ELIGIBLE
 
 
+def test_create_payments_sets_plan_currency(invalid_wallet_payment_plan: PaymentPlan) -> None:
+    invalid_wallet_payment_plan.currency = CurrencyFactory(code="AFN", name="Afghan afghani")
+    invalid_wallet_payment_plan.save(update_fields=["currency"])
+
+    PaymentPlanService.create_payments(invalid_wallet_payment_plan)
+
+    payment = invalid_wallet_payment_plan.payment_items.get()
+    assert payment.currency.code == "AFN"
+
+
 def test_acceptance_process_validation_error(payment_plan_base: PaymentPlan) -> None:
     payment_plan_base.status = PaymentPlan.Status.OPEN
     payment_plan_base.save()
@@ -2116,6 +2183,41 @@ def test_update_rules_tp_open(payment_plan_base: PaymentPlan) -> None:
     assert payment_plan_base.rules.count() == 1
     assert payment_plan_base.flag_exclude_if_on_sanction_list
     assert not payment_plan_base.flag_exclude_if_active_adjudication_ticket
+
+
+@pytest.fixture
+def tp_open_with_exclusion_flags(payment_plan_base: PaymentPlan) -> PaymentPlan:
+    payment_plan_base.status = PaymentPlan.Status.TP_OPEN
+    payment_plan_base.flag_exclude_if_on_sanction_list = True
+    payment_plan_base.flag_exclude_if_active_adjudication_ticket = True
+    payment_plan_base.save()
+    return payment_plan_base
+
+
+def test_update_rules_without_flags_keeps_exclusion_flags(tp_open_with_exclusion_flags: PaymentPlan) -> None:
+    input_data = {
+        "rules": [
+            {
+                "individual_ids": "",
+                "household_ids": "",
+                "households_filters_blocks": [
+                    {
+                        "comparison_method": "RANGE",
+                        "arguments": [1, 11],
+                        "field_name": "size",
+                        "flex_field_classification": "NOT_FLEX_FIELD",
+                    }
+                ],
+                "individuals_filters_blocks": [],
+            }
+        ],
+    }
+
+    PaymentPlanService(tp_open_with_exclusion_flags).update(input_data)
+
+    tp_open_with_exclusion_flags.refresh_from_db()
+    assert tp_open_with_exclusion_flags.flag_exclude_if_on_sanction_list is True
+    assert tp_open_with_exclusion_flags.flag_exclude_if_active_adjudication_ticket is True
 
 
 def test_send_reconciliation_overdue_emails() -> None:
@@ -2540,6 +2642,61 @@ def test_send_back_to_finished_rejects_stale_status(user: User, business_area: A
         PaymentPlanService(payment_plan).send_back_to_finished(user=user)
 
     assert "Send Back is possible only within Status READY_FOR_CLOSURE" in str(error.value)
+
+
+@pytest.fixture
+def ready_for_closure_sent_to_vision_payment_plan(business_area: Any, cycle: ProgramCycle) -> PaymentPlan:
+    return PaymentPlanFactory(
+        program_cycle=cycle,
+        business_area=business_area,
+        status=PaymentPlan.Status.READY_FOR_CLOSURE,
+        internal_data={"vision": {"sent": True, "vision_id": "V12345"}},
+    )
+
+
+@pytest.fixture
+def ready_for_closure_unsent_payment_plan(business_area: Any, cycle: ProgramCycle) -> PaymentPlan:
+    return PaymentPlanFactory(
+        program_cycle=cycle,
+        business_area=business_area,
+        status=PaymentPlan.Status.READY_FOR_CLOSURE,
+    )
+
+
+@patch("hope.contrib.vision.tasks.notify_payment_plan_closure_to_vision_async_task")
+def test_close_queues_vision_closure_notification_when_sent_to_vision(
+    mock_notify_vision_closure,
+    user: User,
+    ready_for_closure_sent_to_vision_payment_plan: PaymentPlan,
+    django_capture_on_commit_callbacks,
+    django_assert_num_queries: Any,
+) -> None:
+    payment_plan = ready_for_closure_sent_to_vision_payment_plan
+
+    with django_assert_num_queries(13), django_capture_on_commit_callbacks(execute=True):
+        PaymentPlanService(payment_plan).close(closure_comment="Comment", user_id=str(user.pk))
+
+    payment_plan.refresh_from_db()
+    assert payment_plan.status == PaymentPlan.Status.CLOSED
+    mock_notify_vision_closure.assert_called_once_with(payment_plan, str(user.pk))
+
+
+@patch("hope.contrib.vision.tasks.notify_payment_plan_closure_to_vision_async_task")
+def test_close_does_not_queue_vision_closure_notification_when_not_sent_to_vision(
+    mock_notify_vision_closure,
+    user: User,
+    ready_for_closure_unsent_payment_plan: PaymentPlan,
+    django_capture_on_commit_callbacks,
+    django_assert_num_queries: Any,
+) -> None:
+    payment_plan = ready_for_closure_unsent_payment_plan
+
+    with django_assert_num_queries(13), django_capture_on_commit_callbacks(execute=True):
+        PaymentPlanService(payment_plan).close(closure_comment="Comment", user_id=str(user.pk))
+
+    payment_plan.refresh_from_db()
+    assert payment_plan.status == PaymentPlan.Status.CLOSED
+    mock_notify_vision_closure.assert_not_called()
 
 
 def test_close_rejects_stale_status(user: User, business_area: Any, cycle: ProgramCycle) -> None:

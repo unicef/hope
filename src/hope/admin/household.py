@@ -4,7 +4,6 @@ import re
 from typing import Any, cast
 from uuid import UUID
 
-from admin_cursor_paginator import CursorPaginatorAdmin
 from admin_extra_buttons.decorators import button
 from admin_extra_buttons.mixins import confirm_action
 from adminfilters.autocomplete import LinkedAutoCompleteFilter
@@ -29,6 +28,7 @@ from smart_admin.mixins import FieldsetMixin as SmartFieldsetMixin
 from hope.admin.utils import (
     AutocompleteForeignKeyMixin,
     BusinessAreaForHouseholdCollectionListFilter,
+    FieldPkCursorPaginatorAdmin,
     HOPEModelAdminBase,
     LastSyncDateResetMixin,
     LinkedObjectsManagerMixin,
@@ -318,7 +318,7 @@ class HouseholdAdmin(
     LastSyncDateResetMixin,
     LinkedObjectsManagerMixin,
     SmartFieldsetMixin,
-    CursorPaginatorAdmin,
+    FieldPkCursorPaginatorAdmin,
     HouseholdWithdrawnMixin,
     HOPEModelAdminBase,
     RdiMergeStatusAdminMixin,
@@ -619,35 +619,6 @@ class HouseholdAdmin(
             <p>After this operation household will be erased, all sensitive data will be overwritten.</p>
             <p>This operation cannot be undo.</p>
             """,
-            success_message="Successfully executed",
-        )
-
-    @button(
-        permission=lambda request, household, *args, **kwargs: (
-            is_root(request) and request.user.has_perm("household.logical_delete") and not household.is_removed
-        )
-    )
-    def logical_delete(self, request: HttpRequest, pk: UUID) -> HttpResponseBase | None:
-        household: Household = cast("Household", self.get_queryset(request).get(pk=pk))
-        if request.method == "POST":
-            try:
-                household.delete()
-                self.message_user(
-                    request,
-                    f"Household {household.unicef_id} was soft removed.",
-                    messages.SUCCESS,
-                )
-            except ObjectDoesNotExist as e:
-                self.message_user(request, str(e), messages.ERROR)
-            return HttpResponseRedirect(reverse("admin:household_household_change", args=[pk]))
-        return confirm_action(
-            self,
-            request,
-            self.logical_delete,
-            message="""<h1>Household logical delete</h1>
-                <p>After this operation household will be marked as logical deleted
-                 and will be hidden in the application.</p>
-                """,
             success_message="Successfully executed",
         )
 

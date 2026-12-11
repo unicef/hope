@@ -1,4 +1,5 @@
 from collections.abc import Generator
+import logging
 from typing import Any
 from urllib.parse import unquote
 
@@ -82,6 +83,12 @@ def legacy_approval_without_user() -> Approval:
     return ApprovalFactory(created_by=None)
 
 
+@pytest.fixture
+def legacy_approval_of_nameless_user(request: pytest.FixtureRequest) -> Approval:
+    nameless = UserFactory(first_name="", last_name="", email="nameless@example.com", job_title=request.param)
+    return ApprovalFactory(created_by=nameless)
+
+
 def test_build_actor_snapshot_arrange_ad_title_act_build_assert_name_and_ad_title(
     user: User, ad: responses.RequestsMock
 ) -> None:
@@ -158,6 +165,33 @@ def test_build_actor_snapshot_arrange_token_request_fails_act_build_assert_store
     assert snapshot == ActorSnapshot(name="Jan Kowalski", job_title="Stored Title", job_title_source="USER_RECORD")
 
 
+def test_build_actor_snapshot_arrange_token_request_fails_act_build_assert_error_logged(
+    user: User, ad_token_failure: responses.RequestsMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.ERROR)
+
+    build_actor_snapshot(user)
+
+    assert caplog.record_tuples == [
+        (
+            "hope.apps.account.actor_snapshot",
+            logging.ERROR,
+            f"AD job title lookup failed for user {user.pk}, using the stored job title",
+        )
+    ]
+
+
+def test_build_actor_snapshot_arrange_user_unknown_to_ad_act_build_assert_no_error_logged(
+    user: User, ad: responses.RequestsMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    ad.add(responses.GET, USERS_URL, json={"value": []})
+    caplog.set_level(logging.ERROR)
+
+    build_actor_snapshot(user)
+
+    assert caplog.record_tuples == []
+
+
 @pytest.mark.parametrize(
     ("status", "body"),
     [
@@ -175,12 +209,25 @@ def test_build_actor_snapshot_arrange_ad_lookup_fails_act_build_assert_stored_ti
     assert snapshot == ActorSnapshot(name="Jan Kowalski", job_title="Stored Title", job_title_source="USER_RECORD")
 
 
-def test_build_actor_snapshot_arrange_user_without_names_act_build_assert_empty_name(
+def test_build_actor_snapshot_arrange_user_without_names_act_build_assert_email_as_name(
     nameless_user: User, ad_without_credentials: None
 ) -> None:
     snapshot = build_actor_snapshot(nameless_user)
 
-    assert snapshot == ActorSnapshot(name="", job_title="Stored Title", job_title_source="USER_RECORD")
+    assert snapshot == ActorSnapshot(
+        name="nameless@example.com", job_title="Stored Title", job_title_source="USER_RECORD"
+    )
+
+
+def test_build_actor_snapshot_arrange_ad_reachable_act_build_assert_short_timeouts(
+    user: User, ad: responses.RequestsMock
+) -> None:
+    ad.add(responses.GET, USERS_URL, json={"value": [{"jobTitle": "Programme Officer"}]})
+
+    build_actor_snapshot(user)
+
+    assert ad.calls[0].request.req_kwargs["timeout"] == 5
+    assert ad.calls[1].request.req_kwargs["timeout"] == 5
 
 
 def test_build_actor_snapshot_arrange_no_user_act_build_assert_empty_snapshot() -> None:
@@ -215,6 +262,28 @@ def test_actor_display_arrange_snapshot_act_display_assert_snapshot_name_and_tit
     assert actor_display(snapshot_approval, "created_by") == "Old Name (Old Title)"
 
 
+def test_actor_display_arrange_snapshot_row_reloaded_act_display_assert_no_queries(
+    snapshot_approval: Approval, django_assert_num_queries: Any
+) -> None:
+    snapshot_approval.refresh_from_db()
+
+    with django_assert_num_queries(0):
+        display = actor_display(snapshot_approval, "created_by")
+
+    assert display == "Old Name (Old Title)"
+
+
+def test_actor_display_arrange_legacy_row_reloaded_act_display_assert_one_user_query(
+    legacy_approval: Approval, django_assert_num_queries: Any
+) -> None:
+    legacy_approval.refresh_from_db()
+
+    with django_assert_num_queries(1):
+        display = actor_display(legacy_approval, "created_by")
+
+    assert display == "Jan Kowalski (Stored Title)"
+
+
 def test_actor_display_arrange_snapshot_without_title_act_display_assert_name_only(
     snapshot_approval_without_title: Approval,
 ) -> None:
@@ -229,3 +298,17 @@ def test_actor_display_arrange_legacy_row_without_user_act_display_assert_empty(
     legacy_approval_without_user: Approval,
 ) -> None:
     assert actor_display(legacy_approval_without_user, "created_by") == ""
+
+
+@pytest.mark.parametrize(
+    ("legacy_approval_of_nameless_user", "expected"),
+    [
+        pytest.param("Stored Title", "nameless@example.com (Stored Title)", id="with-job-title"),
+        pytest.param("", "nameless@example.com", id="without-job-title"),
+    ],
+    indirect=["legacy_approval_of_nameless_user"],
+)
+def test_actor_display_arrange_legacy_row_of_nameless_user_act_display_assert_email_as_name(
+    legacy_approval_of_nameless_user: Approval, expected: str
+) -> None:
+    assert actor_display(legacy_approval_of_nameless_user, "created_by") == expected

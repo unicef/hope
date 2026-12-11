@@ -1,8 +1,9 @@
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+from django.utils import timezone as dj_timezone
 from flags.models import FlagState
 import pytest
 
@@ -18,7 +19,7 @@ from hope.contrib.api.serializers.vision import PaymentPlanCallbackRequestSerial
 from hope.contrib.vision.api import VisionAPI, VisionAPIError, VisionAPIMissingCredentialsError
 from hope.contrib.vision.choices import VisionErrorCode, VisionLogEntryType, VisionStatus
 from hope.contrib.vision.services import VisionService
-from hope.models import PaymentPlan
+from hope.models import BusinessArea, PaymentPlan
 
 
 @pytest.fixture(autouse=True)
@@ -65,9 +66,64 @@ def vision_api_payment_plan_factory(db) -> Callable[..., PaymentPlan]:
     return create_payment_plan
 
 
+@pytest.fixture(
+    params=[
+        ("7700410", "FAM"),
+        ("7700430", "INC"),
+        ("7700999", ""),
+        ("", ""),
+        (None, ""),
+    ]
+)
+def payment_plan_with_gl_code(request, vision_api_payment_plan_factory) -> tuple[PaymentPlan, str]:
+    gl_code, expected_code = request.param
+    payment_plan = vision_api_payment_plan_factory()
+    data_collecting_type = payment_plan.program_cycle.program.data_collecting_type
+    if gl_code is None:
+        data_collecting_type.payee_type = None
+        data_collecting_type.save(update_fields=["payee_type"])
+    else:
+        payee_type = data_collecting_type.payee_type
+        payee_type.gl_code = gl_code
+        payee_type.save(update_fields=["gl_code"])
+    return payment_plan, expected_code
+
+
 @pytest.fixture
 def payment_plan_without_exchange_rate(vision_api_payment_plan_factory) -> PaymentPlan:
     return vision_api_payment_plan_factory(exchange_rate=None)
+
+
+@pytest.fixture
+def closure_payment_plan(vision_api_payment_plan_factory) -> PaymentPlan:
+    payment_plan = vision_api_payment_plan_factory(unicef_id="PP-CLOSURE")
+    payment_plan.status = PaymentPlan.Status.CLOSED
+    payment_plan.internal_data = {
+        "vision": {
+            "status": VisionStatus.RELEASED.value,
+            "sent": True,
+            "vision_id": "V12345",
+            "log": [],
+        }
+    }
+    payment_plan.save(update_fields=["status", "internal_data"])
+    return payment_plan
+
+
+@pytest.fixture
+def closed_payment_plan_without_vision_id(vision_api_payment_plan_factory) -> PaymentPlan:
+    payment_plan = vision_api_payment_plan_factory(unicef_id="PP-NO-VISION-ID")
+    payment_plan.status = PaymentPlan.Status.CLOSED
+    payment_plan.internal_data = {"vision": {"sent": True, "status": VisionStatus.RELEASED.value, "log": []}}
+    payment_plan.save(update_fields=["status", "internal_data"])
+    return payment_plan
+
+
+@pytest.fixture(params=[403, 500])
+def non_json_oauth_error_response(request: pytest.FixtureRequest) -> MagicMock:
+    response = MagicMock(status_code=request.param, ok=False, reason="Upstream error", text="<html>error page</html>")
+    response.json.side_effect = ValueError("No JSON")
+    return response
 
 
 @pytest.fixture
@@ -108,7 +164,7 @@ def test_urls_are_built_from_a_base_with_a_trailing_slash() -> None:
 
 def test_ensure_token_skips_when_valid() -> None:
     api = VisionAPI()
-    api._token_expiry = datetime.now() + timedelta(hours=1)
+    api._token_expiry = dj_timezone.now() + timedelta(hours=1)
     with patch.object(api, "_acquire_token") as mock_acquire:
         api._ensure_token()
         mock_acquire.assert_not_called()
@@ -116,7 +172,7 @@ def test_ensure_token_skips_when_valid() -> None:
 
 def test_ensure_token_acquires_when_expired() -> None:
     api = VisionAPI()
-    api._token_expiry = datetime.now() - timedelta(hours=1)
+    api._token_expiry = dj_timezone.now() - timedelta(hours=1)
     with patch.object(api, "_acquire_token") as mock_acquire:
         api._ensure_token()
         mock_acquire.assert_called_once()
@@ -129,37 +185,88 @@ def test_no_auth_header_before_token() -> None:
     )
 
 
-@patch("hope.contrib.vision.api.requests.post")
-def test_acquire_token_sets_bearer(mock_post) -> None:
-    mock_post.return_value = MagicMock(
+def test_acquire_token_sets_bearer() -> None:
+    api = VisionAPI()
+    token_response = MagicMock(
         status_code=200,
+        ok=True,
         json=lambda: {
             "access_token": "oauth-token-123",
             "expires_in": "3600",
         },
     )
-    api = VisionAPI()
-    api._acquire_token()
+    with patch.object(api._client, "post", return_value=token_response) as mock_post:
+        api._acquire_token()
+    # Token acquisition posts to the OAuth endpoint only, never to the Payment Plan endpoint.
+    mock_post.assert_called_once_with(
+        api.token_url,
+        data={
+            "client_id": "test-client",
+            "client_secret": "test-secret",
+            "grant_type": "client_credentials",
+        },
+        timeout=60,
+    )
+    assert mock_post.call_args.args[0] != api.payment_plan_creation_url
     assert api._client.headers["Authorization"] == "Bearer oauth-token-123"
     assert api._token_expiry is not None
+    # Expiry is timezone-aware and shortened by the safety buffer.
+    assert api._token_expiry.tzinfo is not None
+    assert api._token_expiry <= dj_timezone.now() + timedelta(seconds=3600 - 60)
 
 
-@patch("hope.contrib.vision.api.requests.post")
-def test_acquire_token_401_raises_error(mock_post) -> None:
-    mock_post.return_value = MagicMock(
+def test_acquire_token_401_raises_error() -> None:
+    api = VisionAPI()
+    token_response = MagicMock(
         status_code=401,
+        ok=False,
         json=lambda: {"ErrorCode": "401", "Error": "Unauthorized"},
     )
+    with patch.object(api._client, "post", return_value=token_response), pytest.raises(VisionAPIError) as error:
+        api._acquire_token()
+    assert "HTTP 401" in str(error.value)
+
+
+def test_acquire_token_missing_access_token_raises_error() -> None:
     api = VisionAPI()
-    with pytest.raises(VisionAPIError):
+    token_response = MagicMock(status_code=200, ok=True, json=lambda: {"expires_in": 3600})
+    with patch.object(api._client, "post", return_value=token_response), pytest.raises(VisionAPIError):
         api._acquire_token()
 
 
-@patch("hope.contrib.vision.api.requests.post")
-def test_acquire_token_missing_credentials_raises_error(mock_post, settings) -> None:
+def test_acquire_token_non_dict_response_raises_error() -> None:
+    api = VisionAPI()
+    token_response = MagicMock(status_code=200, ok=True, json=lambda: ["token"])
+    with patch.object(api._client, "post", return_value=token_response), pytest.raises(VisionAPIError):
+        api._acquire_token()
+
+
+@pytest.mark.parametrize("expires_in", ["not-a-number", None])
+def test_acquire_token_invalid_expires_in_raises_error(expires_in: str | None) -> None:
+    api = VisionAPI()
+    token_response = MagicMock(
+        status_code=200,
+        ok=True,
+        json=lambda: {"access_token": "oauth-token-123", "expires_in": expires_in},
+    )
+    with patch.object(api._client, "post", return_value=token_response), pytest.raises(VisionAPIError):
+        api._acquire_token()
+
+
+def test_acquire_token_non_json_response_raises_error() -> None:
+    api = VisionAPI()
+    token_response = MagicMock(status_code=200, ok=True, text="<html>not json</html>")
+    token_response.json.side_effect = ValueError("No JSON")
+    with patch.object(api._client, "post", return_value=token_response), pytest.raises(VisionAPIError) as error:
+        api._acquire_token()
+    assert "HTTP 200" in str(error.value)
+    assert "<html>" not in str(error.value)
+
+
+def test_acquire_token_missing_credentials_raises_error(settings) -> None:
     settings.VISION_CLIENT_ID = ""
     api = VisionAPI()
-    with pytest.raises(VisionAPIMissingCredentialsError):
+    with patch.object(api._client, "post") as mock_post, pytest.raises(VisionAPIMissingCredentialsError):
         api._acquire_token()
     mock_post.assert_not_called()
 
@@ -210,8 +317,66 @@ def test_send_payment_plan(mock_post, mock_acquire_token, vision_api_payment_pla
             "authAmtUsd": "10000.00",
             "exchangeRate": "1.25000000",
             "headVendor": "Head Vendor Name",
+            "glCode": "FAM",
         },
     )
+
+
+@pytest.fixture
+def office_payment_plan(vision_api_payment_plan_factory) -> PaymentPlan:
+    payment_plan = vision_api_payment_plan_factory()
+    parent_business_area = BusinessAreaFactory(code="FI00")
+    office = payment_plan.business_area
+    office.parent = parent_business_area
+    office.save(update_fields=["parent"])
+    return payment_plan
+
+
+@pytest.fixture
+def office_payment_plan_with_unsplit_parent(office_payment_plan: PaymentPlan) -> PaymentPlan:
+    parent_business_area = office_payment_plan.business_area.parent
+    assert parent_business_area is not None
+    BusinessArea.objects.filter(pk=parent_business_area.pk).update(is_split=False)
+    parent_business_area.refresh_from_db(fields=["is_split"])
+    return office_payment_plan
+
+
+def test_payment_plan_payload_uses_office_code_when_parent_is_not_split(
+    office_payment_plan_with_unsplit_parent: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    with django_assert_num_queries(0):
+        payload = PaymentPlanPayloadSerializer(office_payment_plan_with_unsplit_parent).data
+
+    assert payload["businessArea"] == "FI01"
+
+
+@patch("hope.contrib.vision.api.VisionAPI._acquire_token")
+@patch("hope.contrib.vision.api.VisionAPI._post")
+def test_send_payment_plan_from_office_uses_parent_business_area(
+    mock_post,
+    mock_acquire_token,
+    office_payment_plan,
+) -> None:
+    mock_post.return_value = ({"status": "ok"}, 200)
+
+    VisionAPI().send_payment_plan(office_payment_plan)
+
+    assert mock_post.call_args.args[1]["businessArea"] == "FI00"
+
+
+@patch("hope.contrib.vision.api.VisionAPI._acquire_token")
+@patch("hope.contrib.vision.api.VisionAPI._post")
+def test_notify_payment_plan_status_from_office_uses_parent_business_area(
+    mock_post,
+    mock_acquire_token,
+    office_payment_plan,
+) -> None:
+    mock_post.return_value = ({"status": "ok"}, 200)
+
+    VisionAPI().notify_payment_plan_status(office_payment_plan, "REJECTED")
+
+    assert mock_post.call_args.args[1]["businessArea"] == "FI00"
 
 
 def test_payment_plan_payload_includes_null_exchange_rate(
@@ -222,6 +387,18 @@ def test_payment_plan_payload_includes_null_exchange_rate(
         payload = PaymentPlanPayloadSerializer(payment_plan_without_exchange_rate).data
 
     assert payload["exchangeRate"] is None
+
+
+def test_payment_plan_payload_maps_gl_code(
+    payment_plan_with_gl_code: tuple[PaymentPlan, str],
+    django_assert_num_queries,
+) -> None:
+    payment_plan, expected_code = payment_plan_with_gl_code
+
+    with django_assert_num_queries(0):
+        payload = PaymentPlanPayloadSerializer(payment_plan).data
+
+    assert payload["glCode"] == expected_code
 
 
 @patch("hope.contrib.vision.api.VisionAPI._acquire_token")
@@ -251,6 +428,7 @@ def test_send_payment_plan_with_different_currency(
             "authAmtUsd": "10000.00",
             "exchangeRate": "1.25000000",
             "headVendor": "Head Vendor Name",
+            "glCode": "FAM",
         },
     )
 
@@ -425,6 +603,125 @@ def test_notify_payment_plan_status_logs_api_error(
 
 @patch("hope.contrib.vision.api.VisionAPI._acquire_token")
 @patch("hope.contrib.vision.api.VisionAPI._post")
+def test_notify_payment_plan_closure_posts_reconciliation_to_payment_plan_endpoint(
+    mock_post,
+    mock_acquire_token,
+    closure_payment_plan: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    mock_post.return_value = ({"status": "ok"}, 200)
+    closure_date = datetime(2026, 11, 9, 10, 30, tzinfo=timezone.utc)
+
+    with django_assert_num_queries(4):
+        response = VisionAPI().notify_payment_plan_closure(
+            closure_payment_plan,
+            total_amount_reconciled=Decimal("8500.50"),
+            closure_date=closure_date,
+        )
+
+    closure_payment_plan.refresh_from_db(fields=["internal_data"])
+    assert response == {"status": "ok"}
+    assert mock_post.call_args.args[0] == "https://test.example.com/ps/ezcash/PaymentPlan"
+    assert mock_post.call_args.args[1] == {
+        "businessArea": "FI01",
+        "vendorNumber": "V100004",
+        "payplanSno": "PP-CLOSURE",
+        "payplanDesc": "Monthly payment plan testing the content length",
+        "currency": "USD",
+        "authAmt": "10000.00",
+        "authAmtUsd": "10000.00",
+        "exchangeRate": "1.25000000",
+        "headVendor": "Head Vendor Name",
+        "glCode": "FAM",
+        "visionPayplanSno": "V12345",
+        "reconAmt": "8500.50",
+        "reconDate": "20261109",
+    }
+    assert closure_payment_plan.vision_status == VisionStatus.RELEASED.value
+    entry = closure_payment_plan.vision_data["log"][0]
+    assert entry["type"] == VisionLogEntryType.CLOSURE_NOTIFICATION.value
+    # The response is persisted in the plan's internal_data vision log, not just returned.
+    assert entry["response"] == {"status": "ok"}
+    assert entry["payload"] == mock_post.call_args.args[1]
+
+
+@patch("hope.contrib.vision.api.VisionAPI._acquire_token")
+@patch("hope.contrib.vision.api.VisionAPI._post")
+def test_notify_payment_plan_closure_saves_error_response_in_internal_data(
+    mock_post,
+    mock_acquire_token,
+    closure_payment_plan: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    mock_post.side_effect = BaseAPI.APIError("closure endpoint failed")
+
+    with django_assert_num_queries(4), pytest.raises(VisionAPIError, match="closure endpoint failed"):
+        VisionAPI().notify_payment_plan_closure(
+            closure_payment_plan,
+            total_amount_reconciled=Decimal("8500.50"),
+            closure_date=datetime(2026, 11, 9, 10, 30, tzinfo=timezone.utc),
+        )
+
+    closure_payment_plan.refresh_from_db(fields=["internal_data"])
+    entry = closure_payment_plan.vision_data["log"][0]
+    assert entry["type"] == VisionLogEntryType.CLOSURE_NOTIFICATION.value
+    assert entry["response"] == {"error": "closure endpoint failed"}
+    assert entry["payload"] == mock_post.call_args.args[1]
+    assert entry["payload"]["payplanSno"] == "PP-CLOSURE"
+    # A failed closure notification must not change the Vision workflow status.
+    assert closure_payment_plan.vision_status == VisionStatus.RELEASED.value
+
+
+@patch("hope.contrib.vision.api.VisionAPI._acquire_token")
+@patch("hope.contrib.vision.api.VisionAPI._post")
+def test_notify_payment_plan_closure_without_vision_id_sends_empty_value(
+    mock_post,
+    mock_acquire_token,
+    closed_payment_plan_without_vision_id: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    mock_post.return_value = ({"status": "ok"}, 200)
+    with django_assert_num_queries(4):
+        VisionAPI().notify_payment_plan_closure(
+            closed_payment_plan_without_vision_id,
+            total_amount_reconciled=Decimal("8500.50"),
+            closure_date=datetime(2026, 11, 9, 10, 30, tzinfo=timezone.utc),
+        )
+    assert mock_post.call_args.args[1]["visionPayplanSno"] == ""
+    closed_payment_plan_without_vision_id.refresh_from_db(fields=["internal_data"])
+    entry = closed_payment_plan_without_vision_id.vision_data["log"][0]
+    assert entry["type"] == VisionLogEntryType.CLOSURE_NOTIFICATION.value
+
+
+def test_notify_payment_plan_closure_logs_non_json_oauth_error(
+    non_json_oauth_error_response: MagicMock,
+    closed_payment_plan_without_vision_id: PaymentPlan,
+    django_assert_num_queries,
+) -> None:
+    api = VisionAPI()
+    with (
+        patch.object(api._client, "post", return_value=non_json_oauth_error_response) as mock_post,
+        django_assert_num_queries(4),
+        pytest.raises(VisionAPIError) as error,
+    ):
+        api.notify_payment_plan_closure(
+            closed_payment_plan_without_vision_id,
+            total_amount_reconciled=Decimal("8500.50"),
+            closure_date=datetime(2026, 11, 9, 10, 30, tzinfo=timezone.utc),
+        )
+
+    mock_post.assert_called_once()
+    assert mock_post.call_args.args[0] == api.token_url
+    closed_payment_plan_without_vision_id.refresh_from_db(fields=["internal_data"])
+    entry = closed_payment_plan_without_vision_id.vision_data["log"][0]
+    assert entry["type"] == VisionLogEntryType.CLOSURE_NOTIFICATION.value
+    assert f"HTTP {non_json_oauth_error_response.status_code}" in entry["response"]["error"]
+    assert "<html>" not in entry["response"]["error"]
+    assert entry["response"]["error"] == str(error.value)
+
+
+@patch("hope.contrib.vision.api.VisionAPI._acquire_token")
+@patch("hope.contrib.vision.api.VisionAPI._post")
 def test_send_payment_plan_already_sent_raises_error(
     mock_post,
     mock_acquire_token,
@@ -547,7 +844,7 @@ def test_callback_view_empty_status_does_not_confirm_plan_creation(mock_get, moc
     }
     vision_data = mock_pp.internal_data["vision"]
     assert vision_data["sent"] is True
-    assert vision_data["vision_id"] == "00000110"
+    assert "vision_id" not in vision_data
     assert vision_data["status"] == VisionStatus.CALLBACK_FAILED.value
     assert vision_data["error_code"] == VisionErrorCode.VISION_STATUS_FAILED.value
     entry = vision_data["log"][0]
@@ -598,7 +895,6 @@ def test_callback_view_success_with_fc_numbers(mock_get, mock_release_actor_snap
 
     view = PaymentPlanCallbackView.as_view()
     with patch("hope.contrib.vision.views.VisionService.process_callback") as mock_process_callback:
-        mock_process_callback.return_value = False
         response = view(request)
 
     assert response.status_code == 200
@@ -814,7 +1110,7 @@ def test_callback_view_non_success_status(mock_get, mock_log_entry) -> None:
     assert entry["payload"]["payplanSno"] == "PP043"
     assert entry["payload"]["error_message"] == "something went wrong"
     assert entry["response"]["status"] == "OK"
-    assert mock_pp.internal_data["vision"]["vision_id"] == "00000062"
+    assert "vision_id" not in mock_pp.internal_data["vision"]
     assert mock_pp.internal_data["vision"]["sent"] is True
     assert mock_pp.internal_data["vision"]["status"] == "CALLBACK_FAILED"
     assert mock_pp.internal_data["vision"]["error_code"] == "VISION_STATUS_FAILED"
@@ -874,35 +1170,16 @@ def test_callback_view_missing_payplan_sno(mock_get, mock_log_entry) -> None:
     mock_get.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("vision_data", "expected_message"),
-    [
-        ({"status": VisionStatus.FC_NOT_FOUND.value}, "FC not found"),
-        ({"error_code": "FC_AMBIGUOUS"}, "Multiple FC headers found"),
-        ({"error_code": "FC_CONFLICT"}, "FC assignment conflict"),
-        ({}, "FC assignment failed"),
-    ],
-)
-def test_callback_view_fc_failure_message(vision_data, expected_message, django_assert_num_queries) -> None:
-    from hope.contrib.vision.views import PaymentPlanCallbackView
-
-    payment_plan = PaymentPlan(internal_data={"vision": vision_data})
-
-    with django_assert_num_queries(0):
-        message = PaymentPlanCallbackView._fc_failure_message(payment_plan)
-
-    assert message == expected_message
-
-
+@pytest.mark.parametrize("vision_result", ["SUCCESS", "FC CREATE"])
 @patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
 def test_release_actor_snapshot_arrange_success_with_fc_act_build_assert_creator_snapshot_from_ad(
-    mock_graph, callback_payment_plan: PaymentPlan
+    mock_graph, callback_payment_plan: PaymentPlan, vision_result: str
 ) -> None:
     from hope.contrib.vision.views import PaymentPlanCallbackView
 
     mock_graph.return_value.get_user_data.return_value = {"jobTitle": "Finance Officer"}
     serializer = PaymentPlanCallbackRequestSerializer(
-        data={"payplanSno": "PP044", "vision_payplanSno": "00000063", "status": "SUCCESS", "fc_numbers": ["FC123"]}
+        data={"payplanSno": "PP044", "vision_payplanSno": "00000063", "status": vision_result, "fc_numbers": ["FC123"]}
     )
     serializer.is_valid()
 
@@ -915,8 +1192,10 @@ def test_release_actor_snapshot_arrange_success_with_fc_act_build_assert_creator
     "payload",
     [
         pytest.param({"payplanSno": "PP044", "status": "SUCCESS", "fc_numbers": []}, id="creation_acknowledgement"),
+        pytest.param({"payplanSno": "PP044", "status": "FC CREATE", "fc_numbers": []}, id="fc_create_without_numbers"),
         pytest.param({"payplanSno": "PP044", "status": "FAILED", "fc_numbers": ["FC123"]}, id="failure"),
         pytest.param({"payplanSno": "PP-MISSING", "status": "SUCCESS", "fc_numbers": ["FC123"]}, id="unknown_plan"),
+        pytest.param({"payplanSno": "PP044", "status": "SUCCESS", "fc_numbers": ["FC123"]}, id="missing_vision_id"),
     ],
 )
 @patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
