@@ -177,11 +177,24 @@ class BiographicDeduplicationEngineService:
         self.api = DeduplicationEngineAPI()
 
     def parse_findings(self, findings: list[dict]) -> list[BiographicHDEFinding]:
-        return [
-            BiographicHDEFinding(**kwargs, proximity_to_score=finding["proximity_to_score"])
-            for finding in findings
-            if (kwargs := _hde_finding_kwargs(finding)) is not None
-        ]
+        # Biographic findings are flat (`reference_pk` matched `matched_reference_pk`) and directional:
+        # a pair arrives once from each side, and `bulk_add_pairs` stores it once.
+        hde_findings = []
+        for finding in findings:
+            first = finding.get("reference_pk") or None
+            second = finding.get("matched_reference_pk") or None
+            if not (first and second):
+                logger.warning("Dedup Engine biographic finding without both reference_pks, skipped")
+                continue
+            hde_findings.append(
+                BiographicHDEFinding(
+                    score=finding["score"],
+                    first=str(first),
+                    second=str(second),
+                    proximity_to_score=finding["proximity_to_score"],
+                )
+            )
+        return hde_findings
 
     def store_biographic_similarity_pairs(
         self,
@@ -190,8 +203,8 @@ class BiographicDeduplicationEngineService:
     ) -> None:
         BiographicDedupeSimilarityPair.bulk_add_pairs(program, hde_findings, id_field_name="country_workspace_id")
 
-    def get_rdi_biographic_findings(self, rdi_country_workspace_id: str) -> list[dict]:
-        return self.api.get_rdi_biographic_findings(rdi_country_workspace_id)
+    def get_rdi_biographic_findings(self, dataset_id: str) -> list[dict]:
+        return self.api.get_rdi_biographic_findings(dataset_id)
 
     def store_biographic_deduplication_statistics(self, rdi: RegistrationDataImport) -> None:
         # Setup
