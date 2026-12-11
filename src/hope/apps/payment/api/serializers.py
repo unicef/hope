@@ -1076,7 +1076,7 @@ class PaymentPlanDetailSerializer(AdminUrlSerializerMixin, PaymentPlanListSerial
     def get_closed_by(obj: PaymentPlan) -> str | None:
         if not obj.closed_by_id:
             return None
-        return f"{obj.closed_by.first_name} {obj.closed_by.last_name}"
+        return actor_display(obj, "closed_by")
 
     def _resolve_unore_exchange_rate(self, obj: PaymentPlan) -> tuple[float | None, bool]:
         """Fetch the UNORE rate once, returning (rate, unavailable)."""

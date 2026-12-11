@@ -2673,7 +2673,7 @@ def test_close_queues_vision_closure_notification_when_sent_to_vision(
 ) -> None:
     payment_plan = ready_for_closure_sent_to_vision_payment_plan
 
-    with django_assert_num_queries(13), django_capture_on_commit_callbacks(execute=True):
+    with django_assert_num_queries(14), django_capture_on_commit_callbacks(execute=True):
         PaymentPlanService(payment_plan).close(closure_comment="Comment", user_id=str(user.pk))
 
     payment_plan.refresh_from_db()
@@ -2691,7 +2691,7 @@ def test_close_does_not_queue_vision_closure_notification_when_not_sent_to_visio
 ) -> None:
     payment_plan = ready_for_closure_unsent_payment_plan
 
-    with django_assert_num_queries(13), django_capture_on_commit_callbacks(execute=True):
+    with django_assert_num_queries(14), django_capture_on_commit_callbacks(execute=True):
         PaymentPlanService(payment_plan).close(closure_comment="Comment", user_id=str(user.pk))
 
     payment_plan.refresh_from_db()
@@ -2711,6 +2711,36 @@ def test_close_rejects_stale_status(user: User, business_area: Any, cycle: Progr
         PaymentPlanService(payment_plan).close(closure_comment="Comment", user_id=str(user.pk))
 
     assert "Close Payment Plan is possible only within Status READY_FOR_CLOSURE" in str(error.value)
+
+
+def test_close_arrange_ad_title_act_close_assert_closer_name_and_ad_title_stored(
+    ready_for_closure_unsent_payment_plan: PaymentPlan,
+    approver: User,
+    ad_user_lookup: Any,
+) -> None:
+    PaymentPlanService(ready_for_closure_unsent_payment_plan).close(closure_comment="Comment", user_id=str(approver.pk))
+
+    payment_plan = PaymentPlan.objects.get(pk=ready_for_closure_unsent_payment_plan.pk)
+    assert payment_plan.status == PaymentPlan.Status.CLOSED
+    assert payment_plan.closed_by == approver
+    assert payment_plan.closed_by_name == "Jan Kowalski"
+    assert payment_plan.closed_by_job_title == "Programme Officer"
+    assert payment_plan.closed_by_job_title_source == "AD"
+    assert ad_user_lookup.call_count == 1
+
+
+def test_close_arrange_ad_unavailable_act_close_assert_plan_closed_with_stored_title(
+    ready_for_closure_unsent_payment_plan: PaymentPlan,
+    approver: User,
+    ad_token_failure: requests_mock_lib.Mocker,
+) -> None:
+    PaymentPlanService(ready_for_closure_unsent_payment_plan).close(closure_comment="Comment", user_id=str(approver.pk))
+
+    payment_plan = PaymentPlan.objects.get(pk=ready_for_closure_unsent_payment_plan.pk)
+    assert payment_plan.status == PaymentPlan.Status.CLOSED
+    assert payment_plan.closed_by_name == "Jan Kowalski"
+    assert payment_plan.closed_by_job_title == "Stored Title"
+    assert payment_plan.closed_by_job_title_source == "USER_RECORD"
 
 
 def test_acceptance_process_rejects_stale_status(user: User, business_area: Any, cycle: ProgramCycle) -> None:

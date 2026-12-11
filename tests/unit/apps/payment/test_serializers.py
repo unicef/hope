@@ -275,6 +275,19 @@ def snapshot_approval_process_context(business_area: Any, user: Any) -> dict[str
 
 
 @pytest.fixture
+def closed_payment_plan_with_snapshot(business_area: Any, user: Any) -> PaymentPlan:
+    return PaymentPlanFactory(
+        created_by=user,
+        program_cycle=ProgramCycleFactory(program=ProgramFactory(business_area=business_area)),
+        status=PaymentPlan.Status.CLOSED,
+        closed_by=user,
+        closed_by_name="Old Name",
+        closed_by_job_title="Old Title",
+        closed_by_job_title_source="AD",
+    )
+
+
+@pytest.fixture
 def volume_by_delivery_context(business_area: Any, user: Any) -> dict[str, Any]:
     program = ProgramFactory(business_area=business_area)
     payment_plan = PaymentPlanFactory(
@@ -768,6 +781,19 @@ def test_approval_process_serializer_arrange_user_renamed_after_snapshot_act_ser
     assert data["sent_for_finance_release_by"] == "New Name (New Title)"
     assert data["actions"]["approval"][0]["info"] == "Approved by Old Name (Old Title)"
     assert data["actions"]["authorization"][0]["info"] == "Authorized by Old Name"
+
+
+def test_payment_plan_detail_serializer_arrange_user_renamed_after_close_act_get_closed_by_assert_snapshot_shown(
+    closed_payment_plan_with_snapshot: PaymentPlan, user: Any
+) -> None:
+    user.first_name = "New"
+    user.last_name = "Name"
+    user.job_title = "New Title"
+    user.save(update_fields=["first_name", "last_name", "job_title"])
+
+    closed_by = PaymentPlanDetailSerializer.get_closed_by(closed_payment_plan_with_snapshot)
+
+    assert closed_by == "Old Name (Old Title)"
 
 
 def test_approval_process_serializer_rejected_on(approval_process_context: dict[str, Any]) -> None:
