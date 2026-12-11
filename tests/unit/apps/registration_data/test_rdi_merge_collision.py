@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 import datetime as dt
 from unittest.mock import patch
 
@@ -10,8 +11,10 @@ from extras.test_utils.factories import (
     BiometricDeduplicationEngineSimilarityPairFactory,
     BusinessAreaFactory,
     CountryFactory,
+    DocumentTypeFactory,
     HouseholdFactory,
     IndividualFactory,
+    PendingDocumentFactory,
     PendingHouseholdFactory,
     PendingIndividualFactory,
     ProgramFactory,
@@ -21,12 +24,14 @@ from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.household.const import HOST, MALE, REFUGEE, REMOVED_BY_COLLISION
 from hope.apps.household.documents import get_household_doc, get_individual_doc
 from hope.apps.household.services.index_management import rebuild_program_indexes
+from hope.apps.household.signals import individual_deleted, individual_withdrawn
 from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector
 from hope.apps.registration_data.services.deduplication_engine import DeduplicationEngineService
 from hope.apps.registration_data.tasks.rdi_merge import RdiMergeTask
 from hope.models import (
     BiometricDedupeSimilarityPair,
     BusinessArea,
+    Document,
     Household,
     Individual,
     Program,
@@ -447,29 +452,74 @@ def test_merge_rdi_with_collision(
     assert in_review_rdi in merged_household_obj.extra_rdis.all()
 
 
+@pytest.fixture
+def new_passport_on_incoming_member(
+    program: Program, poland: object, pending_household: tuple[Household, Individual]
+) -> Document:
+    return PendingDocumentFactory(
+        individual=pending_household[1],
+        program=program,
+        type=DocumentTypeFactory(key="passport", is_identity_document=True),
+        country=poland,
+        document_number="NEW-PASSPORT-1",
+        status=Document.STATUS_PENDING,
+    )
+
+
+def test_merge_rdi_with_collision_deduplicates_document_moved_onto_collided_member(
+    program: Program,
+    merged_household: tuple[Household, tuple[Individual, Individual]],
+    in_review_rdi: RegistrationDataImport,
+    new_passport_on_incoming_member: Document,
+) -> None:
+    program.collision_detector = IdentificationKeyCollisionDetector
+    program.save(update_fields=["collision_detector"])
+
+    RdiMergeTask().execute(str(in_review_rdi.id))
+
+    document = Document.objects.get(pk=new_passport_on_incoming_member.pk)
+    assert document.individual == merged_household[1][1]
+    assert document.status == Document.STATUS_VALID
+
+
+@pytest.fixture
+def individual_deleted_calls() -> Iterator[list]:
+    calls = []
+
+    def receiver(sender: object, instance: Individual, **kwargs: object) -> None:
+        calls.append(instance)
+
+    individual_deleted.connect(receiver, weak=False)
+    yield calls
+    individual_deleted.disconnect(receiver)
+
+
+@pytest.fixture
+def individual_withdrawn_calls() -> Iterator[list]:
+    calls = []
+
+    def receiver(sender: object, instance: Individual, **kwargs: object) -> None:
+        calls.append(instance)
+
+    individual_withdrawn.connect(receiver, weak=False)
+    yield calls
+    individual_withdrawn.disconnect(receiver)
+
+
 def test_merge_rdi_with_collision_does_not_send_individual_deleted_signal(
     program: Program,
     pending_household: tuple[Household, Individual],
     merged_household: tuple[Household, tuple[Individual, Individual]],
     in_review_rdi: RegistrationDataImport,
+    individual_deleted_calls: list,
 ) -> None:
     """Dropping the pending source rows must not send individual_deleted per member (adjust_program_size job each)."""
-    from hope.apps.household.signals import individual_deleted
-    from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector
-    from hope.apps.registration_data.tasks.rdi_merge import RdiMergeTask
-
     program.collision_detector = IdentificationKeyCollisionDetector
     program.save(update_fields=["collision_detector"])
 
-    signal_calls = []
-    individual_deleted.connect(lambda sender, instance, **kwargs: signal_calls.append(instance))
+    RdiMergeTask().execute(str(in_review_rdi.id))
 
-    try:
-        RdiMergeTask().execute(str(in_review_rdi.id))
-    finally:
-        individual_deleted.disconnect()
-
-    assert signal_calls == []
+    assert individual_deleted_calls == []
 
 
 def test_merge_rdi_with_collision_does_not_send_individual_withdrawn_signal(
@@ -477,31 +527,19 @@ def test_merge_rdi_with_collision_does_not_send_individual_withdrawn_signal(
     pending_household: tuple[Household, Individual],
     merged_household: tuple[Household, tuple[Individual, Individual]],
     in_review_rdi: RegistrationDataImport,
+    individual_withdrawn_calls: list,
 ) -> None:
     """Collision processing must not send individual_withdrawn signal per withdrawn individual.
 
     The rdi_merged signal at the end already triggers adjust_program_size once.
     Sending individual_withdrawn during collisions would spam N redundant tasks.
     """
-    from hope.apps.household.signals import individual_withdrawn
-    from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector
-    from hope.apps.registration_data.tasks.rdi_merge import RdiMergeTask
-
     program.collision_detector = IdentificationKeyCollisionDetector
     program.save(update_fields=["collision_detector"])
 
-    signal_calls = []
-    individual_withdrawn.connect(lambda sender, instance, **kwargs: signal_calls.append(instance))
+    RdiMergeTask().execute(str(in_review_rdi.id))
 
-    try:
-        task = RdiMergeTask()
-        task.execute(str(in_review_rdi.id))
-    finally:
-        individual_withdrawn.disconnect()
-
-    assert signal_calls == [], (
-        f"individual_withdrawn should not fire during collision merge, but fired {len(signal_calls)} time(s)"
-    )
+    assert individual_withdrawn_calls == []
 
 
 def test_merge_schedules_recalculation_for_collided_households(
