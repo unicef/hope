@@ -298,11 +298,12 @@ class RdiMergeTask:
         self, obj_hct: RegistrationDataImport, individuals_to_merge_ids: list, collided_ids: list
     ) -> None:
         """Screen the merged individuals and the members of households a collision updated."""
-        check_against_sanction_list_pre_merge(
-            program_id=obj_hct.program.id,
-            registration_data_import=obj_hct,
-            individuals_ids=individuals_to_merge_ids,
-        )
+        if individuals_to_merge_ids:
+            check_against_sanction_list_pre_merge(
+                program_id=obj_hct.program.id,
+                registration_data_import=obj_hct,
+                individuals_ids=individuals_to_merge_ids,
+            )
         collided_individuals_ids = list(
             Individual.objects.filter(household_id__in=collided_ids).values_list("id", flat=True)
         )

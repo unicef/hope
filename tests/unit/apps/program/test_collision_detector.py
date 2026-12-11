@@ -9,6 +9,7 @@ from extras.test_utils.factories import (
     BusinessAreaFactory,
     DocumentFactory,
     DocumentTypeFactory,
+    FlexibleAttributeForPDUFactory,
     HouseholdFactory,
     IndividualFactory,
     PendingDocumentFactory,
@@ -37,6 +38,7 @@ from hope.models import (
     Currency,
     Document,
     DocumentType,
+    FlexibleAttribute,
     Household,
     Individual,
     IndividualIdentity,
@@ -1411,3 +1413,49 @@ def test_abstract_detector_requires_subclass_to_find_individual_collisions(
         detector.find_incoming_individual_collisions_with_population_individuals(
             Household.all_objects.filter(pk=source_household[0].pk)
         )
+
+
+@pytest.fixture
+def weight_pdu_field(program: Program) -> FlexibleAttribute:
+    return FlexibleAttributeForPDUFactory(label="Weight", program=program)
+
+
+@pytest.fixture
+def merge_destination_individual_with_collected_pdu_round(
+    merge_destination_individual: Individual, weight_pdu_field: FlexibleAttribute
+) -> Individual:
+    merge_destination_individual.flex_fields = {
+        "muac": 10,
+        weight_pdu_field.name: {"1": {"value": "70", "collection_date": "2026-01-15"}},
+    }
+    merge_destination_individual.save(update_fields=["flex_fields"])
+    return merge_destination_individual
+
+
+@pytest.fixture
+def source_individual_with_pdu_placeholder(
+    source_household: tuple[Household, Individual], weight_pdu_field: FlexibleAttribute
+) -> Individual:
+    individual = source_household[1]
+    individual.flex_fields = {"muac": 0, weight_pdu_field.name: {"1": {"value": None}}}
+    individual.save(update_fields=["flex_fields"])
+    return individual
+
+
+def test_update_individual_keeps_collected_pdu_rounds_and_replaces_other_flex_fields(
+    merge_destination_individual_with_collected_pdu_round: Individual,
+    source_individual_with_pdu_placeholder: Individual,
+    weight_pdu_field: FlexibleAttribute,
+    program: Program,
+) -> None:
+    detector = IdentificationKeyCollisionDetector(program)
+
+    detector._update_individual(
+        merge_destination_individual_with_collected_pdu_round, source_individual_with_pdu_placeholder
+    )
+
+    merge_destination_individual_with_collected_pdu_round.refresh_from_db()
+    assert merge_destination_individual_with_collected_pdu_round.flex_fields == {
+        "muac": 0,
+        weight_pdu_field.name: {"1": {"value": "70", "collection_date": "2026-01-15"}},
+    }

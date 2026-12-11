@@ -444,6 +444,94 @@ def test_merge_with_collision_flags_population_individual_updated_to_sanctioned_
     ).exists()
 
 
+@pytest.fixture
+def sanctioned_individual_outside_collision(business_area, collision_program):
+    merged_rdi = RegistrationDataImportFactory(
+        business_area=business_area,
+        program=collision_program,
+        status=RegistrationDataImport.MERGED,
+    )
+    individual = IndividualFactory(
+        full_name="Alias Name2",
+        given_name="Alias",
+        family_name="Name2",
+        middle_name="",
+        birth_date=date(1922, 4, 11),
+        relationship=HEAD,
+        identification_key="IND-KEY-2",
+        rdi_merge_status=MergeStatusModel.MERGED,
+        registration_data_import=merged_rdi,
+        business_area=business_area,
+        program=collision_program,
+        household=None,
+    )
+    household = HouseholdFactory(
+        identification_key="HH-KEY-2",
+        rdi_merge_status=MergeStatusModel.MERGED,
+        registration_data_import=merged_rdi,
+        business_area=business_area,
+        program=collision_program,
+        head_of_household=individual,
+        create_role=False,
+    )
+    individual.household = household
+    individual.save(update_fields=["household"])
+    return individual
+
+
+@pytest.fixture
+def incoming_rdi_with_only_colliding_households(business_area, collision_program):
+    rdi = RegistrationDataImportFactory(
+        business_area=business_area,
+        program=collision_program,
+        status=RegistrationDataImport.IN_REVIEW,
+        screen_beneficiary=True,
+    )
+    pending_head = PendingIndividualFactory(
+        full_name="Clean Person",
+        birth_date=date(1990, 1, 1),
+        relationship=HEAD,
+        identification_key="IND-KEY-1",
+        registration_data_import=rdi,
+        business_area=business_area,
+        program=collision_program,
+        household=None,
+    )
+    pending_household = PendingHouseholdFactory(
+        identification_key="HH-KEY-1",
+        registration_data_import=rdi,
+        business_area=business_area,
+        program=collision_program,
+        head_of_household=pending_head,
+        create_role=False,
+    )
+    pending_head.household = pending_household
+    pending_head.save(update_fields=["household"])
+    return rdi
+
+
+@override_config(SANCTION_LIST_MATCH_SCORE=3.5)
+@override_config(IS_ELASTICSEARCH_ENABLED=True)
+def test_merge_with_only_colliding_households_does_not_screen_rest_of_programme(
+    collision_program,
+    population_individual,
+    sanctioned_individual_outside_collision,
+    incoming_rdi_with_only_colliding_households,
+    django_capture_on_commit_callbacks,
+):
+    """No new individuals to merge must not turn into a full-programme sanction-list scan."""
+    rebuild_program_indexes(str(collision_program.id))
+
+    with django_capture_on_commit_callbacks(execute=True):
+        RdiMergeTask().execute(incoming_rdi_with_only_colliding_households.pk)
+
+    sanctioned_individual_outside_collision.refresh_from_db()
+    assert sanctioned_individual_outside_collision.sanction_list_possible_match is False
+    assert not TicketSystemFlaggingDetails.objects.filter(
+        golden_records_individual=sanctioned_individual_outside_collision
+    ).exists()
+
+
 @override_config(SANCTION_LIST_MATCH_SCORE=3.5)
 @override_config(IS_ELASTICSEARCH_ENABLED=True)
 def test_full_run_with_more_individuals_than_max_terms_count(program, index_with_max_terms_count_1):

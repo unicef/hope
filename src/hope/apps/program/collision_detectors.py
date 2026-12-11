@@ -9,7 +9,14 @@ from django.forms.models import model_to_dict
 from strategy_field.registry import Registry
 
 from hope.apps.household.const import REMOVED_BY_COLLISION
-from hope.models import BiometricDedupeSimilarityPair, Document, Household, Individual, IndividualRoleInHousehold
+from hope.models import (
+    BiometricDedupeSimilarityPair,
+    Document,
+    FlexibleAttribute,
+    Household,
+    Individual,
+    IndividualRoleInHousehold,
+)
 
 if TYPE_CHECKING:
     from hope.models import Program
@@ -20,9 +27,19 @@ logger = logging.getLogger(__name__)
 class AbstractCollisionDetector:
     def __init__(self, context: "Program"):
         self.program = context
-        # pairs recreated against a destination, which keeps its own registration_data_import,
-        # so the merge cannot find them through the incoming RDI's individuals
         self.moved_biometric_pair_ids: list[int] = []
+        self._pdu_field_names: set[str] | None = None
+
+    @property
+    def pdu_field_names(self) -> set[str]:
+        """Names of the programme's PDU flex fields, loaded once per detector."""
+        if self._pdu_field_names is None:
+            self._pdu_field_names = set(
+                FlexibleAttribute.objects.filter(program=self.program, type=FlexibleAttribute.PDU).values_list(
+                    "name", flat=True
+                )
+            )
+        return self._pdu_field_names
 
     def detect_collision(self, household: Household) -> str | None:
         raise NotImplementedError("Subclasses should implement this method")  # pragma: no cover
@@ -166,6 +183,7 @@ class AbstractCollisionDetector:
             "sanction_list_confirmed_match",
         }
         data = self._get_update_data(individual_source, exclude)
+        self._keep_pdu_values(individual_destination, data)
         self._record_replaced_ids_in_internal_data(
             individual_destination, data, ("country_workspace_id", "originating_id")
         )
@@ -177,6 +195,18 @@ class AbstractCollisionDetector:
         # one Collector pass, whereas deleting here would run the Collector (~30 queries) once per member.
         Individual.all_objects.filter(pk=individual_source.pk).update(country_workspace_id=None, originating_id=None)
         Individual.objects.filter(pk=individual_destination.pk).update(**data)
+
+    def _keep_pdu_values(self, destination: Individual, data: dict[str, Any]) -> None:
+        """Keep the PDU rounds already collected for the destination.
+
+        A registration never carries PDU values, only the {"value": None} placeholders, so copying the
+        incoming flex_fields as a whole would erase the collected rounds. Other flex fields are replaced.
+        """
+        destination_flex_fields = destination.flex_fields or {}
+        data["flex_fields"] = {
+            **(data.get("flex_fields") or {}),
+            **{name: value for name, value in destination_flex_fields.items() if name in self.pdu_field_names},
+        }
 
     def _update_biometric_pairs(self, individual_destination: Individual, individual_source: Individual) -> None:
         """Reassign biometric deduplication pairs.
