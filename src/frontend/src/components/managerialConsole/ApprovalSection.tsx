@@ -212,7 +212,10 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
           </TableHead>
           <TableBody>
             {sortedRows.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow
+                key={row.id}
+                data-cy={`row-approval-${row.unicefId}`}
+              >
                 <TableCell padding="checkbox">
                   <Checkbox
                     data-cy="select-approval"

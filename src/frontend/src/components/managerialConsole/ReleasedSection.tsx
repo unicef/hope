@@ -153,7 +153,10 @@ export const ReleasedSection: FC<ReleasedSectionProps> = ({ releasedData }) => {
             </TableHead>
             <TableBody>
               {sortedRows.map((row) => (
-                <TableRow key={row.id}>
+                <TableRow
+                  key={row.id}
+                  data-cy={`row-released-${row.unicefId}`}
+                >
                   {columns.map((column) => (
                     <TableCell
                       key={column.field}
