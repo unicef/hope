@@ -1,23 +1,54 @@
+from collections.abc import Iterable
+import logging
 from typing import TYPE_CHECKING, Any
 
 from django.db import models
+from django.db.models import Q, QuerySet
 from django.db.transaction import atomic
 from django.forms.models import model_to_dict
 from strategy_field.registry import Registry
 
 from hope.apps.household.const import REMOVED_BY_COLLISION
-from hope.models import Household, Individual, IndividualRoleInHousehold
+from hope.models import (
+    BiometricDedupeSimilarityPair,
+    Document,
+    FlexibleAttribute,
+    Household,
+    Individual,
+    IndividualRoleInHousehold,
+)
 
 if TYPE_CHECKING:
     from hope.models import Program
+
+logger = logging.getLogger(__name__)
 
 
 class AbstractCollisionDetector:
     def __init__(self, context: "Program"):
         self.program = context
+        self.moved_biometric_pair_ids: list[int] = []
+        self._pdu_field_names: set[str] | None = None
+
+    @property
+    def pdu_field_names(self) -> set[str]:
+        """Names of the programme's PDU flex fields, loaded once per detector."""
+        if self._pdu_field_names is None:
+            self._pdu_field_names = set(
+                FlexibleAttribute.objects.filter(program=self.program, type=FlexibleAttribute.PDU).values_list(
+                    "name", flat=True
+                )
+            )
+        return self._pdu_field_names
 
     def detect_collision(self, household: Household) -> str | None:
         raise NotImplementedError("Subclasses should implement this method")  # pragma: no cover
+
+    def find_incoming_individual_collisions_with_population_individuals(
+        self, households: QuerySet[Household]
+    ) -> dict[Any, Any]:
+        """Map each incoming member id to the id of the population member it would overwrite, without merging."""
+        raise NotImplementedError("Subclasses should implement this method")
 
     def _update_roles_in_household(self, household_id_destination: str, roles_by_id: dict[int, str]) -> None:
         """Clean Roles.
@@ -113,8 +144,6 @@ class AbstractCollisionDetector:
             "id",
             "pk",
             "unicef_id",
-            "collection_id",
-            "collection",
             "created_at",
             "program_id",
             "individual_collection_id",
@@ -124,8 +153,114 @@ class AbstractCollisionDetector:
             "registration_data_import_id",
             "household",
             "household_id",
+            "is_removed",
+            "removed_date",
+            "updated_at",
+            "last_sync_at",
+            "version",
+            "internal_data",
+            "copied_from",
+            "copied_from_id",
+            "origin_unicef_id",
+            "is_migration_handled",
+            "migrated_at",
+            "imported_individual_id",
+            "withdrawn",
+            "withdrawn_date",
+            "first_registration_date",
+            "age_at_registration",
+            "duplicate",
+            "duplicate_date",
+            "deduplication_golden_record_status",
+            "deduplication_batch_status",
+            "deduplication_golden_record_results",
+            "deduplication_batch_results",
+            "biometric_deduplication_golden_record_status",
+            "biometric_deduplication_batch_status",
+            "biometric_deduplication_golden_record_results",
+            "biometric_deduplication_batch_results",
+            "sanction_list_possible_match",
+            "sanction_list_confirmed_match",
         }
-        self._update_db_instance(individual_source, individual_destination, exclude)
+        data = self._get_update_data(individual_source, exclude)
+        self._keep_pdu_values(individual_destination, data)
+        self._record_replaced_ids_in_internal_data(
+            individual_destination, data, ("country_workspace_id", "originating_id")
+        )
+        self._restore_removed_by_collision(individual_destination, data)
+        self._update_biometric_pairs(individual_destination, individual_source)
+        # The source still holds the country_workspace_id and originating_id the destination takes over,
+        # both unique among live rows, so they are cleared before the copy. The row itself is left for
+        # _update_household: hard-deleting the source household cascades every remaining pending member in
+        # one Collector pass, whereas deleting here would run the Collector (~30 queries) once per member.
+        Individual.all_objects.filter(pk=individual_source.pk).update(country_workspace_id=None, originating_id=None)
+        Individual.objects.filter(pk=individual_destination.pk).update(**data)
+
+    def _keep_pdu_values(self, destination: Individual, data: dict[str, Any]) -> None:
+        """Keep the PDU rounds already collected for the destination.
+
+        A registration never carries PDU values, only the {"value": None} placeholders, so copying the
+        incoming flex_fields as a whole would erase the collected rounds. Other flex fields are replaced.
+        """
+        destination_flex_fields = destination.flex_fields or {}
+        data["flex_fields"] = {
+            **(data.get("flex_fields") or {}),
+            **{name: value for name, value in destination_flex_fields.items() if name in self.pdu_field_names},
+        }
+
+    def _update_biometric_pairs(self, individual_destination: Individual, individual_source: Individual) -> None:
+        """Reassign biometric deduplication pairs.
+
+        Pairs are stored against the pending source before the merge and would be cascade-deleted with it.
+        1. Recreates each source pair with the destination in place of the source
+        2. Skips pairs that would point the destination at itself
+        3. Skips pairs the destination already has, which were adjudicated by an earlier merge
+        4. Records the created pairs in moved_biometric_pair_ids
+        """
+        pairs_with_source = list(
+            BiometricDedupeSimilarityPair.objects.filter(
+                Q(individual1=individual_source) | Q(individual2=individual_source)
+            )
+        )
+        if not pairs_with_source:
+            logger.debug(
+                "Collision %s -> %s: no biometric pairs to move", individual_source.pk, individual_destination.pk
+            )
+            return
+        existing_pairs = set(
+            BiometricDedupeSimilarityPair.objects.filter(
+                Q(individual1=individual_destination) | Q(individual2=individual_destination)
+            ).values_list("individual1_id", "individual2_id")
+        )
+        pairs_with_destination = {}
+        for pair in pairs_with_source:
+            individual1, individual2 = (
+                individual_destination.pk if individual_id == individual_source.pk else individual_id
+                for individual_id in (pair.individual1_id, pair.individual2_id)
+            )
+            if individual1 == individual2:
+                logger.debug("Biometric pair %s skipped: would match %s with itself", pair.pk, individual1)
+                continue
+            key = BiometricDedupeSimilarityPair.order_pair(individual1, individual2)
+            if key in existing_pairs:
+                logger.debug("Biometric pair %s skipped: %s already has this pair", pair.pk, individual_destination.pk)
+                continue
+            pairs_with_destination[key] = BiometricDedupeSimilarityPair(
+                program_id=pair.program_id,
+                individual1_id=key[0],
+                individual2_id=key[1],
+                similarity_score=pair.similarity_score,
+                status_code=pair.status_code,
+            )
+        created = BiometricDedupeSimilarityPair.objects.bulk_create(pairs_with_destination.values())
+        self.moved_biometric_pair_ids.extend(pair.pk for pair in created)
+        logger.debug(
+            "Collision %s -> %s: moved %d of %d biometric pairs",
+            individual_source.pk,
+            individual_destination.pk,
+            len(created),
+            len(pairs_with_source),
+        )
 
     def _update_household(
         self,
@@ -149,43 +284,85 @@ class AbstractCollisionDetector:
             "registration_data_import_id",
             "head_of_household",
             "head_of_household_id",
+            "is_removed",
+            "removed_date",
+            "last_sync_at",
+            "version",
+            "internal_data",
+            "copied_from",
+            "copied_from_id",
+            "origin_unicef_id",
+            "is_migration_handled",
+            "migrated_at",
+            "withdrawn",
+            "withdrawn_date",
+            "first_registration_date",
+            "total_cash_received",
+            "total_cash_received_usd",
+            "storage_obj",
+            "storage_obj_id",
+            "kobo_submission_uuid",
+            "kobo_submission_time",
+            "flex_registrations_record_id",
         }
-        self._update_db_instance(household_source, household_destination, exclude, extra_fields={})
+        data = self._get_update_data(household_source, exclude)
+        self._record_replaced_ids_in_internal_data(household_destination, data, ("originating_id",))
         # need to set None because of protected FK
         household_source.head_of_household = None
         household_source.save()
+        # the source still holds the originating_id the destination takes over,
+        # unique among live rows, so it has to be gone before the copy
         household_source.delete(soft=False)
-        Household.objects.filter(id=household_destination.id).update(head_of_household=head_of_household)
+        Household.objects.filter(id=household_destination.id).update(**data, head_of_household=head_of_household)
 
-    def _update_db_instance(
-        self,
-        source: models.Model,
-        destination: models.Model,
-        exclude: set[str],
-        extra_fields: dict[str, Any] | None = None,
+    def _record_replaced_ids_in_internal_data(
+        self, destination: models.Model, data: dict[str, Any], fields: tuple[str, ...]
     ) -> None:
-        """Update a database instance by copying data from a source model to a destination model.
+        """Append the ids the destination held before this collision to internal_data, one entry per collision."""
+        previous = {}
+        for name in fields:
+            value = getattr(destination, name)
+            if value is not None and value != data.get(name):
+                previous[name] = value
+        if not previous:
+            return
+        internal_data = data.get("internal_data", dict(destination.internal_data or {}))
+        internal_data["collision_replaced_ids"] = [*internal_data.get("collision_replaced_ids", []), previous]
+        data["internal_data"] = internal_data
+
+    def _restore_removed_by_collision(self, destination: Individual, data: dict[str, Any]) -> None:
+        """Undo _process_removed_individual when a member dropped by an earlier collision is back in the household.
+
+        Like Individual.unwithdraw(), the documents the withdrawal invalidated go to NEED_INVESTIGATION.
+        Runs after _update_documents, which carried the INVALID status over to the returned documents.
+        """
+        internal_data = data.get("internal_data", dict(destination.internal_data or {}))
+        removed = internal_data.pop("removed_by_collision_detector", None)
+        if removed is None:
+            return
+        data["internal_data"] = internal_data
+        # markers written before this key exists come from collisions that always withdrew the member
+        if removed.get("withdrawn_by_collision", True):
+            data["withdrawn"] = False
+            data["withdrawn_date"] = None
+            destination.documents(manager="all_objects").update(status=Document.STATUS_NEED_INVESTIGATION)
+
+    def _get_update_data(self, source: models.Model, exclude: set[str]) -> dict[str, Any]:
+        """Prepare the data to copy from a source instance to a destination instance.
 
         This function performs the following steps:
         1. Converts the source model to a dictionary, excluding specified fields
         2. Removes many-to-many fields from the data dictionary
-        3. Adds any extra fields provided to the data dictionary
-        4. Updates the destination instance in the database with the prepared data
 
         Args:
             source: The source Django model instance to copy data from
-            destination: The destination Django model instance to update
             exclude: A set/list of field names to exclude from the update
-            extra_fields: Optional dictionary of additional fields to set on the destination
 
         """
         data = model_to_dict(source, exclude=list(exclude))
-        for name, field in source._meta.fields_map.items():
-            if field.many_to_many:
-                data.pop(name, None)
-        for key, value in (extra_fields or {}).items():
-            data[key] = value
-        destination.__class__.objects.filter(pk=destination.id).update(**data)
+        for field in source._meta.many_to_many:
+            data.pop(field.name, None)
+        return data
 
     def _process_removed_individual(
         self,
@@ -202,7 +379,12 @@ class AbstractCollisionDetector:
         4. Update relationship to REMOVED_BY_COLLISION
         5. Remove roles from IndividualRoleInHousehold
         6. Withdraw the individual
+
+        A member already removed by an earlier collision is left untouched, so the stored marker
+        still describes the state before the first removal.
         """
+        if individual.relationship == REMOVED_BY_COLLISION:
+            return
         # 1. Get previous roles before deleting them
         previous_roles = list(
             IndividualRoleInHousehold.all_objects.filter(individual=individual, household_id=household_id).values_list(
@@ -218,6 +400,7 @@ class AbstractCollisionDetector:
             "previous_relationship": individual.relationship,
             "previous_roles": previous_roles,
             "was_head_of_household": was_head,
+            "withdrawn_by_collision": not individual.withdrawn,
         }
 
         # 4. Update relationship to REMOVED_BY_COLLISION
@@ -235,6 +418,11 @@ class AbstractCollisionDetector:
 class NoopCollisionDetector(AbstractCollisionDetector):
     def detect_collision(self, household: Household) -> str | None:
         pass
+
+    def find_incoming_individual_collisions_with_population_individuals(
+        self, households: QuerySet[Household]
+    ) -> dict[Any, Any]:
+        return {}
 
     @atomic
     def update_household(self, household_to_merge: Household) -> None:
@@ -263,6 +451,82 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         if household.identification_key is None:
             return None
         return self.unique_identification_keys_dict.get(household.identification_key, None)
+
+    def find_incoming_individual_collisions_with_population_individuals(
+        self, households: QuerySet[Household]
+    ) -> dict[Any, Any]:
+        """Match members by identification key within each colliding household, as update_household does.
+
+        Method is read-only and returns information used to calculate proper merging stats taking
+        collision results into account
+        """
+        incoming_hh_id_to_population_hh_id = self._detect_household_collisions(households)
+        population_hh_id_and_key_to_individual_id = self._map_population_hh_id_and_key_to_individual_id(
+            incoming_hh_id_to_population_hh_id.values()
+        )
+        return self._map_incoming_individual_id_to_population_individual_id(
+            incoming_hh_id_to_population_hh_id, population_hh_id_and_key_to_individual_id
+        )
+
+    def _map_incoming_individual_id_to_population_individual_id(
+        self,
+        incoming_hh_id_to_population_hh_id: dict[str, str],
+        population_hh_id_and_key_to_individual_id: dict[tuple[str, str], Any],
+    ) -> dict[Any, Any]:
+        """Pair each member of the incoming households with the population member holding the same key.
+
+        Reads members with all_objects, like household_to_merge.individuals in update_household.
+        """
+        incoming_members = Individual.all_objects.filter(
+            household_id__in=incoming_hh_id_to_population_hh_id.keys(), identification_key__isnull=False
+        ).values_list("id", "household_id", "identification_key")
+        incoming_individual_id_to_population_individual_id = {}
+        for individual_id, household_id, key in incoming_members:
+            population_hh_id = incoming_hh_id_to_population_hh_id[str(household_id)]
+            population_individual_id = population_hh_id_and_key_to_individual_id.get((population_hh_id, key))
+            if population_individual_id:
+                incoming_individual_id_to_population_individual_id[individual_id] = population_individual_id
+        return incoming_individual_id_to_population_individual_id
+
+    def _map_population_hh_id_and_key_to_individual_id(
+        self, population_hh_ids: Iterable[str]
+    ) -> dict[tuple[str, str], Any]:
+        """Map (household id, identification key) to the id of the member of these population households."""
+        population_members_rows = (
+            Individual.objects.filter(household_id__in=population_hh_ids, identification_key__isnull=False)
+            .exclude(identification_key="")
+            .values_list("id", "household_id", "identification_key")
+        )
+        population_hh_id_and_key_to_individual_id = {}
+        for individual_id, household_id, key in population_members_rows:
+            population_hh_id_and_key_to_individual_id[(str(household_id), key)] = individual_id
+        return population_hh_id_and_key_to_individual_id
+
+    def _detect_household_collisions(self, households: QuerySet[Household]) -> dict[str, str]:
+        """Map each incoming household id to the id of the population household with the same identification key."""
+        self.initialize()
+        hh_identification_key_to_hh_id = self.unique_identification_keys_dict or {}
+        incoming_hh_id_to_population_hh_id = {}
+        for household_id, key in households.values_list("id", "identification_key"):
+            if key is None:
+                continue
+            destination_hh_id = hh_identification_key_to_hh_id.get(key)
+            if destination_hh_id:
+                incoming_hh_id_to_population_hh_id[str(household_id)] = destination_hh_id
+        return incoming_hh_id_to_population_hh_id
+
+    def _match_individuals(
+        self, old_individuals: Iterable[Individual], individuals_to_merge: Iterable[Individual]
+    ) -> list[tuple[Individual, Individual]]:
+        """Pair each population member with the incoming member holding the same identification key."""
+        old_individuals_by_identification_key = {
+            ind.identification_key: ind for ind in old_individuals if ind.identification_key
+        }
+        return [
+            (old_individuals_by_identification_key[ind.identification_key], ind)
+            for ind in individuals_to_merge
+            if ind.identification_key in old_individuals_by_identification_key
+        ]
 
     @atomic
     def update_household(self, household_to_merge: Household) -> None:
@@ -327,9 +591,6 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
             old_individuals_by_identification_key.keys()
         )
         individuals_to_add = [individuals_to_merge_by_identification_key[key] for key in identification_keys_to_add]
-        identification_keys_to_update = set(individuals_to_merge_by_identification_key.keys()) & set(
-            old_individuals_by_identification_key.keys()
-        )
 
         # 5. Store the new roles (by identification_keys), because it will be deleted when we delete individuals
         role_by_identification_key = {
@@ -343,9 +604,7 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         old_household.head_of_household = None
         old_household.save()
         # 7. Update the individuals in the old household with the new ones
-        for key in identification_keys_to_update:
-            individual_original = old_individuals_by_identification_key[key]
-            individual_source = individuals_to_merge_by_identification_key[key]
+        for individual_original, individual_source in self._match_individuals(old_individuals, individuals_to_merge):
             self._update_documents(individual_original, individual_source)
             self._update_individual_identities(individual_original, individual_source)
             self._update_accounts(individual_original, individual_source)
