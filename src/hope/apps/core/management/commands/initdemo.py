@@ -84,6 +84,7 @@ from hope.apps.core.management.commands.demo_data.household import (
 )
 from hope.apps.core.management.commands.demo_data.my_tasks import generate_my_tasks_demo
 from hope.apps.core.management.commands.demo_data.payment import (
+    generate_alternate_collector_payment_plan,
     generate_delivery_mechanisms,
     generate_payment_plan,
     generate_payment_plan_large,
@@ -175,6 +176,8 @@ class Command(BaseCommand):
         generate_reconciled_payment_plan()
         self.stdout.write("Generating reconciliation overdue payment plans...")
         generate_reconciliation_overdue_payment_plans()
+        self.stdout.write("Generating alternate collector payment plan...")
+        generate_alternate_collector_payment_plan()
         if os.getenv("INITDEMO_LARGE_PAYMENT_PLAN"):
             self.stdout.write("Generating large payment plan...")
             generate_payment_plan_large()

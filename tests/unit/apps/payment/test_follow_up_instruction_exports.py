@@ -38,6 +38,33 @@ from hope.models import FileTemp, FollowUpInstruction, Payment, PaymentPlan
 
 pytestmark = pytest.mark.django_db
 
+# Account data in the shape Account.account_data gives it: the account's own fields, its number and its financial
+# institution. Both payments of the shared household are made to the same collector, so they carry the same account.
+SHARED_HOUSEHOLD_ACCOUNT_DATA = {
+    "number": "SHARED-ACC-001",
+    "financial_institution_name": "",
+    "financial_institution_pk": "",
+}
+SHARED_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH = {
+    "bank_branch": "SHARED-BRANCH",
+    **SHARED_HOUSEHOLD_ACCOUNT_DATA,
+}
+SECOND_HOUSEHOLD_BANK_BRANCH = "SECOND-BRANCH"
+SECOND_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH = {
+    "bank_branch": SECOND_HOUSEHOLD_BANK_BRANCH,
+    "number": "SECOND-ACC-002",
+    "financial_institution_name": "",
+    "financial_institution_pk": "",
+}
+# jsonb returns object keys shortest first.
+SAME_ACCOUNT_FIELDS_EXPORT_HEADERS = [
+    "household_id",
+    "number",
+    "bank_branch",
+    "financial_institution_pk",
+    "financial_institution_name",
+]
+
 
 @pytest.fixture
 def business_area():
@@ -224,6 +251,52 @@ def delivery_template_with_currency(fsp, delivery_mechanism):
     return template
 
 
+@pytest.fixture
+def account_delivery_template(fsp, delivery_mechanism):
+    template = FinancialServiceProviderXlsxTemplateFactory(
+        columns=["payment_id", "account_data"],
+        core_fields=[],
+        flex_fields=[],
+        document_types=[],
+    )
+    FspXlsxTemplatePerDeliveryMechanismFactory(
+        financial_service_provider=fsp,
+        delivery_mechanism=delivery_mechanism,
+        xlsx_template=template,
+    )
+    return template
+
+
+# The shared household is paid in both child plans, the second household only in the later one. Only the second
+# household's account has a bank_branch, so no payee of the representative (oldest) child plan holds that field.
+@pytest.fixture
+def instruction_payments_with_bank_branch_only_in_later_child_plan(instruction_payments):
+    payment_one, payment_two, payment_three = instruction_payments
+    for payment, account_data in (
+        (payment_one, SHARED_HOUSEHOLD_ACCOUNT_DATA),
+        (payment_two, SHARED_HOUSEHOLD_ACCOUNT_DATA),
+        (payment_three, SECOND_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH),
+    ):
+        snapshot = payment.household_snapshot
+        snapshot.snapshot_data["primary_collector"]["account_data"] = account_data
+        snapshot.save(update_fields=["snapshot_data"])
+    return instruction_payments
+
+
+@pytest.fixture
+def instruction_payments_with_same_account_fields(instruction_payments):
+    payment_one, payment_two, payment_three = instruction_payments
+    for payment, account_data in (
+        (payment_one, SHARED_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH),
+        (payment_two, SHARED_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH),
+        (payment_three, SECOND_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH),
+    ):
+        snapshot = payment.household_snapshot
+        snapshot.snapshot_data["primary_collector"]["account_data"] = account_data
+        snapshot.save(update_fields=["snapshot_data"])
+    return instruction_payments
+
+
 def _load_exported_workbook(instruction: FollowUpInstruction) -> openpyxl.Workbook:
     assert instruction.export_file is not None
     instruction.export_file.file.open("rb")
@@ -279,6 +352,35 @@ def test_delivery_export_includes_fsp_extra_field_from_later_child_plan(
 
     assert "later_child_reference" in headers
     assert rows[payment_from_later_plan.household.unicef_id]["later_child_reference"] == "FSP-LATER-001"
+
+
+def test_delivery_export_includes_account_field_held_only_by_a_payee_of_a_later_child_plan(
+    instruction,
+    instruction_payments_with_bank_branch_only_in_later_child_plan,
+    account_delivery_template,
+    django_assert_num_queries,
+):
+    payment_from_later_plan = instruction_payments_with_bank_branch_only_in_later_child_plan[2]
+
+    with django_assert_num_queries(15):
+        workbook = XlsxFollowUpInstructionDeliveryExportService(instruction).generate_workbook()
+
+    headers = next(workbook.active.values)
+    rows = _rows_by_household(workbook.active)
+    assert "bank_branch" in headers
+    assert rows[payment_from_later_plan.household.unicef_id]["bank_branch"] == SECOND_HOUSEHOLD_BANK_BRANCH
+
+
+def test_delivery_export_account_columns_when_every_payee_has_the_same_account_fields(
+    instruction,
+    instruction_payments_with_same_account_fields,
+    account_delivery_template,
+    django_assert_num_queries,
+):
+    with django_assert_num_queries(15):
+        workbook = XlsxFollowUpInstructionDeliveryExportService(instruction).generate_workbook()
+
+    assert list(next(workbook.active.values)) == SAME_ACCOUNT_FIELDS_EXPORT_HEADERS
 
 
 def test_delivery_export_refuses_instruction_in_inactive_currency(

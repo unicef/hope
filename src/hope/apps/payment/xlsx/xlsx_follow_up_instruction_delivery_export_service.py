@@ -28,13 +28,17 @@ class XlsxFollowUpInstructionDeliveryExportService(XlsxFollowUpInstructionBaseEx
         # Child plans share one currency (FollowUpInstructionService._validate_shared_configuration).
         if reason := inactive_currency_reason(self.payment_plan):
             raise ValueError(reason)
-        fsp_extra_fields_headers = XlsxPaymentPlanDeliveryExportService.get_fsp_extra_fields_headers(
-            Payment.objects.filter(parent__follow_up_instruction=self.instruction).eligible().only("extras")
-        )
+        # FSP extra field and account field headers come from every child plan's payments, as the rows do.
+        instruction_payments = Payment.objects.filter(parent__follow_up_instruction=self.instruction).eligible()
         self.payment_plan_delivery_export_service = XlsxPaymentPlanDeliveryExportService(
             self.payment_plan,
             None,
-            fsp_extra_fields_headers=fsp_extra_fields_headers,
+            fsp_extra_fields_headers=XlsxPaymentPlanDeliveryExportService.get_fsp_extra_fields_headers(
+                instruction_payments.only("extras")
+            ),
+            account_fields_headers=XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(
+                instruction_payments
+            ),
         )
         fsp = self.payment_plan.financial_service_provider
         delivery_mechanism = self.payment_plan.delivery_mechanism
