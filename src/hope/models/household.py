@@ -558,6 +558,12 @@ class Household(
         blank=True,
         help_text="Household registration method [sys]",
     )
+    family_id = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        help_text="Family ID eDopomoga household id [sys]",
+    )
     collect_type = models.CharField(
         choices=CollectType.get_choices,
         default=CollectType.STANDARD.value,

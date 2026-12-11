@@ -11,10 +11,6 @@ class Migration(migrations.Migration):
     operations = [
         migrations.RemoveField(
             model_name="household",
-            name="family_id",
-        ),
-        migrations.RemoveField(
-            model_name="household",
             name="flex_registrations_record_id",
         ),
         migrations.RemoveField(

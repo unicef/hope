@@ -398,6 +398,7 @@
                     "originating_id": null,
                     "start": null,
                     "registration_method": "",
+                    "family_id": null,
                     "collect_type": "STANDARD",
                     "program_registration_id": null,
                     "total_cash_received_usd": null,
