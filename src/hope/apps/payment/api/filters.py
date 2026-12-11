@@ -128,13 +128,21 @@ class PaymentPlanOfficeSearchFilter(OfficeSearchFilterMixin, PaymentPlanFilter):
         return queryset.filter(unicef_id=unicef_id)
 
     def filter_by_household_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
-        return queryset.filter(payment_items__household__unicef_id=unicef_id).distinct()
+        return queryset.filter(
+            pk__in=Payment.all_objects.filter(household__unicef_id=unicef_id).values_list("parent_id", flat=True)
+        )
+
+    def filter_by_individual_unicef_id_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+        return queryset.filter(
+            pk__in=Payment.all_objects.filter(head_of_household__unicef_id=unicef_id).values_list(
+                "parent_id", flat=True
+            )
+        )
 
     def filter_by_individual_for_office_search(self, queryset: QuerySet, value: str) -> QuerySet:
-        """Filter payment plans by individual UNICEF ID, phone number or name."""
+        """Filter payment plans by individual phone number or name."""
         q_filters = (
-            Q(payment_items__head_of_household__unicef_id=value)
-            | Q(payment_items__head_of_household__phone_no__icontains=value)
+            Q(payment_items__head_of_household__phone_no__icontains=value)
             | Q(payment_items__head_of_household__phone_no_alternative__icontains=value)
             | Q(payment_items__head_of_household__full_name__icontains=value)
             | Q(payment_items__head_of_household__given_name__icontains=value)
@@ -148,7 +156,9 @@ class PaymentPlanOfficeSearchFilter(OfficeSearchFilterMixin, PaymentPlanFilter):
         return queryset.filter(q_filters).distinct()
 
     def filter_by_payment_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
-        return queryset.filter(payment_items__unicef_id=unicef_id).distinct()
+        return queryset.filter(
+            pk__in=Payment.all_objects.filter(unicef_id=unicef_id).values_list("parent_id", flat=True)
+        )
 
     def filter_active_programs_only(self, queryset: QuerySet, name: str, value: bool) -> QuerySet:
         if value:
@@ -167,11 +177,13 @@ class PaymentOfficeSearchFilter(OfficeSearchFilterMixin, FilterSet):
     def filter_by_household_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(household__unicef_id=unicef_id)
 
+    def filter_by_individual_unicef_id_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+        return queryset.filter(head_of_household__unicef_id=unicef_id)
+
     def filter_by_individual_for_office_search(self, queryset: QuerySet, value: str) -> QuerySet:
-        """Filter payments by individual UNICEF ID, phone number or name."""
+        """Filter payments by individual phone number or name."""
         q_filters = (
-            Q(head_of_household__unicef_id=value)
-            | Q(head_of_household__phone_no__icontains=value)
+            Q(head_of_household__phone_no__icontains=value)
             | Q(head_of_household__phone_no_alternative__icontains=value)
             | Q(head_of_household__full_name__icontains=value)
             | Q(head_of_household__given_name__icontains=value)

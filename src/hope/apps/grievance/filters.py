@@ -23,7 +23,7 @@ from hope.apps.grievance.constants import (
     URGENCY_CHOICES,
     get_my_tasks_tab_choices,
 )
-from hope.apps.grievance.models import GrievanceTicket
+from hope.apps.grievance.models import GrievanceTicket, TicketDeleteHouseholdDetails, TicketNeedsAdjudicationDetails
 from hope.apps.grievance.my_tasks import TAB_SCOPES, assignable_tickets_q
 from hope.apps.grievance.utils import overdue_q
 from hope.apps.grievance.visibility import without_program_q
@@ -328,26 +328,48 @@ class GrievanceTicketFilter(FilterSet):
 
 
 class GrievanceTicketOfficeSearchFilter(OfficeSearchFilterMixin, GrievanceTicketFilter):
+    NEEDS_ADJUDICATION_INDIVIDUAL_FIELDS = ("possible_duplicates", "selected_individuals", "selected_distinct")
+
     class Meta(GrievanceTicketFilter.Meta):
         pass
 
     def filter_by_grievance_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(unicef_id=unicef_id)
 
-    def filter_by_household_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
-        q_filters = Q()
-
+    @staticmethod
+    def _ticket_id_subqueries(lookup_keys: tuple[str, ...], unicef_id: str) -> list[QuerySet]:
+        ticket_id_subqueries: list[QuerySet] = []
         for ticket_type, lookups in GrievanceTicket.SEARCH_TICKET_TYPES_LOOKUPS.items():
-            if "household" in lookups:
-                household_path = lookups["household"]
-                q_filters |= Q(**{f"{ticket_type}__{household_path}__unicef_id": unicef_id})
+            details_manager = GrievanceTicket._meta.get_field(ticket_type).related_model._default_manager
+            ticket_id_subqueries.extend(
+                details_manager.filter(**{f"{lookups[lookup_key]}__unicef_id": unicef_id}).values("ticket_id")
+                for lookup_key in lookup_keys
+                if lookup_key in lookups
+            )
+        return ticket_id_subqueries
 
-        q_filters |= Q(delete_household_ticket_details__reason_household__unicef_id=unicef_id)
+    @staticmethod
+    def _filter_by_ticket_id_subqueries(queryset: QuerySet, ticket_id_subqueries: list[QuerySet]) -> QuerySet:
+        first, *rest = ticket_id_subqueries
+        return queryset.filter(pk__in=first.union(*rest, all=True)).order_by("-created_at")
 
-        return queryset.filter(q_filters).order_by("-created_at").distinct()
+    def filter_by_household_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+        ticket_id_subqueries = self._ticket_id_subqueries(("household",), unicef_id)
+        ticket_id_subqueries.append(
+            TicketDeleteHouseholdDetails.objects.filter(reason_household__unicef_id=unicef_id).values("ticket_id")
+        )
+        return self._filter_by_ticket_id_subqueries(queryset, ticket_id_subqueries)
+
+    def filter_by_individual_unicef_id_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+        ticket_id_subqueries = self._ticket_id_subqueries(("individual", "golden_records_individual"), unicef_id)
+        ticket_id_subqueries.extend(
+            TicketNeedsAdjudicationDetails.objects.filter(**{f"{field}__unicef_id": unicef_id}).values("ticket_id")
+            for field in self.NEEDS_ADJUDICATION_INDIVIDUAL_FIELDS
+        )
+        return self._filter_by_ticket_id_subqueries(queryset, ticket_id_subqueries)
 
     def filter_by_individual_for_office_search(self, queryset: QuerySet, value: str) -> QuerySet:
-        """Filter grievance tickets by individual UNICEF ID, phone number or name."""
+        """Filter grievance tickets by individual phone number or name."""
         q_filters = Q()
 
         searchable_fields = [
@@ -368,32 +390,19 @@ class GrievanceTicketOfficeSearchFilter(OfficeSearchFilterMixin, GrievanceTicket
             for lookup_key in ["individual", "golden_records_individual"]:
                 if lookup_key in lookups:
                     individual_path = lookups[lookup_key]
-                    q_filters |= Q(**{f"{ticket_type}__{individual_path}__unicef_id": value})
                     for field_name in searchable_fields:
                         q_filters |= Q(**{f"{ticket_type}__{individual_path}__{field_name}__icontains": value})
 
-        related_paths = [
-            "needs_adjudication_ticket_details__possible_duplicates",
-            "needs_adjudication_ticket_details__selected_individuals",
-            "needs_adjudication_ticket_details__selected_distinct",
-        ]
-
-        for path in related_paths:
-            q_filters |= Q(**{f"{path}__unicef_id": value})
+        for field in self.NEEDS_ADJUDICATION_INDIVIDUAL_FIELDS:
             for field_name in searchable_fields:
-                q_filters |= Q(**{f"{path}__{field_name}__icontains": value})
+                q_filters |= Q(**{f"needs_adjudication_ticket_details__{field}__{field_name}__icontains": value})
 
         return queryset.filter(q_filters).order_by("-created_at").distinct()
 
     def filter_by_payment_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
-        q_filters = Q()
-
-        for ticket_type, lookups in GrievanceTicket.SEARCH_TICKET_TYPES_LOOKUPS.items():
-            if "payment_record" in lookups:
-                payment_path = lookups["payment_record"]
-                q_filters |= Q(**{f"{ticket_type}__{payment_path}__unicef_id": unicef_id})
-
-        return queryset.filter(q_filters).order_by("-created_at").distinct()
+        return self._filter_by_ticket_id_subqueries(
+            queryset, self._ticket_id_subqueries(("payment_record",), unicef_id)
+        )
 
     def filter_active_programs_only(self, queryset: QuerySet, name: str, value: bool) -> QuerySet:
         if value:
