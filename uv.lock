@@ -1840,7 +1840,7 @@ wheels = [
 
 [[package]]
 name = "hope"
-version = "4.23.1"
+version = "4.23.3"
 source = { editable = "." }
 dependencies = [
     { name = "black" },
