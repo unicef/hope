@@ -6,8 +6,9 @@ from hope.models import Household, Program
 pytestmark = pytest.mark.django_db()
 
 
-ADMIN_AREA_FIELD_LABEL = "Household resides in which admin area?"
-ADMIN_AREA_OPTION = "Dehsabz - AF0102"
+ADMIN_AREA_FIELD_LABEL = "Household resides in which Admin 2?"
+ADMIN_AREA_VALUE = "AF0102"
+ADMIN_AREA_LABEL = "Dehsabz-AF0102"
 
 
 def test_household_data_update_admin_area_resolves_pcode_to_label(
@@ -15,10 +16,7 @@ def test_household_data_update_admin_area_resolves_pcode_to_label(
     household_update_program: Program,
     household_for_update: Household,
 ) -> None:
-    """Regression test for PR #6006.
-    Adding an "Admin Area" (admin_area_title) change to a Household Data Update ticket must
-    populate the value dropdown
-    """
+    """Admin 2 can be selected in a Household Data Update ticket."""
     browser = login
     program = household_update_program
 
@@ -41,12 +39,9 @@ def test_household_data_update_admin_area_resolves_pcode_to_label(
     browser.type('textarea[name="description"]', "Admin area update regression #6006")
     browser.select_dropdown_option("householdDataUpdateFields[0].fieldName", ADMIN_AREA_FIELD_LABEL)
 
-    admin_area_input = '[data-cy="input-householdDataUpdateFields[0].fieldValue"]'
-    browser.wait_for_element_visible(admin_area_input).click()
-    browser.type(admin_area_input, "Dehsabz")
-    browser.select_listbox_element(ADMIN_AREA_OPTION, timeout=30)
+    browser.select_dropdown_option("householdDataUpdateFields[0].fieldValue", ADMIN_AREA_VALUE)
 
     browser.click('button[data-cy="button-submit"]')
 
     browser.wait_for_element_visible('[data-cy="table-cell-new-value"]', timeout=60)
-    browser.assert_text(ADMIN_AREA_OPTION)
+    browser.assert_text(ADMIN_AREA_LABEL)

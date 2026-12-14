@@ -3,6 +3,7 @@ import { GrievanceFlexFieldPhotoModal } from '../GrievancesPhotoModals/Grievance
 import { GrievanceIndividualPhotoModal } from '../GrievancesPhotoModals/GrievanceIndividualPhotoModal';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getSelectOneDisplayValue } from '../utils/helpers';
 
 export interface CurrentValueProps {
   field: {
@@ -17,6 +18,7 @@ export interface CurrentValueProps {
   value;
   individualId?: string;
   fieldName?: string;
+  isClosed?: boolean;
 }
 
 export function CurrentValue({
@@ -24,6 +26,7 @@ export function CurrentValue({
   value,
   individualId,
   fieldName,
+  isClosed,
 }: CurrentValueProps): ReactElement {
   const { t } = useTranslation();
   // Handle core photo field - check both field.name and passed fieldName as fallback
@@ -31,6 +34,11 @@ export function CurrentValue({
     field?.name === 'photo' || (fieldName === 'photo' && !field?.isFlexField);
 
   if (isPhotoField && (field?.type === 'IMAGE' || !field)) {
+    if (isClosed) {
+      return (
+        <>{value ? <GrievanceIndividualPhotoModal photoPath={value} /> : '-'}</>
+      );
+    }
     return (
       <>
         {individualId ? (
@@ -48,8 +56,7 @@ export function CurrentValue({
   let displayValue;
   switch (field?.type) {
     case 'SELECT_ONE':
-      displayValue =
-        field.choices?.find((item) => item.value === value)?.labelEn || '-';
+      displayValue = getSelectOneDisplayValue(value, field.choices);
       break;
     case 'SELECT_MANY':
       displayValue =

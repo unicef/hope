@@ -15,7 +15,6 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components';
 import { handleSelected } from '../utils/helpers';
 import { householdDataRow } from './householdDataRow';
-import { snakeCase } from 'lodash';
 import { roleDisplayMap } from '../utils/createGrievanceUtils';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import type { HouseholdDetail } from '@restgenerated/models/HouseholdDetail';
@@ -121,7 +120,7 @@ function RequestedHouseholdDataChangeTable(
     );
   };
   const handleSelectBioData = (name): void => {
-    handleSelected(snakeCase(name), 'selected', selectedBioData, setFieldValue);
+    handleSelected(name, 'selected', selectedBioData, setFieldValue);
   };
   const roles = getTicketData(ticket.ticketDetails).roles || [];
 

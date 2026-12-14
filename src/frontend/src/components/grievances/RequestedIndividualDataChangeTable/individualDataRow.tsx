@@ -8,11 +8,11 @@ import { CurrentValue } from './CurrentValue';
 import { NewValue } from './NewValue';
 import type { ReactElement } from 'react';
 import { snakeCase } from 'lodash';
+import { isPeopleUpdateHouseholdField } from '../utils/helpers';
 
 const GreenIcon = styled.div`
   color: #28cb15;
 `;
-
 const Capitalize = styled.span`
   text-transform: capitalize;
 `;
@@ -36,7 +36,7 @@ export const individualDataRow = (
     previousValue: string;
     approveStatus: boolean;
   };
-  const field = fieldsDict[snakeCase(row[0])];
+  const field = fieldsDict[row[0]] ?? fieldsDict[snakeCase(row[0])];
 
   const isCountryFieldName =
     fieldName === 'country' ||
@@ -49,9 +49,11 @@ export const individualDataRow = (
 
   const individualValue = field?.isFlexField
     ? individual?.flexFields[row[0]]
-    : isCountryFieldName
-      ? countriesDict[individual?.[camelCase(fieldName)]]
-      : individual?.[camelCase(fieldName)];
+    : isPeopleUpdateHouseholdField(field?.name ?? snakeCase(row[0]))
+      ? individual?.household?.[camelCase(row[0])]
+      : isCountryFieldName
+        ? countriesDict[individual?.[camelCase(fieldName)]]
+        : individual?.[camelCase(fieldName)];
 
   const currentValue =
     ticket.status === GRIEVANCE_TICKET_STATES.CLOSED
@@ -85,11 +87,13 @@ export const individualDataRow = (
         )}
       </TableCell>
       <TableCell id={labelId} scope="row" align="left">
-        <Capitalize>
-          {row[0] === 'sex'
-            ? 'gender'
-            : snakeCase(row[0]).replaceAll('_i_f', '').replaceAll('_', ' ')}
-        </Capitalize>
+        {field?.labelEn || (
+          <Capitalize>
+            {row[0] === 'sex'
+              ? 'gender'
+              : snakeCase(row[0]).replaceAll('_i_f', '').replaceAll('_', ' ')}
+          </Capitalize>
+        )}
       </TableCell>
       <TableCell align="left" data-cy="current-value">
         <CurrentValue
@@ -97,6 +101,7 @@ export const individualDataRow = (
           value={currentValue}
           individualId={individual?.id}
           fieldName={row[0]}
+          isClosed={ticket.status === GRIEVANCE_TICKET_STATES.CLOSED}
         />
       </TableCell>
       <TableCell align="left" data-cy="new-value">

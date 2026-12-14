@@ -103,6 +103,9 @@ const getUrl = (config: OpenAPIConfig, options: ApiRequestOptions): string => {
 };
 
 export function customSnakeCase(str: string): string {
+  if (/^[a-z]+\d+$/.test(str)) {
+    return str;
+  }
   return (
     str
       // Insert _ between lowercase and uppercase

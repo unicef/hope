@@ -10,6 +10,14 @@ from hope.apps.core.field_attributes.core_fields_attributes import (
 from hope.apps.core.field_attributes.fields_types import TYPE_STRING, Scope
 
 
+@pytest.mark.parametrize("field_name", ["photo", "facility", "facility_admin_area"])
+def test_people_data_change_offers_selected_rdi_core_fields(field_name: str) -> None:
+    field = next(field for field in get_core_fields_attributes() if field["name"] == field_name)
+
+    assert Scope.XLSX_PEOPLE in field["scope"]
+    assert Scope.PEOPLE_UPDATE in field["scope"]
+
+
 def test_all_core_fields_have_lookup_attribute():
     fields = get_core_fields_attributes()
 
@@ -147,3 +155,30 @@ def test_currency_field_attribute_choices_returns_db_currencies(django_assert_nu
     assert len(choices) == 2
     assert choices[0] == {"label": {"English(EN)": "Polish Zloty"}, "value": "PLN"}
     assert choices[1] == {"label": {"English(EN)": "United States Dollar"}, "value": "USD"}
+
+
+@pytest.mark.parametrize("level", [1, 2, 3, 4])
+@pytest.mark.parametrize(
+    ("change_scope", "rdi_scope", "subject"),
+    [
+        (Scope.HOUSEHOLD_UPDATE, Scope.GLOBAL, "Household"),
+        (Scope.PEOPLE_UPDATE, Scope.XLSX_PEOPLE, "Social Worker"),
+    ],
+)
+def test_admin_level_labels_match_rdi(change_scope: Scope, rdi_scope: Scope, subject: str, level: int) -> None:
+    field_name = f"admin{level}"
+    expected_label = f"{subject} resides in which Admin {level}?"
+    data_change_fields = FieldFactory.from_scope(change_scope).to_dict_by("name")
+    rdi_fields = FieldFactory.from_scope(rdi_scope).to_dict_by("name")
+
+    assert data_change_fields[field_name]["label"]["English(EN)"] == expected_label
+    assert rdi_fields[field_name]["label"]["English(EN)"] == expected_label
+
+
+@pytest.mark.parametrize("change_scope", [Scope.HOUSEHOLD_UPDATE, Scope.PEOPLE_UPDATE])
+def test_zip_code_data_change_label_matches_rdi(change_scope: Scope) -> None:
+    rdi_field = next(field for field in FieldFactory.from_scope(Scope.XLSX_PEOPLE) if field["name"] == "zip_code")
+    change_field = next(field for field in FieldFactory.from_scope(change_scope) if field["name"] == "zip_code")
+
+    assert change_field["associated_with"] == "Household"
+    assert change_field["label"]["English(EN)"] == rdi_field["label"]["English(EN)"] == "Zip code"

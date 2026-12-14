@@ -22,6 +22,7 @@ from extras.test_utils.factories import (
 )
 from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.grievance.services.data_change.household_data_update_service import HouseholdDataUpdateService
+from hope.apps.grievance.services.data_change.utils import apply_admin_area_changes
 from hope.apps.household.api.caches import get_household_list_program_key
 from hope.apps.household.const import ROLE_ALTERNATE
 from hope.models import Currency, FlexibleAttribute, Household, IndividualRoleInHousehold, Program, User
@@ -235,28 +236,6 @@ def test_save_datetime_field_records_previous_value_as_isoformat(
     }
 
 
-def test_save_admin_area_title_records_previous_p_code(
-    household_with_previous_values: Any, data_change_ticket: Any
-) -> None:
-    extras = {
-        "issue_type": {
-            "household_data_update_issue_type_extras": {
-                "household": household_with_previous_values,
-                "household_data": {"admin_area_title": "AF010101"},
-            }
-        }
-    }
-
-    service = HouseholdDataUpdateService(grievance_ticket=data_change_ticket, extras=extras)
-    ticket = service.save()[0]
-
-    details = ticket.ticket_details
-    assert details.household_data == {
-        "admin_area_title": {"value": "AF010101", "approve_status": False, "previous_value": "AF9999"},
-        "flex_fields": {},
-    }
-
-
 def test_update_datetime_field_records_previous_value_as_isoformat(
     household_with_previous_values: Any, empty_ticket_details: Any
 ) -> None:
@@ -297,26 +276,6 @@ def test_update_country_field_records_previous_value_as_iso_code3(
     details = ticket.ticket_details
     assert details.household_data == {
         "country": {"value": "AGO", "approve_status": False, "previous_value": "POL"},
-        "flex_fields": {},
-    }
-
-
-def test_update_admin_area_title_strips_p_code_from_label(
-    household_with_previous_values: Any, empty_ticket_details: Any
-) -> None:
-    update_extras = {
-        "household_data_update_issue_type_extras": {
-            "household": household_with_previous_values,
-            "household_data": {"admin_area_title": "Prague - AF0101"},
-        }
-    }
-
-    service = HouseholdDataUpdateService(grievance_ticket=empty_ticket_details.ticket, extras=update_extras)
-    ticket = service.update()
-
-    details = ticket.ticket_details
-    assert details.household_data == {
-        "admin_area_title": {"value": "AF0101", "approve_status": False, "previous_value": "AF9999"},
         "flex_fields": {},
     }
 
@@ -452,39 +411,6 @@ def test_close_resolves_country_and_country_origin_from_iso_codes() -> None:
 
     assert household.country == country
     assert household.country_origin == country_origin
-
-
-def test_propagate_admin_areas_on_close_ticket() -> None:
-    household = HouseholdFactory(create_role=False)
-    ticket_details = TicketHouseholdDataUpdateDetailsFactory(
-        household=household,
-        household_data={
-            "admin_area_title": {
-                "value": "AF010101",
-                "approve_status": True,
-            }
-        },
-    )
-    ticket = ticket_details.ticket
-    ticket.save()
-
-    country = CountryFactory()
-    admin_type_1 = AreaTypeFactory(country=country, area_level=1)
-    admin_type_2 = AreaTypeFactory(country=country, area_level=2, parent=admin_type_1)
-    admin_type_3 = AreaTypeFactory(country=country, area_level=3, parent=admin_type_2)
-
-    area1 = AreaFactory(parent=None, p_code="AF01", area_type=admin_type_1)
-    area2 = AreaFactory(parent=area1, p_code="AF0101", area_type=admin_type_2)
-    AreaFactory(parent=area2, p_code="AF010101", area_type=admin_type_3)
-
-    service = HouseholdDataUpdateService(ticket, {})
-    service.close(UserFactory())
-    household.refresh_from_db()
-
-    assert household.admin_area.p_code == "AF010101"
-    assert household.admin1.p_code == "AF01"
-    assert household.admin2.p_code == "AF0101"
-    assert household.admin3.p_code == "AF010101"
 
 
 def test_update_roles_new_create_ticket(role_context: dict[str, Any]) -> None:
@@ -1197,3 +1123,172 @@ def test_close_clears_the_currency_for_a_code_without_an_active_row(
     household_on_deprecated_syp.refresh_from_db()
 
     assert household_on_deprecated_syp.currency is None
+
+
+@pytest.fixture
+def admin_area_hierarchy(program: Program) -> dict[str, Any]:
+    country = CountryFactory()
+    program.business_area.countries.add(country)
+    area_type_1 = AreaTypeFactory(country=country, area_level=1)
+    area_type_2 = AreaTypeFactory(country=country, area_level=2, parent=area_type_1)
+    area_type_3 = AreaTypeFactory(country=country, area_level=3, parent=area_type_2)
+    area_type_4 = AreaTypeFactory(country=country, area_level=4, parent=area_type_3)
+    admin1 = AreaFactory(area_type=area_type_1, p_code="T353366-1")
+    admin2 = AreaFactory(area_type=area_type_2, p_code="T353366-2", parent=admin1)
+    admin3 = AreaFactory(area_type=area_type_3, p_code="T353366-3", parent=admin2)
+    admin4 = AreaFactory(area_type=area_type_4, p_code="T353366-4", parent=admin3)
+    new_admin2 = AreaFactory(area_type=area_type_2, p_code="T353366-2N", parent=admin1)
+    return {"admin1": admin1, "admin2": admin2, "admin3": admin3, "admin4": admin4, "new_admin2": new_admin2}
+
+
+@pytest.fixture
+def household_with_admin_areas(program: Program, admin_area_hierarchy: dict[str, Any]) -> Household:
+    return HouseholdFactory(
+        program=program,
+        business_area=program.business_area,
+        create_role=False,
+        admin1=admin_area_hierarchy["admin1"],
+        admin2=admin_area_hierarchy["admin2"],
+        admin3=admin_area_hierarchy["admin3"],
+        admin4=admin_area_hierarchy["admin4"],
+    )
+
+
+@pytest.mark.parametrize("field_name", ["admin1", "admin2", "admin3", "admin4"])
+def test_save_admin_level_records_previous_p_code(
+    household_with_admin_areas: Household, data_change_ticket: Any, field_name: str
+) -> None:
+    service = HouseholdDataUpdateService(
+        grievance_ticket=data_change_ticket,
+        extras={
+            "issue_type": {
+                "household_data_update_issue_type_extras": {
+                    "household": household_with_admin_areas,
+                    "household_data": {field_name: "T353366-2N"},
+                }
+            }
+        },
+    )
+
+    ticket = service.save()[0]
+
+    assert ticket.ticket_details.household_data[field_name] == {
+        "value": "T353366-2N",
+        "approve_status": False,
+        "previous_value": getattr(household_with_admin_areas, field_name).p_code,
+    }
+
+
+def test_close_household_update_applies_admin_level_change(
+    household_with_admin_areas: Household, admin_area_hierarchy: dict[str, Any], user: User, data_change_ticket: Any
+) -> None:
+    TicketHouseholdDataUpdateDetailsFactory(
+        ticket=data_change_ticket,
+        household=household_with_admin_areas,
+        household_data={
+            "admin2": {"value": "T353366-2N", "approve_status": True},
+            "admin4": {"value": "T353366-4", "approve_status": False},
+        },
+    )
+
+    HouseholdDataUpdateService(data_change_ticket, {}).close(user)
+
+    household_with_admin_areas.refresh_from_db()
+    assert household_with_admin_areas.admin1 == admin_area_hierarchy["admin1"]
+    assert household_with_admin_areas.admin2 == admin_area_hierarchy["new_admin2"]
+    assert household_with_admin_areas.admin3 is None
+    assert household_with_admin_areas.admin4 is None
+
+
+def test_apply_admin_area_changes_rejects_unknown_area_code(
+    household_with_admin_areas: Household,
+) -> None:
+    with pytest.raises(ValidationError, match="Invalid admin2 area for this business area: UNKNOWN"):
+        apply_admin_area_changes(household_with_admin_areas, {"admin2": "UNKNOWN"})
+
+
+def test_apply_admin_area_changes_rejects_areas_from_different_hierarchies(
+    household_with_admin_areas: Household, admin_area_hierarchy: dict[str, Any]
+) -> None:
+    other_admin1 = AreaFactory(area_type=admin_area_hierarchy["admin1"].area_type, p_code="T353366-1B")
+    other_admin2 = AreaFactory(
+        area_type=admin_area_hierarchy["admin2"].area_type,
+        p_code="T353366-2B",
+        parent=other_admin1,
+    )
+
+    with pytest.raises(ValidationError, match="Selected administrative areas must belong to the same hierarchy"):
+        apply_admin_area_changes(
+            household_with_admin_areas,
+            {"admin1": admin_area_hierarchy["admin1"].p_code, "admin2": other_admin2.p_code},
+        )
+
+
+def test_apply_admin_area_changes_rejects_missing_ancestor_level(
+    household_with_admin_areas: Household, admin_area_hierarchy: dict[str, Any]
+) -> None:
+    detached_admin2 = AreaFactory(
+        area_type=admin_area_hierarchy["admin2"].area_type,
+        p_code="T353366-2D",
+    )
+
+    with pytest.raises(ValidationError, match="Selected administrative areas must belong to the same hierarchy"):
+        apply_admin_area_changes(
+            household_with_admin_areas,
+            {"admin1": admin_area_hierarchy["admin1"].p_code, "admin2": detached_admin2.p_code},
+        )
+
+
+@pytest.fixture
+def household_with_zip_code(program: Program) -> Household:
+    return HouseholdFactory(
+        program=program,
+        business_area=program.business_area,
+        create_role=False,
+        zip_code="OLD123",
+    )
+
+
+@pytest.fixture
+def approved_household_zip_code_ticket(
+    data_change_ticket: GrievanceTicket, household_with_zip_code: Household
+) -> GrievanceTicket:
+    TicketHouseholdDataUpdateDetailsFactory(
+        ticket=data_change_ticket,
+        household=household_with_zip_code,
+        household_data={"zip_code": {"value": "NEW456", "approve_status": True}},
+    )
+    return data_change_ticket
+
+
+def test_save_household_zip_code_records_previous_value(
+    household_with_zip_code: Household, data_change_ticket: GrievanceTicket
+) -> None:
+    service = HouseholdDataUpdateService(
+        data_change_ticket,
+        {
+            "issue_type": {
+                "household_data_update_issue_type_extras": {
+                    "household": household_with_zip_code,
+                    "household_data": {"zip_code": "NEW456"},
+                }
+            }
+        },
+    )
+
+    ticket = service.save()[0]
+
+    assert ticket.ticket_details.household_data["zip_code"] == {
+        "value": "NEW456",
+        "approve_status": False,
+        "previous_value": "OLD123",
+    }
+
+
+def test_close_household_update_applies_zip_code(
+    approved_household_zip_code_ticket: GrievanceTicket, household_with_zip_code: Household, user: User
+) -> None:
+    HouseholdDataUpdateService(approved_household_zip_code_ticket, {}).close(user)
+
+    household_with_zip_code.refresh_from_db()
+    assert household_with_zip_code.zip_code == "NEW456"

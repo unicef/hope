@@ -581,7 +581,7 @@ class TestGrievanceTickets:
         page_grievance_new_ticket.get_input_value().send_keys("1")
         page_grievance_new_ticket.get_button_next().click()
         page_grievance_details_page.get_checkbox_household_data()
-        assert "Female Age Group 12 17" in page_grievance_details_page.get_rows()[0].text
+        assert "Females age 12 - 17 with disability" in page_grievance_details_page.get_rows()[0].text
         assert "- 1" in page_grievance_details_page.get_rows()[0].text
 
     @pytest.mark.parametrize(
@@ -638,7 +638,7 @@ class TestGrievanceTickets:
         assert "Female" in row0[-1]
 
         row1 = page_grievance_details_page.get_rows()[1].text.split(" ")
-        assert "Preferred Language" in f"{row1[0]} {row1[1]}"
+        assert "Preferred language" in f"{row1[0]} {row1[1]}"
         assert "English" in row1[-1]
 
     def test_grievance_tickets_create_new_tickets_grievance_complaint_partner_related_complaint(

@@ -144,7 +144,9 @@
                 },
                 "role": "PRIMARY"
             }
-        ]
+        ],
+        "facility": "",
+        "facility_admin_area": ""
     },
     "content_type": "application/json"
 }

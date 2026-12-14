@@ -1,6 +1,4 @@
-import { useBaseUrl } from '@hooks/useBaseUrl';
 import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded';
-import { FormikAsyncAutocomplete } from '@shared/Formik/FormikAsyncAutocomplete';
 import { FormikDateField } from '@shared/Formik/FormikDateField';
 import { FormikDecimalField } from '@shared/Formik/FormikDecimalField';
 import { FormikFileField } from '@shared/Formik/FormikFileField';
@@ -33,7 +31,6 @@ export const EditPeopleDataChangeField = ({
   const location = useLocation();
   const isNewTicket = location.pathname.indexOf('new-ticket') !== -1;
   const isEditTicket = location.pathname.indexOf('edit-ticket') !== -1;
-  const { businessArea } = useBaseUrl();
 
   let fieldProps;
   if (!field) return null;
@@ -58,20 +55,10 @@ export const EditPeopleDataChangeField = ({
       };
       break;
     case 'SELECT_ONE':
-      if (field.name === 'admin_area_title') {
-        fieldProps = {
-          component: FormikAsyncAutocomplete,
-          restEndpoint: 'adminAreas',
-          variables: {
-            businessArea,
-          },
-        };
-      } else {
-        fieldProps = {
-          choices: field.choices,
-          component: FormikSelectField,
-        };
-      }
+      fieldProps = {
+        choices: field.choices,
+        component: FormikSelectField,
+      };
       break;
     case 'SELECT_MANY':
       fieldProps = {

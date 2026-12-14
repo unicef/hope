@@ -171,7 +171,10 @@ class IndividualSimpleSerializer(serializers.ModelSerializer):
 
     def get_roles_in_households(self, obj: Individual) -> dict:
         return IndividualRoleInHouseholdSerializer(
-            obj.households_and_roles(manager="all_merge_status_objects"), many=True
+            obj.households_and_roles(manager="all_merge_status_objects").select_related(
+                "household__facility__admin_area"
+            ),
+            many=True,
         ).data
 
     def get_role(self, obj: Individual) -> str:
@@ -454,7 +457,10 @@ class IndividualDetailSerializer(AdminUrlSerializerMixin, serializers.ModelSeria
     @extend_schema_field(IndividualRoleInHouseholdSerializer(many=True))
     def get_roles_in_households(self, obj: Individual) -> dict:
         return IndividualRoleInHouseholdSerializer(
-            obj.households_and_roles(manager="all_merge_status_objects"), many=True
+            obj.households_and_roles(manager="all_merge_status_objects").select_related(
+                "household__facility__admin_area"
+            ),
+            many=True,
         ).data
 
     @extend_schema_field(LinkedGrievanceTicketSerializer(many=True))

@@ -30,9 +30,35 @@ export const getIndexForId = (array, id?: string): number => {
   return index !== -1 ? index : 0;
 };
 
- 
-export const removeIdPropertyFromObjects = (objects) => objects?.map((obj) => {
-  const rest = { ...obj };
-  delete rest.id;
-  return rest;
-});
+const PEOPLE_UPDATE_HOUSEHOLD_FIELDS = [
+  'admin1',
+  'admin2',
+  'admin3',
+  'admin4',
+  'zip_code',
+  'facility',
+  'facility_admin_area',
+];
+
+export const isPeopleUpdateHouseholdField = (fieldName?: string): boolean =>
+  PEOPLE_UPDATE_HOUSEHOLD_FIELDS.includes(fieldName || '');
+
+export const getSelectOneDisplayValue = (
+  value,
+  choices?: Array<{ value: any; labelEn?: string }>,
+): string => {
+  const label =
+    value && typeof value === 'object' && 'name' in value
+      ? value.name
+      : choices?.find((choice) => choice.value === value)?.labelEn;
+  return (
+    label || (!choices?.length && typeof value === 'string' && value) || '-'
+  );
+};
+
+export const removeIdPropertyFromObjects = (objects) =>
+  objects?.map((obj) => {
+    const rest = { ...obj };
+    delete rest.id;
+    return rest;
+  });

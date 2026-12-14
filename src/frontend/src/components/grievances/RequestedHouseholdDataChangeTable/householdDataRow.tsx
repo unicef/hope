@@ -27,7 +27,7 @@ export const householdDataRow = (
   handleSelectBioData,
   household: HouseholdDetail | undefined,
 ): ReactElement => {
-  const fieldName = snakeCase(row[0]);
+  const fieldName = row[0];
   const field = fieldsDict[fieldName];
 
   const isItemSelected = isSelected(fieldName);
@@ -76,9 +76,11 @@ export const householdDataRow = (
         )}
       </TableCell>
       <TableCell id={labelId} scope="row" align="left">
-        <Capitalize>
-          {snakeCase(row[0]).replaceAll('_h_f', '').replaceAll('_', ' ')}
-        </Capitalize>
+        {field?.labelEn || (
+          <Capitalize>
+            {snakeCase(row[0]).replaceAll('_h_f', '').replaceAll('_', ' ')}
+          </Capitalize>
+        )}
       </TableCell>
       <TableCell align="left">
         <CurrentValue field={field} value={currentValue} />

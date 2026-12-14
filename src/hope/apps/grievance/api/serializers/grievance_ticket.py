@@ -381,7 +381,10 @@ class EditIndividualIdentitySerializer(serializers.Serializer):
 
 
 class HouseholdUpdateDataSerializer(serializers.Serializer):
-    admin_area_title = serializers.CharField(required=False)
+    admin1 = serializers.CharField(required=False)
+    admin2 = serializers.CharField(required=False)
+    admin3 = serializers.CharField(required=False)
+    admin4 = serializers.CharField(required=False)
     status = serializers.CharField(required=False)
     consent = serializers.BooleanField(required=False, allow_null=True)
     consent_sign = serializers.ImageField(required=False, allow_null=True)
@@ -391,6 +394,7 @@ class HouseholdUpdateDataSerializer(serializers.Serializer):
     country = serializers.CharField(required=False)
     size = serializers.IntegerField(required=False, min_value=0)
     address = serializers.CharField(required=False, max_length=1024)
+    zip_code = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=12)
     female_age_group_0_5_count = serializers.IntegerField(required=False, min_value=0)
     female_age_group_6_11_count = serializers.IntegerField(required=False, min_value=0)
     female_age_group_12_17_count = serializers.IntegerField(required=False, min_value=0)
@@ -565,6 +569,9 @@ class IndividualUpdateDataSerializer(serializers.Serializer):
     country_origin = serializers.CharField(required=False, help_text="People update")
     country = serializers.CharField(required=False, help_text="People update")
     address = serializers.CharField(required=False, max_length=1024, help_text="People update")
+    zip_code = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=12, help_text="People update"
+    )
     village = serializers.CharField(required=False, max_length=250, help_text="People update")
     currency = serializers.CharField(required=False, help_text="People update")
     unhcr_id = serializers.CharField(required=False, max_length=250, help_text="People update")
@@ -572,11 +579,16 @@ class IndividualUpdateDataSerializer(serializers.Serializer):
     org_enumerator = serializers.CharField(required=False, help_text="People update")
     org_name_enumerator = serializers.CharField(required=False, max_length=250, help_text="People update")
     registration_method = serializers.CharField(required=False, help_text="People update")
-    admin_area_title = serializers.CharField(required=False, help_text="People update")
+    admin1 = serializers.CharField(required=False, help_text="People update")
+    admin2 = serializers.CharField(required=False, help_text="People update")
+    admin3 = serializers.CharField(required=False, help_text="People update")
+    admin4 = serializers.CharField(required=False, help_text="People update")
     consent_sign = serializers.ImageField(required=False, allow_null=True, help_text="People update")
     hh_identification_key = serializers.CharField(
         required=False, allow_blank=True, max_length=255, help_text="People update"
     )
+    facility = serializers.CharField(required=False, allow_blank=True, help_text="People update")
+    facility_admin_area = serializers.CharField(required=False, allow_blank=True, help_text="People update")
 
 
 class PositiveFeedbackTicketExtras(serializers.Serializer):

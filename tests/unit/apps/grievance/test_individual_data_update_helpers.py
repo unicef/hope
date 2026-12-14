@@ -1,4 +1,5 @@
 import pytest
+from rest_framework.exceptions import ValidationError
 
 from extras.test_utils.factories import HouseholdFactory, IndividualFactory
 from hope.apps.grievance.services.data_change.individual_data_update_service import (
@@ -30,6 +31,20 @@ def test_update_household_fields_without_country():
     # country fields should not have been touched
     assert "country_origin" not in only_approved_data
     assert "country" not in only_approved_data
+
+
+@pytest.mark.django_db
+def test_update_household_fields_rejects_fields_without_household() -> None:
+    service = IndividualDataUpdateService.__new__(IndividualDataUpdateService)
+
+    with pytest.raises(ValidationError, match="Individual has no household to update"):
+        service._update_household_fields(None, {"zip_code": "NEW123"})
+
+
+def test_update_household_fields_ignores_empty_approved_data() -> None:
+    service = IndividualDataUpdateService.__new__(IndividualDataUpdateService)
+
+    service._update_household_fields(None, {})
 
 
 # --- _recalculate ---

@@ -103,7 +103,7 @@ def test_add_template_columns(program: Program) -> None:
     assert people_rows[1][0] == "Age (calculated) - INTEGER"
 
     assert people_rows[0][10] == "pp_admin3_i_c"
-    assert people_rows[1][10] == "Social Worker resides in which admin3? - SELECT_ONE"
+    assert people_rows[1][10] == "Social Worker resides in which Admin 3? - SELECT_ONE"
 
     assert people_rows[0][21] == "pp_middle_name_i_c"
     assert people_rows[1][21] == "Middle name(s) - STRING"
