@@ -213,20 +213,20 @@ class RdiMergeTask:
                     self._populate_index_individuals(obj_hct)
 
                     # lock households before individuals - same order as recalculate_data, to avoid deadlocks
-                    households = evaluate_qs(
+                    locked_households = evaluate_qs(
                         Household.objects.filter(registration_data_import=obj_hct)
                         .select_related("household_collection", "business_area")
                         .select_for_update(of=("self",))
                         .order_by("pk")
                     )
-                    individuals = evaluate_qs(
+                    locked_individuals = evaluate_qs(
                         Individual.objects.filter(registration_data_import=obj_hct)
                         .select_for_update(of=("self",))
                         .order_by("pk")
                     )
 
-                    if not obj_hct.business_area.postpone_deduplication and len(individuals):
-                        self._run_deduplication(obj_hct, individuals, registration_data_import_id)
+                    if not obj_hct.business_area.postpone_deduplication and len(locked_individuals):
+                        self._run_deduplication(obj_hct, locked_individuals, registration_data_import_id)
 
                     # SANCTION LIST CHECK
                     if obj_hct.should_check_against_sanction_list() and obj_hct.program.sanction_lists.exists():
@@ -248,11 +248,13 @@ class RdiMergeTask:
                     obj_hct.update_duplicates_against_population_statistics()
                     # create household and individual collections - only for Program Population Import
                     if obj_hct.data_source == RegistrationDataImport.PROGRAM_POPULATION:
-                        self._update_household_collections(households, obj_hct)
-                        self._update_individual_collections(individuals, obj_hct)
+                        self._update_household_collections(locked_households, obj_hct)
+                        self._update_individual_collections(locked_individuals, obj_hct)
 
                     self._populate_index_households(obj_hct)
-                    logger.info(f"RDI:{registration_data_import_id} Populated index for {len(individuals)} individuals")
+                    logger.info(
+                        f"RDI:{registration_data_import_id} Populated index for {len(locked_individuals)} individuals"
+                    )
 
                     rdi_merged.send(sender=obj_hct.__class__, instance=obj_hct)
                     logger.info(f"RDI:{registration_data_import_id} Saved registration data import")

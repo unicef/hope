@@ -37,12 +37,14 @@ class MarkSubmissions:
         return KoboImportedSubmission.objects.exclude(kobo_submission_uuid__in=list(submission_ids))
 
     def _get_submissions_ids(self, datahub_ids: QuerySet) -> list[UUID]:
-        return list(
-            Household.objects.filter(
+        return [
+            submission_id
+            for submission_id in Household.objects.filter(
                 kobo_submission_uuid__isnull=False,
                 registration_data_import__id__in=list(datahub_ids),
             ).values_list("kobo_submission_uuid", flat=True)
-        )
+            if submission_id is not None
+        ]
 
     def _get_datahub_ids(self) -> QuerySet[RegistrationDataImport]:
         return (

@@ -246,7 +246,7 @@ class Payment(
         help_text="Sent to FSP on date",
     )
 
-    objects = PaymentManager()  # type: ignore[assignment]
+    objects = PaymentManager()
 
     class Meta:
         app_label = "payment"

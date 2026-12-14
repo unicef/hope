@@ -213,7 +213,7 @@ def _aggregate_composition(household: Household) -> dict:
     )
 
 
-def aggregate_composition_by_household_id(household_ids: list) -> dict:
+def aggregate_composition_by_household_id(household_ids: list) -> dict[str, dict[str, int]]:
     """Compute the same counters as `_aggregate_composition` in one grouped query for many households.
 
     Every requested id gets an entry; households without individuals get all-zero counters.
@@ -224,7 +224,7 @@ def aggregate_composition_by_household_id(household_ids: list) -> dict:
         .order_by()  # clear default ordering so GROUP BY stays on household_id only
         .annotate(**_composition_counts(_years_ago_sql))
     )
-    result = {row.pop("household_id"): row for row in rows}
+    result: dict[str, dict[str, int]] = {row.pop("household_id"): row for row in rows}
     for household_id in household_ids:
         result.setdefault(household_id, dict.fromkeys(KAB_SOURCE_FIELDS, 0))
     return result

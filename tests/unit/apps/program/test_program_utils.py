@@ -792,6 +792,33 @@ def test_enroll_households_to_program_clears_country_workspace_id_and_originatin
     assert copied_household.originating_id is None
 
 
+@pytest.mark.usefixtures("mock_elasticsearch")
+def test_copy_roles_per_household_raises_when_individual_missing_in_target_program(
+    program1: Program, program2: Program
+) -> None:
+    hoh = IndividualFactory(household=None, program=program1)
+    household = HouseholdFactory(program=program1, head_of_household=hoh)
+    external = IndividualFactory(household=None, program=program1)
+    IndividualRoleInHouseholdFactory(household=household, individual=external, role=ROLE_ALTERNATE)
+
+    target_hh = HouseholdFactory(
+        program=program2,
+        head_of_household=IndividualFactory(household=None, program=program2),
+        copied_from=household,
+    )
+
+    copier = CopyProgramPopulation(
+        copy_from_individuals=Individual.objects.filter(pk=hoh.pk),
+        copy_from_households=Household.objects.filter(pk=household.pk),
+        program=program2,
+        rdi=RegistrationDataImportFactory(business_area=program2.business_area, program=program2),
+        create_collection=False,
+    )
+
+    with pytest.raises(ValueError, match="Cannot copy role"):
+        copier.copy_roles_per_household(target_hh)
+
+
 def test_copy_program_object_disables_biometric_deduplication(ukraine: BusinessArea, user: User) -> None:
     program = ProgramFactory(
         name="Program with biometric deduplication",
