@@ -287,14 +287,27 @@ def test_individual_is_head_and_primary_collector_without_hidden_field_values(
     ).exists()
 
 
-def test_phone_number_with_leading_zero_gets_country_code(
+@pytest.mark.parametrize(
+    "phone_no",
+    [
+        pytest.param("08031234567", id="leading-zero"),
+        pytest.param("8031234567", id="no-leading-zero"),
+        pytest.param("+2348031234567", id="country-code"),
+        pytest.param("2348031234567", id="country-code-without-plus"),
+        pytest.param("002348031234567", id="international-00-prefix"),
+    ],
+)
+def test_phone_number_stored_with_country_code(
     registration: Any,
     user: Any,
     nigeria_country: Any,
     national_id_document_type: Any,
     digital_wallet_delivery_mechanism: DeliveryMechanism,
     record: Record,
+    phone_no: str,
 ) -> None:
+    record.fields["individual_details"][0]["phone_no_i_c"] = phone_no
+    record.save(update_fields=["fields"])
     service = NigeriaDigitalCurrencyRegistrationService(registration)
     rdi = service.create_rdi(user, "nigeria dc rdi")
 
@@ -303,63 +316,6 @@ def test_phone_number_with_leading_zero_gets_country_code(
     individual = PendingIndividual.objects.get(registration_data_import=rdi)
     assert individual.phone_no == "+2348031234567"
     assert individual.phone_no_valid is True
-
-
-def test_phone_number_without_leading_zero_gets_country_code(
-    registration: Any,
-    user: Any,
-    nigeria_country: Any,
-    national_id_document_type: Any,
-    digital_wallet_delivery_mechanism: DeliveryMechanism,
-    record: Record,
-) -> None:
-    record.fields["individual_details"][0]["phone_no_i_c"] = "8031234567"
-    record.save(update_fields=["fields"])
-    service = NigeriaDigitalCurrencyRegistrationService(registration)
-    rdi = service.create_rdi(user, "nigeria dc rdi")
-
-    service.process_records(rdi.id, [record.id])
-
-    individual = PendingIndividual.objects.get(registration_data_import=rdi)
-    assert individual.phone_no == "+2348031234567"
-
-
-def test_phone_number_with_country_code_left_unchanged(
-    registration: Any,
-    user: Any,
-    nigeria_country: Any,
-    national_id_document_type: Any,
-    digital_wallet_delivery_mechanism: DeliveryMechanism,
-    record: Record,
-) -> None:
-    record.fields["individual_details"][0]["phone_no_i_c"] = "+2348031234567"
-    record.save(update_fields=["fields"])
-    service = NigeriaDigitalCurrencyRegistrationService(registration)
-    rdi = service.create_rdi(user, "nigeria dc rdi")
-
-    service.process_records(rdi.id, [record.id])
-
-    individual = PendingIndividual.objects.get(registration_data_import=rdi)
-    assert individual.phone_no == "+2348031234567"
-
-
-def test_phone_number_with_country_code_without_plus_gets_plus(
-    registration: Any,
-    user: Any,
-    nigeria_country: Any,
-    national_id_document_type: Any,
-    digital_wallet_delivery_mechanism: DeliveryMechanism,
-    record: Record,
-) -> None:
-    record.fields["individual_details"][0]["phone_no_i_c"] = "2348031234567"
-    record.save(update_fields=["fields"])
-    service = NigeriaDigitalCurrencyRegistrationService(registration)
-    rdi = service.create_rdi(user, "nigeria dc rdi")
-
-    service.process_records(rdi.id, [record.id])
-
-    individual = PendingIndividual.objects.get(registration_data_import=rdi)
-    assert individual.phone_no == "+2348031234567"
 
 
 def test_badly_typed_phone_number_imported_and_marked_invalid(

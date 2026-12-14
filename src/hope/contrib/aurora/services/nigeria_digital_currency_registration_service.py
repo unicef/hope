@@ -141,9 +141,9 @@ class NigeriaDigitalCurrencyRegistrationService(DigitalWalletRegistrationMixin):
             return phone_no
         if phone_no.startswith(self.PHONE_COUNTRY_CODE):
             return f"+{phone_no}"
-        if phone_no.startswith("0") and not phone_no.startswith("00"):
-            phone_no = phone_no[1:]
-        return f"+{self.PHONE_COUNTRY_CODE}{phone_no}"
+        if phone_no.startswith("00"):
+            return f"+{phone_no[2:]}"
+        return f"+{self.PHONE_COUNTRY_CODE}{phone_no.removeprefix('0')}"
 
     def _create_national_id(self, individual_dict: dict, individual: PendingIndividual) -> None:
         national_id = (individual_dict.get("national_id_no_i_c") or "").strip()
