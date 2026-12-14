@@ -235,6 +235,7 @@ class FollowUpInstructionService:
             {PaymentPlan.Status.FINISHED},
             "Close instruction",
         )
+        actor_snapshot = build_actor_snapshot(user)
         for payment_plan in self._get_child_payment_plans():
             old_payment_plan = cast("PaymentPlan", copy_model_object(payment_plan))
             service = PaymentPlanService(payment_plan)
@@ -244,6 +245,7 @@ class FollowUpInstructionService:
             updated_payment_plan = service.close(
                 closure_comment="Comment",
                 user_id=str(user.pk),
+                actor_snapshot=actor_snapshot,
             )
             self._log_payment_plan_change(updated_payment_plan, user, old_payment_plan)
         return instruction

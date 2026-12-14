@@ -145,6 +145,30 @@ def locked_instruction(approver, program, cycle, business_area, currency, delive
 
 
 @pytest.fixture
+def finished_instruction(approver, program, cycle, business_area, currency, delivery_mechanism, fsp) -> dict[str, Any]:
+    instruction = FollowUpInstructionFactory(business_area=business_area, program=program, created_by=approver)
+    first_plan = _create_instruction_child_payment_plan(
+        instruction=instruction,
+        cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        fsp=fsp,
+        status=PaymentPlan.Status.FINISHED,
+    )
+    second_plan = _create_instruction_child_payment_plan(
+        instruction=instruction,
+        cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        fsp=fsp,
+        status=PaymentPlan.Status.FINISHED,
+    )
+    return {"instruction": instruction, "first_plan": first_plan, "second_plan": second_plan}
+
+
+@pytest.fixture
 def aborted_follow_up_payment(user, cycle, business_area, currency, delivery_mechanism, fsp):
     instruction = FollowUpInstructionFactory(program=cycle.program, business_area=business_area, created_by=user)
     payment_plan = PaymentPlanFactory(
@@ -1015,3 +1039,25 @@ def test_execute_payment_plan_action_arrange_two_locked_child_plans_act_unlock_a
     assert locked_instruction["first_plan"].status == PaymentPlan.Status.OPEN
     assert locked_instruction["second_plan"].status == PaymentPlan.Status.OPEN
     mock_graph.assert_not_called()
+
+
+@patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
+def test_close_arrange_two_finished_child_plans_act_close_assert_one_ad_lookup_shared(
+    mock_graph, finished_instruction: dict[str, Any], approver: Any
+) -> None:
+    mock_graph.return_value.get_user_data.return_value = {"jobTitle": "Programme Officer"}
+
+    FollowUpInstructionService(instruction=finished_instruction["instruction"]).close(user=approver)
+
+    first_plan = PaymentPlan.objects.get(pk=finished_instruction["first_plan"].pk)
+    second_plan = PaymentPlan.objects.get(pk=finished_instruction["second_plan"].pk)
+    assert mock_graph.call_count == 1
+    assert mock_graph.return_value.get_user_data.call_count == 1
+    assert first_plan.status == PaymentPlan.Status.CLOSED
+    assert first_plan.closed_by_name == "Jan Kowalski"
+    assert first_plan.closed_by_job_title == "Programme Officer"
+    assert first_plan.closed_by_job_title_source == "AD"
+    assert second_plan.status == PaymentPlan.Status.CLOSED
+    assert second_plan.closed_by_name == "Jan Kowalski"
+    assert second_plan.closed_by_job_title == "Programme Officer"
+    assert second_plan.closed_by_job_title_source == "AD"
