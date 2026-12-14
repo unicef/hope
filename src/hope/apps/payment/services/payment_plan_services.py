@@ -1699,7 +1699,14 @@ class PaymentPlanService:
         self.payment_plan = payment_plan
         return self.payment_plan
 
-    def close(self, closure_comment: str | None = None, user_id: str | None = None) -> PaymentPlan:
+    def close(
+        self,
+        closure_comment: str | None = None,
+        user_id: str | None = None,
+        actor_snapshot: ActorSnapshot | None = None,
+    ) -> PaymentPlan:
+        if actor_snapshot is None:
+            actor_snapshot = build_actor_snapshot(User.objects.filter(pk=user_id).first())
         with transaction.atomic():
             payment_plan = PaymentPlan.objects.select_for_update().get(pk=self.payment_plan.pk)
             if payment_plan.status != PaymentPlan.Status.READY_FOR_CLOSURE:
@@ -1713,10 +1720,17 @@ class PaymentPlanService:
             flow.status_close()
             payment_plan.closure_comment = closure_comment
             payment_plan.closed_by_id = user_id
-            payment_plan.save(update_fields=("status", "status_date", "closure_comment", "closed_by_id", "updated_at"))
-            payment_plan.refresh_from_db(
-                fields=["status", "status_date", "closure_comment", "closed_by_id", "updated_at"]
-            )
+            actor_snapshot.apply_to(payment_plan, "closed_by")
+            update_fields = [
+                "status",
+                "status_date",
+                "closure_comment",
+                "closed_by_id",
+                *actor_snapshot.as_model_fields("closed_by"),
+                "updated_at",
+            ]
+            payment_plan.save(update_fields=update_fields)
+            payment_plan.refresh_from_db(fields=update_fields)
 
         self.payment_plan = payment_plan
         return self.payment_plan
