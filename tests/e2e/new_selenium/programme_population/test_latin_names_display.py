@@ -1,5 +1,6 @@
 import pytest
 
+from e2e.new_selenium.programme_population.conftest import label
 from extras.test_utils.factories import HouseholdFactory
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.models import BusinessArea, Household, Program
@@ -31,12 +32,9 @@ def test_individual_details_show_names_with_latin_twins(
     head = household_with_cyrillic_head.head_of_household
     login.open(f"/{program.business_area.slug}/programs/{program.code}/population/individuals/{head.pk}")
 
-    login.assert_text("Олександр Іванович Шевченко", 'div[data-cy="label-Full Name"]')
-    login.assert_text(head.full_name_latin, 'div[data-cy="label-Full Name"]')
-    login.assert_text("Олександр", 'div[data-cy="label-Given Name"]')
-    login.assert_text(head.given_name_latin, 'div[data-cy="label-Given Name"]')
-    login.assert_text("Шевченко", 'div[data-cy="label-Family Name"]')
-    login.assert_text(head.family_name_latin, 'div[data-cy="label-Family Name"]')
+    login.assert_exact_text("Олександр Іванович Шевченко\nOleksandr Ivanovych Shevchenko", label("Full Name"))
+    login.assert_exact_text("Олександр\nOleksandr", label("Given Name"))
+    login.assert_exact_text("Шевченко\nShevchenko", label("Family Name"))
 
 
 def test_household_details_show_head_name_with_latin_twin(
@@ -44,16 +42,21 @@ def test_household_details_show_head_name_with_latin_twin(
     program: Program,
     household_with_cyrillic_head: Household,
 ) -> None:
-    head = household_with_cyrillic_head.head_of_household
-    label = f'div[data-cy="label-Head of {program.beneficiary_group.group_label}"]'
     login.open(
         f"/{program.business_area.slug}/programs/{program.code}/population/household/{household_with_cyrillic_head.pk}"
     )
 
-    login.assert_text("Олександр Іванович Шевченко", label)
-    login.assert_text(head.full_name_latin, label)
-    login.assert_text(head.full_name_latin, 'tr[data-cy="household-members-row"]')
-    login.assert_text(head.full_name_latin, 'tr[data-cy="collectors-row"]')
+    login.assert_exact_text(
+        "Олександр Іванович Шевченко\nOleksandr Ivanovych Shevchenko",
+        label(f"Head of {program.beneficiary_group.group_label}"),
+    )
+    login.assert_exact_text(
+        "Олександр Іванович Шевченко\nOleksandr Ivanovych Shevchenko",
+        'tr[data-cy="household-members-row"] td:nth-child(2)',
+    )
+    login.assert_exact_text(
+        "Олександр Іванович Шевченко\nOleksandr Ivanovych Shevchenko", 'tr[data-cy="collectors-row"] td:nth-child(2)'
+    )
 
 
 def test_individuals_list_shows_names_with_latin_twins(
@@ -61,8 +64,9 @@ def test_individuals_list_shows_names_with_latin_twins(
     program: Program,
     household_with_cyrillic_head: Household,
 ) -> None:
-    head = household_with_cyrillic_head.head_of_household
     login.open(f"/{program.business_area.slug}/programs/{program.code}/population/individuals")
 
-    login.assert_text("Олександр Іванович Шевченко", 'tr[data-cy="individual-table-row"]')
-    login.assert_text(head.full_name_latin, 'tr[data-cy="individual-table-row"]')
+    login.assert_exact_text(
+        "Олександр Іванович Шевченко\nOleksandr Ivanovych Shevchenko",
+        'tr[data-cy="individual-table-row"] td:nth-child(3)',
+    )

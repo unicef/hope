@@ -4,36 +4,13 @@ from dateutil.relativedelta import relativedelta
 import pytest
 
 from e2e.new_selenium.people.conftest import PEOPLE_MENU
-from e2e.new_selenium.programme_population.conftest import assert_exact_texts, open_from_menu
+from e2e.new_selenium.programme_population.conftest import assert_labels, label, open_from_menu
 from extras.test_utils.selenium import HopeTestBrowser, ui_date
+from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.household.const import FEMALE
 from hope.models import Individual, Payment, Program
 
 pytestmark = pytest.mark.django_db()
-
-PAGE_TITLE = 'h5[data-cy="page-header-title"]'
-TABLE_TITLE = 'h6[data-cy="table-title"]'
-TABLE_PAGINATION = 'div[data-cy="table-pagination"]'
-ROWS_PER_PAGE = f"{TABLE_PAGINATION} .MuiTablePagination-select"
-PERSON_ROW = 'tr[data-cy="individual-table-row"]'
-PAYMENT_ROW = 'tr[role="checkbox"]'
-BUTTON_SUBMIT = 'button[data-cy="button-submit"]'
-BUTTON_CONFIRM = 'button[data-cy="button-confirm"]'
-REQUESTED_CHANGE = 'span[data-cy="checkbox-requested-data-change"]'
-LIST_COLUMNS = {
-    'th[data-cy="individual-id"]': "Individual ID",
-    'th[data-cy="individual-name"]': "Individual",
-    # the Type and Age columns share one data-cy
-    'th[data-cy="individual-age"]:nth-child(5)': "Type",
-    'th[data-cy="individual-age"]:nth-child(6)': "Age",
-    'th[data-cy="individual-sex"]': "Gender",
-    'th[data-cy="individual-location"]': "Administrative Level 2",
-}
-
-
-def label(name: str) -> str:
-    return f'div[data-cy="label-{name}"]'
-
 
 DETAILS_LABELS = {
     "Full Name": "Stacey Freeman",
@@ -74,7 +51,6 @@ DETAILS_LABELS = {
     "Date of last screening against sanctions list": "-",
     "Linked Grievances": "-",
 }
-DETAILS = {label(name): value for name, value in DETAILS_LABELS.items()}
 
 
 def js_click(browser: HopeTestBrowser, selector: str) -> None:
@@ -86,45 +62,41 @@ def js_click(browser: HopeTestBrowser, selector: str) -> None:
 def test_people_list_is_empty_without_people(program: Program, login: HopeTestBrowser) -> None:
     open_from_menu(login, program, *PEOPLE_MENU)
 
-    login.assert_text("People", TABLE_TITLE)
-    login.assert_text("Rows per page:", TABLE_PAGINATION)
-    login.assert_exact_text("10", ROWS_PER_PAGE)
-    login.assert_text("0–0 of 0", TABLE_PAGINATION)
-    assert_exact_texts(login, LIST_COLUMNS)
+    login.assert_exact_text("People", 'h6[data-cy="table-title"]')
+    login.assert_exact_text("Rows per page:\n10\n0–0 of 0", 'div[data-cy="table-pagination"]')
+    login.assert_exact_text("Individual ID Individual Status Type Age Gender Administrative Level 2", "thead tr")
 
 
 def test_person_details_shows_person(person: Individual, program: Program, login: HopeTestBrowser) -> None:
     open_from_menu(login, program, *PEOPLE_MENU)
-    login.assert_text("1–1 of 1", TABLE_PAGINATION)
-    login.assert_text("Stacey Freeman", PERSON_ROW)
+    login.assert_exact_text("Rows per page:\n10\n1–1 of 1", 'div[data-cy="table-pagination"]')
+    login.assert_exact_text("Stacey Freeman", 'tr[data-cy="individual-table-row"] td:nth-child(3)')
 
-    login.click(PERSON_ROW)
+    login.click('tr[data-cy="individual-table-row"]')
 
-    login.assert_text(f"Individual ID: {person.unicef_id}", PAGE_TITLE)
-    assert_exact_texts(login, DETAILS)
+    login.assert_exact_text(f"Individual ID: {person.unicef_id}", 'h5[data-cy="page-header-title"]')
+    assert_labels(login, DETAILS_LABELS)
     age = relativedelta(date.today(), person.birth_date).years
     login.assert_exact_text(str(age), label("Age"))
     rdi = person.registration_data_import
-    login.assert_text(program.data_collecting_type.label, label("Data Collecting Type"))
-    login.assert_text("Rows per page:", TABLE_PAGINATION)
-    login.assert_exact_text("5", ROWS_PER_PAGE)
-    login.assert_text("0–0 of 0", TABLE_PAGINATION)
-    login.assert_text(rdi.name, label("Import name"))
-    login.assert_text(rdi.imported_by.email, label("User name"))
-    login.assert_text(ui_date(person.household.last_registration_date), label("Registration Date"))
-    login.wait_for_element_visible(label("Source"))
+    login.assert_exact_text(program.data_collecting_type.label, label("Data Collecting Type"))
+    login.assert_exact_text("Rows per page:\n5\n0–0 of 0", 'div[data-cy="table-pagination"]')
+    login.assert_exact_text(rdi.data_source, label("Source"))
+    login.assert_exact_text(rdi.name, label("Import name"))
+    login.assert_exact_text(rdi.imported_by.email, label("User name"))
+    login.assert_exact_text(ui_date(person.household.last_registration_date), label("Registration Date"))
 
 
 def test_person_details_shows_payment(payment: Payment, program: Program, login: HopeTestBrowser) -> None:
     open_from_menu(login, program, *PEOPLE_MENU)
 
-    login.click(PERSON_ROW)
+    login.click('tr[data-cy="individual-table-row"]')
 
-    login.assert_text("21.36", label("Total Cash Received"))
-    login.assert_text(payment.unicef_id, PAYMENT_ROW)
-    login.assert_text("21.36", PAYMENT_ROW)
-    login.assert_text("DELIVERED FULLY", PAYMENT_ROW)
-    assert len(login.find_elements(PAYMENT_ROW)) == 1
+    login.assert_exact_text("USD 21.36", label("Total Cash Received"))
+    login.assert_exact_text(payment.unicef_id, 'tr[role="checkbox"] td:nth-child(1)')
+    login.assert_exact_text("DELIVERED FULLY", 'tr[role="checkbox"] td:nth-child(2)')
+    login.assert_exact_text("PLN 21.36", 'tr[role="checkbox"] td:nth-child(7)')
+    assert len(login.find_elements('tr[role="checkbox"]')) == 1
 
 
 @pytest.mark.parametrize(
@@ -136,18 +108,18 @@ def test_person_data_updated_after_grievance_ticket_processed(
 ) -> None:
     login.open(f"/{program.business_area.slug}/programs/all/list")
     login.click('a[data-cy="nav-Grievance"]')
-    login.assert_text("Grievance Tickets", PAGE_TITLE)
+    login.assert_exact_text("Grievance Tickets", 'h5[data-cy="page-header-title"]')
     login.click('a[data-cy="button-new-ticket"]')
     login.select_dropdown_option("category", category)
     login.select_dropdown_option("issueType", issue_type)
-    login.assert_text(category, 'div[data-cy="select-category"]')
-    login.assert_text(issue_type, 'div[data-cy="select-issueType"]')
-    login.click(BUTTON_SUBMIT)
+    login.assert_exact_text(category, 'div[data-cy="select-category"]')
+    login.assert_exact_text(issue_type, 'div[data-cy="select-issueType"]')
+    login.click('button[data-cy="button-submit"]')
     login.click('button[data-cy="look-up-individual"]')
-    login.click(PERSON_ROW)
-    login.click(BUTTON_SUBMIT)
+    login.click('tr[data-cy="individual-table-row"]')
+    login.click('button[data-cy="button-submit"]')
     login.check_checkbox('[data-cy="input-consent"]')
-    login.click(BUTTON_SUBMIT)
+    login.click('button[data-cy="button-submit"]')
 
     login.type('textarea[name="description"]', "Update person - TEST")
     login.click('button[data-cy="button-add-new-field"]')
@@ -159,35 +131,36 @@ def test_person_data_updated_after_grievance_ticket_processed(
     login.select_listbox_element("Preferred language")
     login.click('div[data-cy="input-individual-data-Preferred language"]')
     login.select_listbox_element("English | English")
-    login.click(BUTTON_SUBMIT)
+    login.click('button[data-cy="button-submit"]')
 
-    login.wait_for_element_visible(REQUESTED_CHANGE, timeout=60)
+    login.wait_for_element_visible('span[data-cy="checkbox-requested-data-change"]', timeout=60)
     gender_row = 'tr[role="checkbox"]:nth-child(1)'
     language_row = 'tr[role="checkbox"]:nth-child(2)'
-    login.assert_text("Gender", gender_row)
-    login.assert_text("Female", gender_row)
-    login.assert_text("Preferred Language", language_row)
-    login.assert_text("English", language_row)
+    login.assert_exact_text("Gender", f"{gender_row} td:nth-child(2)")
+    login.assert_exact_text("Female", f"{gender_row} td:nth-child(4)")
+    login.assert_exact_text("Preferred Language", f"{language_row} td:nth-child(2)")
+    login.assert_exact_text("English | English", f"{language_row} td:nth-child(4)")
 
     js_click(login, 'button[data-cy="button-assign"]')
     js_click(login, 'button[data-cy="button-confirm-assign"]')
     js_click(login, 'button[data-cy="button-set-to-in-progress"]')
     js_click(login, 'button[data-cy="button-send-for-approval"]')
     login.wait_for_element_clickable('button[data-cy="button-close-ticket"]')
-    login.check_checkbox(f"{gender_row} {REQUESTED_CHANGE}")
-    login.check_checkbox(f"{language_row} {REQUESTED_CHANGE}")
+    login.check_checkbox(f'{gender_row} span[data-cy="checkbox-requested-data-change"]')
+    login.check_checkbox(f'{language_row} span[data-cy="checkbox-requested-data-change"]')
     js_click(login, 'button[data-cy="button-approve"]')
-    js_click(login, BUTTON_CONFIRM)
-    login.wait_for_element_absent(BUTTON_CONFIRM)
+    js_click(login, 'button[data-cy="button-confirm"]')
+    login.wait_for_element_absent('button[data-cy="button-confirm"]')
     js_click(login, 'button[data-cy="button-close-ticket"]')
-    js_click(login, BUTTON_CONFIRM)
+    js_click(login, 'button[data-cy="button-confirm"]')
     login.wait_for_text("Closed", label("Status"), timeout=60)
-    login.assert_text("Ticket ID", PAGE_TITLE)
+    login.assert_exact_text("Closed", label("Status"))
+    login.assert_exact_text(f"Ticket ID: {GrievanceTicket.objects.get().unicef_id}", 'h5[data-cy="page-header-title"]')
 
     open_from_menu(login, program, *PEOPLE_MENU)
-    login.click(PERSON_ROW)
-    login.assert_text("Female", label("Gender"))
-    login.assert_text("en-us", label("Preferred language"))
+    login.click('tr[data-cy="individual-table-row"]')
+    login.assert_exact_text("Female", label("Gender"))
+    login.assert_exact_text("en-us", label("Preferred language"))
     person.refresh_from_db()
     assert person.sex == FEMALE
     assert person.preferred_language == "en-us"

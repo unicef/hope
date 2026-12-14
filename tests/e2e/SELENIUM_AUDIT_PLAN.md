@@ -70,7 +70,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | PR | Modules | Before | Left | Status |
 |---|---|---:|---:|---|
 | 0+1 | docs, `tools/audit_new_selenium.py`; `auth`, `error_page`, `country_search`, `dashboard`, `activity_log`, `user_profile`, `navigation`, `managerial_console`, `accountability`, `filters` | 172 | 5 | 🟡 in review |
-| 2 | `people`, `programme_population` | 122 | | ⬜ |
+| 2 | `people`, `programme_population` | 122 | 0 | 🟡 in review |
 | 3 | `program_details` | 149 | | ⬜ |
 | 4 | `generic_import`, `registration_data_import` | 20 | | ⬜ |
 | 5 | `payment_verification` | 55 | | ⬜ |
@@ -95,11 +95,19 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   - `filters` (1): the searched value sits in a different column on each of the six lists, and targeting / payment
     plans render an extra `tbody` row, so the value is matched within the table.
 
-### PR 2: `people` + `programme_population`
-- XPath: `programme_population/test_households.py:67` (Payments table body).
-- `PDUOnlineEditFactory` in test bodies: `test_periodic_data_online_templates.py:162,190`.
-- Check the helper loops: `open_from_menu`, `assert_exact_texts`, `check_rows`, `wait_for_rows`, `make`.
-- `.MuiTablePagination-select`: `people/test_people.py:17`.
+### PR 2: `people` + `programme_population` (done)
+- Detail pages are checked with `assert_labels(browser, {"Label": "value"})` from `programme_population/conftest.py`:
+  the dict holds label names (data), and the helper builds `div[data-cy="label-<name>"]` and asserts each value exactly.
+  Use it instead of `{selector: text}` dicts in the remaining modules.
+- Table headers: some lists render `thead tr` text joined with spaces, others with newlines (households). Run the test
+  once and copy the exact text from the failure message.
+- Added `data-cy` hooks: `payments-household-table` (replaces the Payments XPath), `kab-title`,
+  `sent-back-comment-text`, `time-series-value-<field label>-<round>`.
+- `PDUOnlineEditFactory` calls moved into fixtures (`new_online_edit`, `online_edit_without_authorized_users`).
+- Helper loops checked and kept: `open_from_menu` (nav sections), `assert_labels`, `check_rows`, `wait_for_rows` repeat a
+  DOM action or assert over a fixed list; `online_edit_factory.make` branches on its argument inside a fixture.
+  The permission tests call `online_edit_factory(status=...)` per parametrized status; that is a fixture-provided
+  builder, not a factory class.
 
 ### PR 3: `program_details`
 - 117 `assert_text`.

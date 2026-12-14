@@ -3,7 +3,7 @@ from datetime import date
 from dateutil.relativedelta import relativedelta
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_exact_texts, open_from_menu
+from e2e.new_selenium.programme_population.conftest import assert_labels, label, open_from_menu
 from extras.test_utils.factories import (
     HouseholdFactory,
     IndividualFactory,
@@ -17,29 +17,6 @@ pytestmark = pytest.mark.django_db()
 
 # Born a day past her 83rd birthday, so the age shown is 83 whatever day the test runs.
 BIRTH_DATE = date.today() - relativedelta(years=83, days=1)
-
-TABLE_TITLE = 'h6[data-cy="table-title"]'
-TABLE_PAGINATION = 'div[data-cy="table-pagination"]'
-INDIVIDUAL_ROW = 'tr[data-cy="individual-table-row"]'
-ID_CELL = f"{INDIVIDUAL_ROW} td:nth-child(2)"
-NAME_CELL = f"{INDIVIDUAL_ROW} td:nth-child(3)"
-HOUSEHOLD_ID_CELL = f"{INDIVIDUAL_ROW} td:nth-child(4)"
-RELATIONSHIP_CELL = f"{INDIVIDUAL_ROW} td:nth-child(5)"
-GENDER_CELL = f"{INDIVIDUAL_ROW} td:nth-child(7)"
-LIST_COLUMNS = {
-    'th[data-cy="individual-id"]': "Item ID",
-    'th[data-cy="individual-name"]': "Item",
-    'th[data-cy="household-id"]': "Items Group ID",
-    'th[data-cy="relationship"]': "Relationship to Head of Items Group",
-    'th[data-cy="individual-age"]': "Age",
-    'th[data-cy="individual-sex"]': "Gender",
-    'th[data-cy="individual-location"]': "Administrative Level 2",
-}
-
-
-def label(name: str) -> str:
-    return f'div[data-cy="label-{name}"]'
-
 
 DETAILS_LABELS = {
     "Full Name": "Alicja Kowalska",
@@ -68,7 +45,6 @@ DETAILS_LABELS = {
     "Alternative Phone Number": "-",
     "Date of last screening against sanctions list": "-",
 }
-DETAILS = {label(name): value for name, value in DETAILS_LABELS.items()}
 
 
 @pytest.fixture
@@ -105,23 +81,26 @@ def test_individuals_list_shows_individual(household: Household, program: Progra
     head = household.head_of_household
     open_from_menu(login, program, "Main Menu", "Items")
 
-    login.assert_text("Items", TABLE_TITLE)
-    login.assert_text("1–1 of 1", TABLE_PAGINATION)
-    login.assert_exact_text(head.unicef_id, ID_CELL)
-    login.assert_exact_text("Alicja Kowalska", NAME_CELL)
-    login.assert_exact_text(household.unicef_id, HOUSEHOLD_ID_CELL)
-    login.assert_exact_text("Head of household (self)", RELATIONSHIP_CELL)
-    login.assert_exact_text("Female", GENDER_CELL)
-    assert_exact_texts(login, LIST_COLUMNS)
+    login.assert_exact_text("Items", 'h6[data-cy="table-title"]')
+    login.assert_exact_text("Rows per page:\n10\n1–1 of 1", 'div[data-cy="table-pagination"]')
+    login.assert_exact_text(head.unicef_id, 'tr[data-cy="individual-table-row"] td:nth-child(2)')
+    login.assert_exact_text("Alicja Kowalska", 'tr[data-cy="individual-table-row"] td:nth-child(3)')
+    login.assert_exact_text(household.unicef_id, 'tr[data-cy="individual-table-row"] td:nth-child(4)')
+    login.assert_exact_text("Head of household (self)", 'tr[data-cy="individual-table-row"] td:nth-child(5)')
+    login.assert_exact_text("Female", 'tr[data-cy="individual-table-row"] td:nth-child(7)')
+    login.assert_exact_text(
+        "Item ID Item Items Group ID Relationship to Head of Items Group Age Gender Administrative Level 2",
+        "thead tr",
+    )
 
 
 def test_individual_details_shows_individual(household: Household, program: Program, login: HopeTestBrowser) -> None:
     head = household.head_of_household
     open_from_menu(login, program, "Main Menu", "Items")
 
-    login.click(INDIVIDUAL_ROW)
+    login.click('tr[data-cy="individual-table-row"]')
 
     login.assert_exact_text(f"Item ID: {head.unicef_id}", 'h5[data-cy="page-header-title"]')
-    assert_exact_texts(login, DETAILS)
+    assert_labels(login, DETAILS_LABELS)
     login.assert_exact_text(household.unicef_id, label("Items Group ID"))
     login.assert_exact_text(f"{household.unicef_id} -Primary collector", label("Linked Items Groups"))

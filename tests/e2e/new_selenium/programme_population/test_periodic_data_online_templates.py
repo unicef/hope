@@ -24,11 +24,6 @@ pytestmark = pytest.mark.django_db()
 
 OnlineEditFactory = Callable[..., PDUOnlineEdit]
 
-STATUS = '[data-cy="status-container"]'
-SEND_FOR_APPROVAL = 'button[data-cy="send-for-approval"]'
-SEND_BACK = 'button[data-cy="send-back"]'
-APPROVE = 'button[data-cy="approve"]'
-MERGE = 'button[data-cy="merge"]'
 VIEW_PERMISSIONS = (
     Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
     Permissions.POPULATION_VIEW_INDIVIDUALS_LIST,
@@ -113,6 +108,11 @@ def ready_online_edits(online_edit_factory: OnlineEditFactory) -> list[PDUOnline
 
 
 @pytest.fixture
+def online_edit_without_authorized_users(online_edit_factory: OnlineEditFactory) -> PDUOnlineEdit:
+    return online_edit_factory(authorized_users=[])
+
+
+@pytest.fixture
 def approved_online_edits(online_edit_factory: OnlineEditFactory) -> list[PDUOnlineEdit]:
     # Merging the same individual's round twice fails, so only the first edit carries a value.
     return [
@@ -150,62 +150,39 @@ def test_create_online_template(
     assert PDUOnlineEdit.objects.count() == 1
     online_edit = PDUOnlineEdit.objects.first()
     assert online_edit.program == program
-    login.assert_text(str(online_edit.id), f'[data-cy="online-edit-row-{online_edit.id}"]')
+    login.assert_exact_text(str(online_edit.id), f'tr[data-cy="online-edit-row-{online_edit.id}"] td:nth-child(1)')
 
 
-def test_online_template_details_send_for_approval(
-    login: HopeTestBrowser,
-    program: Program,
-    create_super_user: User,
-) -> None:
+def test_online_template_details_send_for_approval(login: HopeTestBrowser, new_online_edit: PDUOnlineEdit) -> None:
     """Sending an online edit for approval transitions it from NEW to READY."""
-    online_edit = PDUOnlineEditFactory(
-        name="Online Edit For Approval",
-        program=program,
-        business_area=program.business_area,
-        created_by=create_super_user,
-        status=PDUOnlineEdit.Status.NEW,
-        authorized_users=[create_super_user],
-    )
-    ba_slug = program.business_area.slug
-
-    login.open(f"/{ba_slug}/programs/{program.code}/population/individuals/online-templates/{online_edit.id}")
-    login.assert_text("Online Edits Template Details", 'h5[data-cy="page-header-title"]')
+    open_details(login, new_online_edit)
+    login.assert_exact_text(f"Online Edits Template Details: {new_online_edit.name}", 'h5[data-cy="page-header-title"]')
 
     login.wait_for_element_clickable('button[data-cy="send-for-approval"]').click()
 
     # The send-for-approval button only renders while status is NEW; its disappearance
     # signals the READY transition completed.
     login.wait_for_element_absent('button[data-cy="send-for-approval"]')
-    online_edit.refresh_from_db()
-    assert online_edit.status == PDUOnlineEdit.Status.READY
+    new_online_edit.refresh_from_db()
+    assert new_online_edit.status == PDUOnlineEdit.Status.READY
 
 
 def test_edit_authorized_users(
     login: HopeTestBrowser,
-    program: Program,
+    online_edit_without_authorized_users: PDUOnlineEdit,
     create_super_user: User,
 ) -> None:
     """Adding an authorized user on the edit page persists the relationship."""
-    online_edit = PDUOnlineEditFactory(
-        name="Online Edit For Auth Users",
-        program=program,
-        business_area=program.business_area,
-        created_by=create_super_user,
-        status=PDUOnlineEdit.Status.NEW,
-    )
+    online_edit = online_edit_without_authorized_users
     assert online_edit.authorized_users.count() == 0
-    ba_slug = program.business_area.slug
 
-    login.open(
-        f"/{ba_slug}/programs/{program.code}/population/individuals/"
-        f"online-templates/{online_edit.id}/edit-authorised-users"
-    )
+    login.open(f"{individuals_url(online_edit.program)}/online-templates/{online_edit.id}/edit-authorised-users")
     login.check_checkbox(f'[data-cy="checkbox-authorized-user-{create_super_user.id}"]')
     login.wait_for_element_clickable('button[data-cy="button-save-authorized-users"]').click()
 
     # Saving redirects back to the template details page.
     login.wait_for_text("Online Edits Template Details", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(f"Online Edits Template Details: {online_edit.name}", 'h5[data-cy="page-header-title"]')
     assert online_edit.authorized_users.filter(pk=create_super_user.pk).exists()
 
 
@@ -235,12 +212,13 @@ def test_send_back_with_comment(
 ) -> None:
     open_details(login, ready_online_edit)
 
-    login.wait_for_element_clickable(SEND_BACK).click()
+    login.wait_for_element_clickable('button[data-cy="send-back"]').click()
     login.set_value('textarea[data-cy="input-send-back-comment"]', "Fix round one")
     login.wait_for_element_clickable('button[data-cy="button-confirm"]').click()
 
     login.wait_for_text("Fix round one", '[data-testid="sent-back-comment"]')
-    login.wait_for_element_clickable(SEND_FOR_APPROVAL)
+    login.assert_exact_text("Fix round one", 'h6[data-cy="sent-back-comment-text"]')
+    login.wait_for_element_clickable('button[data-cy="send-for-approval"]')
     ready_online_edit.refresh_from_db()
     assert ready_online_edit.status == PDUOnlineEdit.Status.NEW
     comment = PDUOnlineEditSentBackComment.objects.get(pdu_online_edit=ready_online_edit)
@@ -255,9 +233,9 @@ def test_approve(
 ) -> None:
     open_details(login, ready_online_edit)
 
-    login.wait_for_element_clickable(APPROVE).click()
+    login.wait_for_element_clickable('button[data-cy="approve"]').click()
 
-    login.wait_for_element_clickable(MERGE)
+    login.wait_for_element_clickable('button[data-cy="merge"]')
     ready_online_edit.refresh_from_db()
     assert ready_online_edit.status == PDUOnlineEdit.Status.APPROVED
     assert ready_online_edit.approved_by.username == create_super_user.username
@@ -272,9 +250,10 @@ def test_merge_writes_value_to_individual(
 ) -> None:
     open_details(login, approved_online_edit)
 
-    login.wait_for_element_clickable(MERGE).click()
+    login.wait_for_element_clickable('button[data-cy="merge"]').click()
 
-    login.wait_for_text("Merged", STATUS)
+    login.wait_for_text("Merged", '[data-cy="status-container"]')
+    login.assert_exact_text("Merged", '[data-cy="status-container"]')
     approved_online_edit.refresh_from_db()
     assert approved_online_edit.status == PDUOnlineEdit.Status.MERGED
     individual.refresh_from_db()
@@ -295,13 +274,17 @@ def test_full_flow_from_edit_to_individual_page(
     login.click(f'button[data-cy="button-save-row-{individual.unicef_id}"]')
     login.wait_for_element_clickable(edit_row(individual))
 
-    login.click(SEND_FOR_APPROVAL)
-    login.wait_for_element_clickable(APPROVE).click()
-    login.wait_for_element_clickable(MERGE).click()
-    login.wait_for_text("Merged", STATUS)
+    login.click('button[data-cy="send-for-approval"]')
+    login.wait_for_element_clickable('button[data-cy="approve"]').click()
+    login.wait_for_element_clickable('button[data-cy="merge"]').click()
+    login.wait_for_text("Merged", '[data-cy="status-container"]')
+    login.assert_exact_text("Merged", '[data-cy="status-container"]')
 
     login.open(f"{individuals_url(new_online_edit.program)}/{individual.id}")
     login.wait_for_text("Full flow value", 'table[aria-label="programme time series fields"]')
+    login.assert_exact_text(
+        "Full flow value", f'td[data-cy="time-series-value-{string_attribute.label["English(EN)"]}-1"]'
+    )
 
 
 def online_edits_list_url(program: Program) -> str:
@@ -354,19 +337,30 @@ def test_bulk_merge_from_pending_merge_list(
     assert individual.flex_fields[string_attribute.name]["1"]["value"] == "Bulk value"
 
 
-EDIT_ROW = 'button[data-cy="button-edit-row-IND-00-0000.0001"]'
-
-
 @pytest.mark.parametrize(
     ("status", "button", "permission"),
     [
         pytest.param(
-            PDUOnlineEdit.Status.NEW, SEND_FOR_APPROVAL, Permissions.PDU_ONLINE_SAVE_DATA, id="send-for-approval"
+            PDUOnlineEdit.Status.NEW,
+            'button[data-cy="send-for-approval"]',
+            Permissions.PDU_ONLINE_SAVE_DATA,
+            id="send-for-approval",
         ),
-        pytest.param(PDUOnlineEdit.Status.NEW, EDIT_ROW, Permissions.PDU_ONLINE_SAVE_DATA, id="edit-row"),
-        pytest.param(PDUOnlineEdit.Status.READY, SEND_BACK, Permissions.PDU_ONLINE_APPROVE, id="send-back"),
-        pytest.param(PDUOnlineEdit.Status.READY, APPROVE, Permissions.PDU_ONLINE_APPROVE, id="approve"),
-        pytest.param(PDUOnlineEdit.Status.APPROVED, MERGE, Permissions.PDU_ONLINE_MERGE, id="merge"),
+        pytest.param(
+            PDUOnlineEdit.Status.NEW,
+            'button[data-cy="button-edit-row-IND-00-0000.0001"]',
+            Permissions.PDU_ONLINE_SAVE_DATA,
+            id="edit-row",
+        ),
+        pytest.param(
+            PDUOnlineEdit.Status.READY, 'button[data-cy="send-back"]', Permissions.PDU_ONLINE_APPROVE, id="send-back"
+        ),
+        pytest.param(
+            PDUOnlineEdit.Status.READY, 'button[data-cy="approve"]', Permissions.PDU_ONLINE_APPROVE, id="approve"
+        ),
+        pytest.param(
+            PDUOnlineEdit.Status.APPROVED, 'button[data-cy="merge"]', Permissions.PDU_ONLINE_MERGE, id="merge"
+        ),
     ],
 )
 def test_action_shown_with_permission(
@@ -388,11 +382,11 @@ def test_action_shown_with_permission(
 @pytest.mark.parametrize(
     ("status", "button"),
     [
-        pytest.param(PDUOnlineEdit.Status.NEW, SEND_FOR_APPROVAL, id="send-for-approval"),
-        pytest.param(PDUOnlineEdit.Status.NEW, EDIT_ROW, id="edit-row"),
-        pytest.param(PDUOnlineEdit.Status.READY, SEND_BACK, id="send-back"),
-        pytest.param(PDUOnlineEdit.Status.READY, APPROVE, id="approve"),
-        pytest.param(PDUOnlineEdit.Status.APPROVED, MERGE, id="merge"),
+        pytest.param(PDUOnlineEdit.Status.NEW, 'button[data-cy="send-for-approval"]', id="send-for-approval"),
+        pytest.param(PDUOnlineEdit.Status.NEW, 'button[data-cy="button-edit-row-IND-00-0000.0001"]', id="edit-row"),
+        pytest.param(PDUOnlineEdit.Status.READY, 'button[data-cy="send-back"]', id="send-back"),
+        pytest.param(PDUOnlineEdit.Status.READY, 'button[data-cy="approve"]', id="approve"),
+        pytest.param(PDUOnlineEdit.Status.APPROVED, 'button[data-cy="merge"]', id="merge"),
     ],
 )
 def test_action_hidden_without_permission(
@@ -407,16 +401,18 @@ def test_action_hidden_without_permission(
     with grant_permission(user_with_no_permissions, business_area, *VIEW_PERMISSIONS):
         browser.login(username="noperm_user")
         open_details(browser, online_edit)
-        browser.wait_for_element_visible(STATUS)
+        browser.wait_for_element_visible('[data-cy="status-container"]')
         browser.assert_element_absent(button)
 
 
 @pytest.mark.parametrize(
     ("status", "buttons"),
     [
-        pytest.param(PDUOnlineEdit.Status.NEW, (SEND_FOR_APPROVAL,), id="new"),
-        pytest.param(PDUOnlineEdit.Status.READY, (SEND_BACK, APPROVE), id="ready"),
-        pytest.param(PDUOnlineEdit.Status.APPROVED, (MERGE,), id="approved"),
+        pytest.param(PDUOnlineEdit.Status.NEW, ('button[data-cy="send-for-approval"]',), id="new"),
+        pytest.param(
+            PDUOnlineEdit.Status.READY, ('button[data-cy="send-back"]', 'button[data-cy="approve"]'), id="ready"
+        ),
+        pytest.param(PDUOnlineEdit.Status.APPROVED, ('button[data-cy="merge"]',), id="approved"),
     ],
 )
 def test_user_not_authorized_for_the_edit_sees_no_actions(
@@ -431,7 +427,7 @@ def test_user_not_authorized_for_the_edit_sees_no_actions(
     with grant_permission(user_with_no_permissions, business_area, *VIEW_PERMISSIONS, *ALL_ONLINE_PERMISSIONS):
         browser.login(username="noperm_user")
         open_details(browser, online_edit)
-        browser.wait_for_element_visible(STATUS)
+        browser.wait_for_element_visible('[data-cy="status-container"]')
         browser.assert_elements_absent(*buttons)
 
 
@@ -444,4 +440,4 @@ def test_user_not_authorized_for_the_edit_cannot_edit_rows(
     with grant_permission(user_with_no_permissions, business_area, *VIEW_PERMISSIONS, *ALL_ONLINE_PERMISSIONS):
         browser.login(username="noperm_user")
         open_details(browser, new_online_edit)
-        assert not browser.wait_for_element_visible(EDIT_ROW).is_enabled()
+        assert not browser.wait_for_element_visible('button[data-cy="button-edit-row-IND-00-0000.0001"]').is_enabled()

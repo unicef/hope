@@ -38,10 +38,14 @@ const SentBackComment: React.FC<SentBackCommentProps> = ({
           variant="subtitle1"
           sx={{ color: '#7B5E3B', fontWeight: 600 }}
         >
-          Sent Back Comment |{' '}
-          <UniversalMoment withTime>{date}</UniversalMoment> | {author}
+          Sent Back Comment | <UniversalMoment withTime>{date}</UniversalMoment>{' '}
+          | {author}
         </Typography>
-        <Typography variant="h6" sx={{ fontWeight: 700, mt: 0.5 }}>
+        <Typography
+          variant="h6"
+          sx={{ fontWeight: 700, mt: 0.5 }}
+          data-cy="sent-back-comment-text"
+        >
           {comment}
         </Typography>
       </Box>
