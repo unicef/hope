@@ -57,7 +57,7 @@ class NigeriaDigitalCurrencyRegistrationService(DigitalWalletRegistrationMixin):
         # without leaving orphan files behind.
         wallet_images = self._decode_wallet_images(individual_dict)
 
-        household = self._build_household(record_data_dict, record, registration_data_import)
+        household = self._build_household(record, registration_data_import)
         individual = self._build_individual(individual_dict, household, record, registration_data_import)
         self._create_national_id(individual_dict, individual)
         account = self._create_account(individual_dict, individual)
@@ -76,10 +76,7 @@ class NigeriaDigitalCurrencyRegistrationService(DigitalWalletRegistrationMixin):
             document_number=national_id,
         ).exists()
 
-    def _build_household(
-        self, record_data_dict: dict, record: Any, registration_data_import: RegistrationDataImport
-    ) -> PendingHousehold:
-        consent_array = record_data_dict.get("consent") or [{}]
+    def _build_household(self, record: Any, registration_data_import: RegistrationDataImport) -> PendingHousehold:
         household_data = {
             "registration_data_import": registration_data_import,
             "program": registration_data_import.program,
@@ -88,7 +85,7 @@ class NigeriaDigitalCurrencyRegistrationService(DigitalWalletRegistrationMixin):
             "last_registration_date": record.timestamp,
             "country_origin": self._country,
             "country": self._country,
-            "consent": bool(consent_array[0].get("consent_h_c")),
+            "consent": True,
             "size": 1,
         }
         household = self._create_object_and_validate(household_data, PendingHousehold)

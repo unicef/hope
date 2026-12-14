@@ -7,7 +7,7 @@ tags:
 
 # Account Attachments
 
-An **Account Attachment** is a file attached to one of an individual's payment accounts. They hold the **wallet images** from the Ukraine USDC and Nigeria digital currency registrations, and files sent through the RDI API or the REST upload. The model is `AccountAttachment`, in `src/hope/models/account_attachment.py` under `app_label = "payment"`.
+An **Account Attachment** is a file attached to one of an individual's payment accounts. They hold the **wallet images** from the Ukraine USDC and Nigeria digital currency registrations. The model is `AccountAttachment`, in `src/hope/models/account_attachment.py` under `app_label = "payment"`.
 
 | Field | Notes |
 |---|---|
@@ -75,27 +75,6 @@ A record without a wallet address gets no account, so its images are not stored.
 
 The size check is explicit in the mixin rather than left to the model, so the record fails with a field-keyed `ValidationError` the operator can read.
 
-### Existing data
-
-Some records were imported with the wallet number image written to the individual's `wallet_num_image_i_f` flex field. `src/hope/one_time_scripts/migrate_wallet_images_to_account_attachments.py` relocates those: for each such individual it copies the file through the model field, so the copy lands under the structured upload path, creates the attachment on that individual's `transfer_to_digital_wallet` account, and drops the flex key — the copy and the flex-key deletion happen in one transaction.
-
-Run it from the Django shell:
-
-```python
-from hope.one_time_scripts.migrate_wallet_images_to_account_attachments import (
-    migrate_wallet_images_to_account_attachments,
-)
-migrate_wallet_images_to_account_attachments()
-```
-
-It is safe to re-run and it never stops on a bad record:
-
-- No wallet account, or the source file is missing from storage → skipped, flex field left untouched.
-- Any other failure → the copied file is deleted, the error is printed, the run continues.
-- The **source file is never deleted**. Only the flex key goes. Rolling back means restoring the key, not restoring the file.
-
-It prints a `migrated / skipped / failed` tally at the end.
-
 ### RDI API upload
 
 `AccountSerializerUpload` (`src/hope/api/endpoints/rdi/upload.py`) accepts an optional `attachments` array on each account:
@@ -135,4 +114,3 @@ The card is only rendered for users holding `POPULATION_VIEW_INDIVIDUAL_DELIVERY
 ## Migrations
 
 - `payment/0075_migration.py` — creates the table. Additive only: a new model, two nullable-safe FKs, no change to `Account` or `Individual`.
-- The flex-field cleanup is **not** a migration. It is the one-time script above, run deliberately after deploy.

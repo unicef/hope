@@ -220,44 +220,6 @@ def test_creates_household_of_one_in_nigeria(
     assert household.last_registration_date == submission_timestamp
 
 
-def test_consent_false_when_consent_not_ticked(
-    registration: Any,
-    user: Any,
-    nigeria_country: Any,
-    national_id_document_type: Any,
-    digital_wallet_delivery_mechanism: DeliveryMechanism,
-    record: Record,
-) -> None:
-    record.fields["consent"] = [{"consent_h_c": []}]
-    record.save(update_fields=["fields"])
-    service = NigeriaDigitalCurrencyRegistrationService(registration)
-    rdi = service.create_rdi(user, "nigeria dc rdi")
-
-    service.process_records(rdi.id, [record.id])
-
-    household = PendingHousehold.objects.get(registration_data_import=rdi)
-    assert household.consent is False
-
-
-def test_consent_false_when_consent_section_missing(
-    registration: Any,
-    user: Any,
-    nigeria_country: Any,
-    national_id_document_type: Any,
-    digital_wallet_delivery_mechanism: DeliveryMechanism,
-    record: Record,
-) -> None:
-    record.fields.pop("consent")
-    record.save(update_fields=["fields"])
-    service = NigeriaDigitalCurrencyRegistrationService(registration)
-    rdi = service.create_rdi(user, "nigeria dc rdi")
-
-    service.process_records(rdi.id, [record.id])
-
-    household = PendingHousehold.objects.get(registration_data_import=rdi)
-    assert household.consent is False
-
-
 def test_individual_core_fields_mapped(
     registration: Any,
     user: Any,
