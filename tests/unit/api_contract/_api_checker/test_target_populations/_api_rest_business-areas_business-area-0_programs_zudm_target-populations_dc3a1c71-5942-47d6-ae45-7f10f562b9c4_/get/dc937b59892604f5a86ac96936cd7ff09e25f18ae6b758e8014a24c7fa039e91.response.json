@@ -37,7 +37,8 @@
             "code": "zudm",
             "name": "Program 0",
             "status": "ACTIVE",
-            "screen_beneficiary": false
+            "screen_beneficiary": false,
+            "is_social_worker_program": false
         },
         "payment_plan_group": {
             "id": "251cfde4-439d-470e-905c-b25958ce0d5e",

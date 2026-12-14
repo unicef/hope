@@ -3,7 +3,7 @@ from typing import Any
 
 from django.contrib.postgres.search import CombinedSearchQuery, SearchQuery
 from django.core.exceptions import ValidationError
-from django.db.models import Q, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils.translation import gettext_lazy as _
 from model_utils import Choices
 
@@ -46,27 +46,18 @@ class TargetingCriteriaQueryingBase:
         return self.apply_flag_exclude_if_active_adjudication_ticket() & self.apply_flag_exclude_if_on_sanction_list()
 
     def apply_flag_exclude_if_active_adjudication_ticket(self) -> Q:
-        from hope.apps.grievance.models import GrievanceTicket
+        from hope.apps.grievance.models import GrievanceTicket, TicketNeedsAdjudicationDetails
 
         if not self.flag_exclude_if_active_adjudication_ticket:
             return Q()
-        return ~Q(
-            (
-                Q(individuals__ticket_duplicates__isnull=False)
-                & ~Q(individuals__ticket_duplicates__ticket__status=GrievanceTicket.STATUS_CLOSED)
-            )
-            | (
-                Q(individuals__ticket_golden_records__isnull=False)
-                & ~Q(individuals__ticket_golden_records__ticket__status=GrievanceTicket.STATUS_CLOSED)
-            )
-            | (
-                Q(representatives__ticket_duplicates__isnull=False)
-                & ~Q(representatives__ticket_duplicates__ticket__status=GrievanceTicket.STATUS_CLOSED)
-            )
-            | (
-                Q(representatives__ticket_golden_records__isnull=False)
-                & ~Q(representatives__ticket_golden_records__ticket__status=GrievanceTicket.STATUS_CLOSED)
-            )
+        # The status check sits in the same subquery that matches the person, so a closed ticket cannot mask
+        # an open one (plain lookups under ~Q would be split into separate subqueries).
+        active_tickets = TicketNeedsAdjudicationDetails.objects.exclude(ticket__status=GrievanceTicket.STATUS_CLOSED)
+        return (
+            ~Exists(active_tickets.filter(possible_duplicates__household=OuterRef("pk")))
+            & ~Exists(active_tickets.filter(golden_records_individual__household=OuterRef("pk")))
+            & ~Exists(active_tickets.filter(possible_duplicates__households_and_roles__household=OuterRef("pk")))
+            & ~Exists(active_tickets.filter(golden_records_individual__households_and_roles__household=OuterRef("pk")))
         )
 
     def apply_flag_exclude_if_on_sanction_list(self) -> Q:

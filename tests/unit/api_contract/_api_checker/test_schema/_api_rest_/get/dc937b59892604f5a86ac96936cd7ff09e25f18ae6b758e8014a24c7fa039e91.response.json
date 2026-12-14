@@ -34135,28 +34135,6 @@
                             ],
                             "description": "Household registration method [sys]\n\n* `` - None\n* `COMMUNITY` - Community-level Registration\n* `HH_REGISTRATION` - Household Registration"
                         },
-                        "family_id": {
-                            "type": "string",
-                            "nullable": true,
-                            "description": "Family ID eDopomoga household id [sys]",
-                            "maxLength": 100
-                        },
-                        "origin_unicef_id": {
-                            "type": "string",
-                            "nullable": true,
-                            "description": "Household origin unicef id [sys]",
-                            "maxLength": 100
-                        },
-                        "is_migration_handled": {
-                            "type": "boolean",
-                            "description": "Household migration status [sys]"
-                        },
-                        "migrated_at": {
-                            "type": "string",
-                            "format": "date-time",
-                            "nullable": true,
-                            "description": "Household migrated at [sys]"
-                        },
                         "collect_type": {
                             "allOf": [
                                 {
@@ -34228,13 +34206,6 @@
                             "minimum": 0,
                             "nullable": true,
                             "description": "Household enumerator record [sys]"
-                        },
-                        "flex_registrations_record_id": {
-                            "type": "integer",
-                            "maximum": 2147483647,
-                            "minimum": 0,
-                            "nullable": true,
-                            "description": "Household flex registrations record [sys]"
                         },
                         "identification_key": {
                             "type": "string",
@@ -35742,12 +35713,6 @@
                         "biometric_deduplication_batch_results": {
                             "description": "Deduplication batch results [sys]"
                         },
-                        "imported_individual_id": {
-                            "type": "string",
-                            "format": "uuid",
-                            "nullable": true,
-                            "description": "Imported individual ID [sys]"
-                        },
                         "sanction_list_possible_match": {
                             "type": "boolean",
                             "description": "Sanction list possible match [sys]"
@@ -35782,22 +35747,6 @@
                             "minimum": 0,
                             "nullable": true,
                             "description": "Age at registration [sys]"
-                        },
-                        "origin_unicef_id": {
-                            "type": "string",
-                            "nullable": true,
-                            "description": "Original unicef_id [sys]",
-                            "maxLength": 100
-                        },
-                        "is_migration_handled": {
-                            "type": "boolean",
-                            "description": "Migration status [sys]"
-                        },
-                        "migrated_at": {
-                            "type": "string",
-                            "format": "date-time",
-                            "nullable": true,
-                            "description": "Migrated at [sys]"
                         },
                         "identification_key": {
                             "type": "string",
@@ -43499,12 +43448,6 @@
                         "biometric_deduplication_batch_results": {
                             "description": "Deduplication batch results [sys]"
                         },
-                        "imported_individual_id": {
-                            "type": "string",
-                            "format": "uuid",
-                            "nullable": true,
-                            "description": "Imported individual ID [sys]"
-                        },
                         "sanction_list_possible_match": {
                             "type": "boolean",
                             "description": "Sanction list possible match [sys]"
@@ -43533,22 +43476,6 @@
                             "minimum": 0,
                             "nullable": true,
                             "description": "Age at registration [sys]"
-                        },
-                        "origin_unicef_id": {
-                            "type": "string",
-                            "nullable": true,
-                            "description": "Original unicef_id [sys]",
-                            "maxLength": 100
-                        },
-                        "is_migration_handled": {
-                            "type": "boolean",
-                            "description": "Migration status [sys]"
-                        },
-                        "migrated_at": {
-                            "type": "string",
-                            "format": "date-time",
-                            "nullable": true,
-                            "description": "Migrated at [sys]"
                         },
                         "identification_key": {
                             "type": "string",

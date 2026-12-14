@@ -1709,6 +1709,7 @@ class PaymentPlanService:
             actor_snapshot = build_actor_snapshot(User.objects.filter(pk=user_id).first())
         with transaction.atomic():
             payment_plan = PaymentPlan.objects.select_for_update().get(pk=self.payment_plan.pk)
+            notify_vision_closed = payment_plan.sent_to_vision
             if payment_plan.status != PaymentPlan.Status.READY_FOR_CLOSURE:
                 raise ValidationError(
                     f"Close Payment Plan is possible only within Status {PaymentPlan.Status.READY_FOR_CLOSURE}"
@@ -1731,6 +1732,15 @@ class PaymentPlanService:
             ]
             payment_plan.save(update_fields=update_fields)
             payment_plan.refresh_from_db(fields=update_fields)
+            if notify_vision_closed:
+                from hope.contrib.vision.tasks import notify_payment_plan_closure_to_vision_async_task
+
+                transaction.on_commit(
+                    lambda: notify_payment_plan_closure_to_vision_async_task(
+                        payment_plan, user_id or str(payment_plan.created_by_id)
+                    ),
+                    robust=True,
+                )
 
         self.payment_plan = payment_plan
         return self.payment_plan

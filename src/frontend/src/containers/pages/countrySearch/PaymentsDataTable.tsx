@@ -12,6 +12,7 @@ import { BlackLink } from '@components/core/BlackLink';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { useTranslation } from 'react-i18next';
 import type { PaginatedPaymentListList } from '@restgenerated/models/PaginatedPaymentListList';
+import { getPersonDetailsPath, isSocialWorkerProgram } from './personPaths';
 
 interface PaymentsDataTableProps {
   paymentsData: PaginatedPaymentListList;
@@ -42,7 +43,13 @@ const PaymentsDataTable: React.FC<PaymentsDataTableProps> = ({
               const programDetailsPath = `/${baseUrl}/details/${payment.programCode}`;
               const paymentPlanDetailsPath = `/${businessArea}/programs/${payment.programCode}/payment-module/payment-plans/${payment.parentId}`;
               const householdDetailsPath = `/${businessArea}/programs/${payment.programCode}/population/household/${payment.householdId}`;
-              const individualDetailsPath = `/${businessArea}/programs/${payment.programCode}/population/individuals/${payment.hohId}`;
+              const socialWorkerProgram = isSocialWorkerProgram(payment);
+              const individualDetailsPath = getPersonDetailsPath(
+                businessArea,
+                payment.programCode,
+                payment.hohId,
+                socialWorkerProgram,
+              );
 
               return (
                 <TableRow key={payment.id} hover>
@@ -62,9 +69,13 @@ const PaymentsDataTable: React.FC<PaymentsDataTableProps> = ({
                     </BlackLink>
                   </TableCell>
                   <TableCell>
-                    <BlackLink to={householdDetailsPath}>
-                      {payment.householdUnicefId}
-                    </BlackLink>
+                    {socialWorkerProgram ? (
+                      '-'
+                    ) : (
+                      <BlackLink to={householdDetailsPath}>
+                        {payment.householdUnicefId}
+                      </BlackLink>
+                    )}
                   </TableCell>
                   <TableCell>
                     {payment.hohId ? (

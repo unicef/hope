@@ -47,6 +47,7 @@ describe('IndividualsListTable', () => {
           id: 'test-program',
           code: 'te01',
           name: 'Test Program',
+          isSocialWorkerProgram: false,
         },
         lastRegistrationDate: '2023-01-15T10:30:00Z',
       },

@@ -12,7 +12,9 @@ def with_payment_related_data(queryset: QuerySet[Payment]) -> QuerySet[Payment]:
     )
     individual_prefetch = Prefetch(
         "household__individuals",
-        queryset=Individual.objects.select_related("program", "household").prefetch_related(role_prefetch),
+        queryset=Individual.objects.select_related("program__data_collecting_type", "household").prefetch_related(
+            role_prefetch
+        ),
         to_attr="prefetched_individuals",
     )
     return (

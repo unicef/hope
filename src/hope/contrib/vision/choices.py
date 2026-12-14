@@ -5,6 +5,7 @@ class VisionLogEntryType(StrEnum):
     API_CALL = "api-call"
     PUSH_NOTIFICATION = "push-notification"
     STATUS_NOTIFICATION = "status-notification"
+    CLOSURE_NOTIFICATION = "closure-notification"
 
 
 class VisionStatus(StrEnum):
@@ -16,6 +17,14 @@ class VisionStatus(StrEnum):
     FC_NOT_FOUND = "FC_NOT_FOUND"
     FC_ASSOCIATED = "FC_ASSOCIATED"
     RELEASED = "RELEASED"
+
+
+class VisionCallbackResult(StrEnum):
+    SUCCESS = "SUCCESS"
+    FC_CREATE = "FC CREATE"
+
+
+VISION_SUCCESSFUL_CALLBACK_RESULTS = frozenset({VisionCallbackResult.SUCCESS, VisionCallbackResult.FC_CREATE})
 
 
 VISION_RECOVERABLE_STATUSES = frozenset(

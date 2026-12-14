@@ -63,6 +63,7 @@
                 "people_individual": null,
                 "program_name": "Program 0",
                 "program_code": "pd2p",
+                "is_social_worker_program": false,
                 "collector_type_display": "Primary collector",
                 "payment_plan_cycle": "Programme Cycle 0",
                 "payment_plan_group": "Default Group",
