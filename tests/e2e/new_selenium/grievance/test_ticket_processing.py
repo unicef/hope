@@ -51,6 +51,7 @@ def test_approved_group_data_update_updates_household(login: HopeTestBrowser, ti
     login.assert_exact_text("For Approval", LABEL_STATUS)
     login.check_checkbox('span[data-cy="checkbox-household-data"]')
     login.click('button[data-cy="button-approve"]')
+    login.wait_for_text("Changes Approved")
     login.click('button[data-cy="button-close-ticket"]')
     login.click(BUTTON_CONFIRM)
 
