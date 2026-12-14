@@ -4,7 +4,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     dependencies = [
         ("vision", "0007_migration"),
-        ("payment", "0090_migration"),
+        ("payment", "0091_migration"),
     ]
 
     operations = [

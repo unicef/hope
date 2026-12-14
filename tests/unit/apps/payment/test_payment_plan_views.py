@@ -4025,7 +4025,7 @@ def test_close_group_with_permission_returns_200(
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["status"] == PaymentPlan.Status.CLOSED
     assert response.json()["closure_comment"] == "done"
-    assert response.json()["closed_by"] == f"{user.first_name} {user.last_name}"
+    assert response.json()["closed_by"] == user.email
     assert response.json()["status_date"] is not None
 
 

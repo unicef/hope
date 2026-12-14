@@ -13,6 +13,7 @@ from extras.test_utils.factories import (
     CurrencyFactory,
     DeliveryMechanismFactory,
     FinancialServiceProviderFactory,
+    FollowUpInstructionFactory,
     FundsCommitmentFactory,
     HouseholdFactory,
     IndividualFactory,
@@ -31,6 +32,7 @@ from hope.apps.account.permissions import Permissions
 from hope.apps.household.const import ROLE_ALTERNATE, ROLE_PRIMARY
 from hope.apps.payment.api.serializers import (
     ApprovalProcessSerializer,
+    FollowUpInstructionDetailSerializer,
     PaymentListDetailSerializer,
     PaymentListListSerializer,
     PaymentPlanDetailSerializer,
@@ -41,7 +43,14 @@ from hope.apps.payment.api.serializers import (
     VolumeByDeliveryMechanismSerializer,
 )
 from hope.contrib.vision.models import FundsCommitmentItem
-from hope.models import Approval, FinancialServiceProvider, Payment, PaymentList
+from hope.models import (
+    Approval,
+    FinancialServiceProvider,
+    FollowUpInstruction,
+    Payment,
+    PaymentList,
+    PaymentPlan,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -272,6 +281,40 @@ def snapshot_approval_process_context(business_area: Any, user: Any) -> dict[str
         created_by_job_title_source="USER_RECORD",
     )
     return {"approval_process": approval_process, "user": user, "payment_plan": payment_plan}
+
+
+@pytest.fixture
+def closed_payment_list_with_snapshot(business_area: Any, user: Any) -> PaymentList:
+    return PaymentListFactory(
+        created_by=user,
+        program_cycle=ProgramCycleFactory(program=ProgramFactory(business_area=business_area)),
+        status=PaymentList.Status.CLOSED,
+        closed_by=user,
+        closed_by_name="Old Name",
+        closed_by_job_title="Old Title",
+        closed_by_job_title_source="AD",
+    )
+
+
+@pytest.fixture
+def closed_payment_plan_with_snapshot(user: Any) -> PaymentPlan:
+    return PaymentPlanFactory(
+        status=PaymentPlan.Status.CLOSED,
+        closed_by=user,
+        closed_by_name="Old Name",
+        closed_by_job_title="Old Title",
+        closed_by_job_title_source="AD",
+    )
+
+
+@pytest.fixture
+def closed_instruction_with_snapshot(user: Any) -> FollowUpInstruction:
+    return FollowUpInstructionFactory(
+        closed_by=user,
+        closed_by_name="Old Name",
+        closed_by_job_title="Old Title",
+        closed_by_job_title_source="AD",
+    )
 
 
 @pytest.fixture
@@ -785,6 +828,45 @@ def test_approval_process_serializer_arrange_user_renamed_after_snapshot_act_ser
     assert data["sent_for_finance_release_by"] == "New Name (New Title)"
     assert data["actions"]["approval"][0]["info"] == "Approved by Old Name (Old Title)"
     assert data["actions"]["authorization"][0]["info"] == "Authorized by Old Name"
+
+
+def test_payment_list_detail_serializer_arrange_user_renamed_after_close_act_get_closed_by_assert_snapshot_shown(
+    closed_payment_list_with_snapshot: PaymentList, user: Any
+) -> None:
+    user.first_name = "New"
+    user.last_name = "Name"
+    user.job_title = "New Title"
+    user.save(update_fields=["first_name", "last_name", "job_title"])
+
+    closed_by = PaymentListDetailSerializer.get_closed_by(closed_payment_list_with_snapshot)
+
+    assert closed_by == "Old Name (Old Title)"
+
+
+def test_payment_plan_detail_serializer_arrange_user_renamed_after_close_act_get_closed_by_assert_snapshot_shown(
+    closed_payment_plan_with_snapshot: PaymentPlan, user: Any
+) -> None:
+    user.first_name = "New"
+    user.last_name = "Name"
+    user.job_title = "New Title"
+    user.save(update_fields=["first_name", "last_name", "job_title"])
+
+    closed_by = PaymentPlanDetailSerializer.get_closed_by(closed_payment_plan_with_snapshot)
+
+    assert closed_by == "Old Name (Old Title)"
+
+
+def test_instruction_detail_serializer_arrange_user_renamed_after_close_act_get_closed_by_assert_snapshot_shown(
+    closed_instruction_with_snapshot: FollowUpInstruction, user: Any
+) -> None:
+    user.first_name = "New"
+    user.last_name = "Name"
+    user.job_title = "New Title"
+    user.save(update_fields=["first_name", "last_name", "job_title"])
+
+    closed_by = FollowUpInstructionDetailSerializer.get_closed_by(closed_instruction_with_snapshot)
+
+    assert closed_by == "Old Name (Old Title)"
 
 
 def test_approval_process_serializer_rejected_on(approval_process_context: dict[str, Any]) -> None:

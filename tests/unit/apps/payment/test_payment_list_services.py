@@ -2535,6 +2535,39 @@ def test_send_back_to_finished_rejects_stale_status(business_area: Any, cycle: P
     assert "Send Back is possible only within Status READY_FOR_CLOSURE" in str(error.value)
 
 
+@pytest.fixture
+def closer() -> User:
+    return UserFactory(
+        first_name="Jan", last_name="Kowalski", email="jan.kowalski@example.com", job_title="Stored Title"
+    )
+
+
+@pytest.fixture
+def ready_for_closure_payment_list(business_area: Any, cycle: ProgramCycle) -> PaymentList:
+    return PaymentListFactory(
+        program_cycle=cycle,
+        business_area=business_area,
+        status=PaymentList.Status.READY_FOR_CLOSURE,
+    )
+
+
+@patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
+def test_close_arrange_ad_title_act_close_assert_closer_name_and_ad_title_stored(
+    mock_graph: Any, ready_for_closure_payment_list: PaymentList, closer: User
+) -> None:
+    mock_graph.return_value.get_user_data.return_value = {"jobTitle": "Programme Officer"}
+
+    PaymentListService(ready_for_closure_payment_list).close(closure_comment="Comment", user_id=str(closer.pk))
+
+    payment_list = PaymentList.objects.get(pk=ready_for_closure_payment_list.pk)
+    assert payment_list.status == PaymentList.Status.CLOSED
+    assert payment_list.closed_by == closer
+    assert payment_list.closed_by_name == "Jan Kowalski"
+    assert payment_list.closed_by_job_title == "Programme Officer"
+    assert payment_list.closed_by_job_title_source == "AD"
+    assert mock_graph.return_value.get_user_data.call_count == 1
+
+
 def test_close_rejects_stale_status(user: User, business_area: Any, cycle: ProgramCycle) -> None:
     payment_list = PaymentListFactory(
         program_cycle=cycle,

@@ -8,6 +8,7 @@ from django.db.backends.postgresql.psycopg_any import NumericRange
 from django.db.models import Count, Sum
 from django.db.models.functions import Coalesce
 
+from hope.apps.account.actor_snapshot import JobTitleSource
 from hope.apps.activity_log.utils import create_mapping_dict
 from hope.models.approval import COMMENT_MAX_LENGTH
 from hope.models.file_temp import FileTemp
@@ -158,6 +159,10 @@ class FollowUpInstruction(
         null=True,
         blank=True,
     )
+    # Who closed the instruction, as recorded at that moment
+    closed_by_name = models.CharField(max_length=301, blank=True, default="")
+    closed_by_job_title = models.CharField(max_length=255, blank=True, default="")
+    closed_by_job_title_source = models.CharField(max_length=16, blank=True, default="", choices=JobTitleSource.choices)
 
     class Meta:
         app_label = "payment"

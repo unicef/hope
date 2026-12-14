@@ -44,6 +44,9 @@ class FollowUpInstructionAdmin(ViewOnUiMixin, HOPEModelAdminBase):
         "abort_comment",
         "closure_comment",
         "closed_by",
+        "closed_by_name",
+        "closed_by_job_title",
+        "closed_by_job_title_source",
         "export_pdf_file_summary",
     )
 

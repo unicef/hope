@@ -1007,7 +1007,7 @@ class FollowUpInstructionDetailSerializer(OwnerExchangeRateSerializerMixin, Foll
 
     @staticmethod
     def get_closed_by(obj: FollowUpInstruction) -> str | None:
-        return f"{obj.closed_by.first_name} {obj.closed_by.last_name}" if obj.closed_by_id else None
+        return actor_display(obj, "closed_by") if obj.closed_by_id else None
 
     @staticmethod
     def get_export_pdf_file_summary(obj: FollowUpInstruction) -> str | None:
@@ -1121,7 +1121,7 @@ class PaymentListDetailSerializer(AdminUrlSerializerMixin, PaymentListListSerial
     def get_closed_by(obj: PaymentList) -> str | None:
         if not obj.closed_by_id:
             return None
-        return f"{obj.closed_by.first_name} {obj.closed_by.last_name}"
+        return actor_display(obj, "closed_by")
 
     def _resolve_unore_exchange_rate(self, obj: PaymentList) -> tuple[float | None, bool]:
         """Fetch the UNORE rate once, returning (rate, unavailable)."""
@@ -2316,7 +2316,7 @@ class PaymentPlanDetailSerializer(OwnerExchangeRateSerializerMixin, AdminUrlSeri
 
     @staticmethod
     def get_closed_by(obj: PaymentPlan) -> str | None:
-        return f"{obj.closed_by.first_name} {obj.closed_by.last_name}" if obj.closed_by_id else None
+        return actor_display(obj, "closed_by") if obj.closed_by_id else None
 
     @staticmethod
     def get_export_file_delivery(obj: PaymentPlan) -> str | None:

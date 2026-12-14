@@ -38,6 +38,8 @@ def fsp_extra_fields_payment_list(business_area: BusinessArea) -> tuple[PaymentL
         cycle=program_cycle,
         name="FSP Extra Fields E2E Group",
         status=PaymentPlan.Status.LOCKED,
+        # The UN rate for USD: authorizing finds the rate unchanged and opens no rate dialog.
+        exchange_rate=Decimal(1),
     )
     delivery_mechanism = DeliveryMechanismFactory(
         code="fsp-extra-fields-e2e",

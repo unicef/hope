@@ -1008,7 +1008,7 @@ def test_follow_up_instruction_close(
     pp.refresh_from_db()
     assert pp.status == PaymentList.Status.CLOSED
     assert response.json()["closure_comment"] == "no verification needed"
-    assert response.json()["closed_by"] == f"{ctx['user'].first_name} {ctx['user'].last_name}"
+    assert response.json()["closed_by"] == ctx["user"].email
 
 
 @pytest.fixture

@@ -1766,6 +1766,35 @@ def test_send_for_approval_stores_the_sender_name_and_ad_job_title(
     assert ad_user_lookup.call_count == 1
 
 
+def test_close_stores_the_closer_name_and_ad_job_title_on_the_plan_and_its_lists_with_one_lookup(
+    ready_group, locked_payment_list, approver, ad_user_lookup
+):
+    PaymentPlanService(ready_group).close("all paid", approver)
+
+    ready_group.refresh_from_db()
+    locked_payment_list.refresh_from_db()
+    assert ready_group.closed_by == approver
+    assert ready_group.closed_by_name == "Jan Kowalski"
+    assert ready_group.closed_by_job_title == "Programme Officer"
+    assert ready_group.closed_by_job_title_source == "AD"
+    assert locked_payment_list.closed_by_name == "Jan Kowalski"
+    assert locked_payment_list.closed_by_job_title == "Programme Officer"
+    assert locked_payment_list.closed_by_job_title_source == "AD"
+    assert ad_user_lookup.call_count == 1
+
+
+def test_close_with_ad_unavailable_closes_the_plan_with_the_stored_job_title(
+    ready_group, locked_payment_list, approver, ad_token_failure
+):
+    PaymentPlanService(ready_group).close("all paid", approver)
+
+    ready_group.refresh_from_db()
+    assert ready_group.status == PaymentPlan.Status.CLOSED
+    assert ready_group.closed_by_name == "Jan Kowalski"
+    assert ready_group.closed_by_job_title == "Stored Title"
+    assert ready_group.closed_by_job_title_source == "USER_RECORD"
+
+
 @pytest.mark.parametrize(
     ("plan_fixture", "action", "approval_type"),
     [

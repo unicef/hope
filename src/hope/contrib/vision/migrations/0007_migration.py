@@ -26,7 +26,7 @@ def migrate_group_assignments(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("payment", "0088_migration"),
+        ("payment", "0089_migration"),
         ("vision", "0006_refresh_funds_commitment_header"),
     ]
 

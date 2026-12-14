@@ -380,19 +380,32 @@ class FollowUpInstructionService:
         )
         return instruction
 
-    @transaction.atomic
     def close(self, user: "User", closure_comment: str | None) -> FollowUpInstruction:
+        # The AD lookup runs before the transaction takes the row lock, so a slow lookup never blocks other actions.
+        return self._close(user, closure_comment, build_actor_snapshot(user))
+
+    @transaction.atomic
+    def _close(self, user: "User", closure_comment: str | None, actor_snapshot: ActorSnapshot) -> FollowUpInstruction:
         instruction = self._locked_for_update()
         self._validate_child_payment_lists_statuses({PaymentList.Status.READY_FOR_CLOSURE}, "Close instruction")
         for payment_list in self._get_child_payment_lists():
             old_payment_list = cast("PaymentList", copy_model_object(payment_list))
             updated_payment_list = PaymentListService(payment_list).close(
-                closure_comment=closure_comment, user_id=str(user.pk)
+                closure_comment=closure_comment, user_id=str(user.pk), actor_snapshot=actor_snapshot
             )
             self._log_payment_list_change(updated_payment_list, user, old_payment_list)
         instruction.closure_comment = closure_comment
         instruction.closed_by = user
-        instruction.save(update_fields=["closure_comment", "closed_by", "updated_at", "version"])
+        actor_snapshot.apply_to(instruction, "closed_by")
+        instruction.save(
+            update_fields=[
+                "closure_comment",
+                "closed_by",
+                *actor_snapshot.as_model_fields("closed_by"),
+                "updated_at",
+                "version",
+            ]
+        )
         return instruction
 
     @transaction.atomic

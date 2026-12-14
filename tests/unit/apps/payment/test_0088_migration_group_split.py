@@ -10,7 +10,7 @@ import pytest
 from extras.test_utils.factories import PaymentListFactory, PaymentPlanFactory, ProgramCycleFactory
 from hope.models import PaymentList, PaymentPlan
 
-migration_module = importlib.import_module("hope.apps.payment.migrations.0087_migration")
+migration_module = importlib.import_module("hope.apps.payment.migrations.0088_migration")
 
 
 PlanRow = Callable[..., dict[str, Any]]
@@ -227,12 +227,18 @@ def test_instruction_child_goes_with_its_source_plan_and_does_not_split_the_grou
 @pytest.fixture
 def historical_apps(settings: Any) -> Apps:
     settings.MIGRATION_MODULES = {}
-    state = MigrationLoader(connection).project_state(("payment", "0086_migration"))
+    state = MigrationLoader(connection).project_state(("payment", "0087_migration"))
     with connection.cursor() as cursor:
         cursor.execute(
             'ALTER TABLE "payment_paymentplan" ADD COLUMN "financial_service_provider_id" uuid NULL, '
             'ADD COLUMN "currency_id" uuid NULL, ADD COLUMN "use_payment_gateway" boolean NOT NULL DEFAULT false, '
             'ADD COLUMN "exchange_rate" numeric(15, 8) NULL'
+        )
+        # The closer snapshot columns arrive in 0094; the group rows the data step inserts know nothing of them.
+        cursor.execute(
+            'ALTER TABLE "payment_paymentplangroup" ALTER COLUMN "closed_by_name" SET DEFAULT \'\', '
+            "ALTER COLUMN \"closed_by_job_title\" SET DEFAULT '', "
+            "ALTER COLUMN \"closed_by_job_title_source\" SET DEFAULT ''"
         )
     return state.apps
 

@@ -1543,6 +1543,29 @@ def test_send_for_approval_stores_the_sender_name_and_ad_job_title_with_one_look
 
 
 @patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
+def test_close_stores_the_closer_name_and_ad_job_title_on_the_instruction_and_its_children_with_one_lookup(
+    mock_graph: Any,
+    approver: Any,
+    approval_instruction: FollowUpInstruction,
+    ready_for_closure_children: list[PaymentList],
+) -> None:
+    mock_graph.return_value.get_user_data.return_value = {"jobTitle": "Programme Officer"}
+
+    FollowUpInstructionService(instruction=approval_instruction).close(user=approver, closure_comment="paid out")
+
+    approval_instruction.refresh_from_db()
+    assert approval_instruction.closed_by_name == "Jan Kowalski"
+    assert approval_instruction.closed_by_job_title == "Programme Officer"
+    assert approval_instruction.closed_by_job_title_source == "AD"
+    assert set(
+        approval_instruction.payment_lists.values_list(
+            "closed_by_name", "closed_by_job_title", "closed_by_job_title_source"
+        )
+    ) == {("Jan Kowalski", "Programme Officer", "AD")}
+    assert mock_graph.return_value.get_user_data.call_count == 1
+
+
+@patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
 @patch(
     "hope.apps.payment.services.follow_up_instruction_service.send_follow_up_instruction_notification_emails_async_task"
 )

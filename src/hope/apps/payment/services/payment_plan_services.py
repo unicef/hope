@@ -541,8 +541,12 @@ class PaymentPlanService:
         self.payment_plan = payment_plan
         return payment_plan
 
-    @transaction.atomic
     def close(self, closure_comment: str | None, user: "User") -> PaymentPlan:
+        # The AD lookup runs before the transaction takes the row lock, so a slow lookup never blocks other actions.
+        return self._close(closure_comment, user, build_actor_snapshot(user))
+
+    @transaction.atomic
+    def _close(self, closure_comment: str | None, user: "User", actor_snapshot: ActorSnapshot) -> PaymentPlan:
         payment_plan = self._locked_for_update()
         if payment_plan.status != PaymentPlan.Status.READY_FOR_CLOSURE:
             raise ValidationError(
@@ -552,13 +556,24 @@ class PaymentPlanService:
         if not payment_plan.has_verification and not closure_comment:
             raise ValidationError("Closure comment is required when no payment verification was carried out.")
         for payment_list in payment_lists:
-            PaymentListService(payment_list).close(closure_comment=closure_comment, user_id=str(user.pk))
+            PaymentListService(payment_list).close(
+                closure_comment=closure_comment, user_id=str(user.pk), actor_snapshot=actor_snapshot
+            )
         flow = PaymentPlanFlow(payment_plan)
         flow.status_close()
         payment_plan.closure_comment = closure_comment
         payment_plan.closed_by = user
+        actor_snapshot.apply_to(payment_plan, "closed_by")
         payment_plan.save(
-            update_fields=("status", "status_date", "closure_comment", "closed_by", "updated_at", "version")
+            update_fields=(
+                "status",
+                "status_date",
+                "closure_comment",
+                "closed_by",
+                *actor_snapshot.as_model_fields("closed_by"),
+                "updated_at",
+                "version",
+            )
         )
         if payment_plan.sent_to_vision:
             from hope.contrib.vision.tasks import notify_payment_plan_closure_to_vision_async_task

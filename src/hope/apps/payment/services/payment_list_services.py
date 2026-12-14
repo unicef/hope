@@ -27,7 +27,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from viewflow.fsm import NoTransition
 
-from hope.apps.account.actor_snapshot import ActorSnapshot
+from hope.apps.account.actor_snapshot import ActorSnapshot, build_actor_snapshot
 from hope.apps.account.permissions import Permissions
 from hope.apps.core.exchange_rates import ExchangeRates
 from hope.apps.core.utils import chunks
@@ -1486,7 +1486,14 @@ class PaymentListService:
         self.payment_list = payment_list
         return self.payment_list
 
-    def close(self, closure_comment: str | None = None, user_id: str | None = None) -> PaymentList:
+    def close(
+        self,
+        closure_comment: str | None = None,
+        user_id: str | None = None,
+        actor_snapshot: ActorSnapshot | None = None,
+    ) -> PaymentList:
+        if actor_snapshot is None:
+            actor_snapshot = build_actor_snapshot(User.objects.filter(pk=user_id).first())
         with transaction.atomic():
             payment_list = PaymentList.objects.select_for_update().get(pk=self.payment_list.pk)
             if payment_list.status != PaymentList.Status.READY_FOR_CLOSURE:
@@ -1500,10 +1507,17 @@ class PaymentListService:
             flow.status_close()
             payment_list.closure_comment = closure_comment
             payment_list.closed_by_id = user_id
-            payment_list.save(update_fields=("status", "status_date", "closure_comment", "closed_by_id", "updated_at"))
-            payment_list.refresh_from_db(
-                fields=["status", "status_date", "closure_comment", "closed_by_id", "updated_at"]
-            )
+            actor_snapshot.apply_to(payment_list, "closed_by")
+            update_fields = [
+                "status",
+                "status_date",
+                "closure_comment",
+                "closed_by_id",
+                *actor_snapshot.as_model_fields("closed_by"),
+                "updated_at",
+            ]
+            payment_list.save(update_fields=update_fields)
+            payment_list.refresh_from_db(fields=update_fields)
 
         self.payment_list = payment_list
         return self.payment_list
