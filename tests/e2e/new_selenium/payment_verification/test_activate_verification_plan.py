@@ -8,17 +8,17 @@ from e2e.new_selenium.payment_verification.conftest import (
     verification_url,
 )
 from extras.test_utils.selenium import HopeTestBrowser
-from hope.models import PaymentPlan, PaymentVerification, PaymentVerificationPlan
+from hope.models import PaymentList, PaymentVerification, PaymentVerificationPlan
 
 pytestmark = pytest.mark.django_db()
 
 
 def test_activate_verification_plan_flow(
     login: HopeTestBrowser,
-    pending_verification_payment_plan: PaymentPlan,
+    pending_verification_payment_list: PaymentList,
 ) -> None:
     """Regression for PR #6001 — block concurrent activation of verification plans."""
-    login.open(verification_url(pending_verification_payment_plan))
+    login.open(verification_url(pending_verification_payment_list))
 
     # Plan starts PENDING and the Activate action is offered.
     login.assert_text("PENDING", PLAN_STATUS)
@@ -37,8 +37,8 @@ def test_delete_and_create_verification_plan(
     manual_verification: PaymentVerification,
 ) -> None:
     deleted_plan = manual_verification.payment_verification_plan
-    payment_plan = deleted_plan.payment_plan
-    login.open(verification_url(payment_plan))
+    payment_list = deleted_plan.payment_list
+    login.open(verification_url(payment_list))
 
     login.wait_for_element_clickable('button[data-cy="button-delete-plan"]').click()
     login.wait_for_element_clickable(BUTTON_SUBMIT).click()
@@ -49,7 +49,7 @@ def test_delete_and_create_verification_plan(
     login.wait_for_element_clickable(BUTTON_SUBMIT).click()
     login.wait_for_text("New verification plan created.")
 
-    new_plan = PaymentVerificationPlan.objects.get(payment_plan=payment_plan)
+    new_plan = PaymentVerificationPlan.objects.get(payment_list=payment_list)
     assert new_plan.pk != deleted_plan.pk
     login.wait_for_text(f"Verification Plan #{new_plan.unicef_id}")
     login.assert_text("PENDING", PLAN_STATUS)
@@ -63,7 +63,7 @@ def test_discard_active_verification_plan_returns_it_to_pending(
     xlsx_verification: PaymentVerification,
 ) -> None:
     verification_plan = xlsx_verification.payment_verification_plan
-    activate_plan(login, verification_plan.payment_plan)
+    activate_plan(login, verification_plan.payment_list)
 
     login.wait_for_element_clickable('button[data-cy="button-discard-plan"]').click()
     login.assert_text("Discard Verification Plan", 'div[role="dialog"]')
@@ -74,4 +74,4 @@ def test_discard_active_verification_plan_returns_it_to_pending(
     verification_plan.refresh_from_db()
     assert verification_plan.status == PaymentVerificationPlan.STATUS_PENDING
     # A discarded plan can be activated again.
-    activate_plan(login, verification_plan.payment_plan)
+    activate_plan(login, verification_plan.payment_list)

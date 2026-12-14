@@ -10,8 +10,8 @@ from extras.test_utils.factories import (
 )
 from hope.apps.core.management.commands.demo_data.payment import generate_alternate_collector_payment_plan
 from hope.apps.household.const import ROLE_ALTERNATE, ROLE_PRIMARY
-from hope.apps.payment.xlsx.xlsx_payment_plan_delivery_export_service import XlsxPaymentPlanDeliveryExportService
-from hope.models import AccountType, BusinessArea, DeliveryMechanism, DocumentType, PaymentPlan, Program, User
+from hope.apps.payment.xlsx.xlsx_payment_list_delivery_export_service import XlsxPaymentListDeliveryExportService
+from hope.models import AccountType, BusinessArea, DeliveryMechanism, DocumentType, PaymentList, Program, User
 
 pytestmark = pytest.mark.django_db
 
@@ -88,16 +88,16 @@ def test_seeded_plan_exports_the_paid_collectors_own_data(
 ) -> None:
     generate_alternate_collector_payment_plan()
 
-    payment_plan = PaymentPlan.objects.select_related("financial_service_provider", "delivery_mechanism").get(
-        name=PAYMENT_PLAN_NAME
-    )
+    payment_list = PaymentList.objects.select_related(
+        "payment_plan__financial_service_provider", "delivery_mechanism"
+    ).get(name=PAYMENT_PLAN_NAME)
     # Each collector type is paid exactly once in the seeded plan; loaded the way the delivery export loads payments.
-    payment = payment_plan.eligible_payments.select_related(
+    payment = payment_list.eligible_payments.select_related(
         "household_snapshot", "currency", "delivery_type", "financial_service_provider", "parent"
     ).get(collector_type=collector_type)
-    export_service = XlsxPaymentPlanDeliveryExportService(payment_plan)
+    export_service = XlsxPaymentListDeliveryExportService(payment_list)
     headers = export_service.prepare_headers(
-        export_service.get_template(payment_plan.financial_service_provider, payment_plan.delivery_mechanism)
+        export_service.get_template(payment_list.financial_service_provider, payment_list.delivery_mechanism)
     )
     with django_assert_num_queries(0):
         row = dict(zip(headers, export_service.get_payment_row(payment), strict=True))

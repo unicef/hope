@@ -24,11 +24,11 @@ from extras.test_utils.factories.payment import (
     FinancialServiceProviderFactory,
     FinancialServiceProviderXlsxTemplateFactory,
     PaymentFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
 )
 from hope.apps.household.const import ROLE_ALTERNATE, ROLE_PRIMARY
-from hope.apps.payment.services.payment_household_snapshot_service import create_payment_plan_snapshot_data
-from hope.apps.payment.xlsx.xlsx_payment_plan_delivery_export_service import XlsxPaymentPlanDeliveryExportService
+from hope.apps.payment.services.payment_household_snapshot_service import create_payment_list_snapshot_data
+from hope.apps.payment.xlsx.xlsx_payment_list_delivery_export_service import XlsxPaymentListDeliveryExportService
 from hope.models import FinancialServiceProviderXlsxTemplate, FlexibleAttribute
 
 pytestmark = pytest.mark.django_db
@@ -125,8 +125,8 @@ def fsp(delivery_mechanism):
 
 
 @pytest.fixture
-def payment_plan(program, fsp, delivery_mechanism):
-    return PaymentPlanFactory(
+def payment_list(program, fsp, delivery_mechanism):
+    return PaymentListFactory(
         program_cycle=program.cycles.first(),
         financial_service_provider=fsp,
         delivery_mechanism=delivery_mechanism,
@@ -201,10 +201,10 @@ def flexible_attribute():
 
 
 @pytest.fixture
-def payment(request, payment_plan, household, primary_collector, alternate_collector, fsp, delivery_mechanism):
+def payment(request, payment_list, household, primary_collector, alternate_collector, fsp, delivery_mechanism):
     collector_by_type = {ROLE_PRIMARY: primary_collector, ROLE_ALTERNATE: alternate_collector}
     return PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=household,
         collector=collector_by_type[request.param],
         collector_type=request.param,
@@ -214,56 +214,56 @@ def payment(request, payment_plan, household, primary_collector, alternate_colle
 
 
 @pytest.fixture
-def exported_payments(payment_plan):
+def exported_payments(payment_list):
     # Loaded the way the delivery export loads them, so building a row does not lazy-load related objects.
-    return payment_plan.eligible_payments.select_related(
+    return payment_list.eligible_payments.select_related(
         "household_snapshot", "currency", "delivery_type", "financial_service_provider", "parent"
     ).order_by("unicef_id")
 
 
 @pytest.fixture
-def payment_with_snapshot(payment_plan, payment, exported_payments):
-    create_payment_plan_snapshot_data(payment_plan)
+def payment_with_snapshot(payment_list, payment, exported_payments):
+    create_payment_list_snapshot_data(payment_list)
     return exported_payments.get(pk=payment.pk)
 
 
 @pytest.fixture
-def payment_with_accounts_in_snapshot(payment_plan, payment, exported_payments, primary_account, alternate_account):
-    create_payment_plan_snapshot_data(payment_plan)
+def payment_with_accounts_in_snapshot(payment_list, payment, exported_payments, primary_account, alternate_account):
+    create_payment_list_snapshot_data(payment_list)
     return exported_payments.get(pk=payment.pk)
 
 
 @pytest.fixture
-def payment_with_documents_in_snapshot(payment_plan, payment, exported_payments, primary_document, alternate_document):
-    create_payment_plan_snapshot_data(payment_plan)
+def payment_with_documents_in_snapshot(payment_list, payment, exported_payments, primary_document, alternate_document):
+    create_payment_list_snapshot_data(payment_list)
     return exported_payments.get(pk=payment.pk)
 
 
 @pytest.fixture
 def payment_with_accounts_and_documents_in_snapshot(
-    payment_plan, payment, exported_payments, primary_account, alternate_account, primary_document, alternate_document
+    payment_list, payment, exported_payments, primary_account, alternate_account, primary_document, alternate_document
 ):
-    create_payment_plan_snapshot_data(payment_plan)
+    create_payment_list_snapshot_data(payment_list)
     return exported_payments.get(pk=payment.pk)
 
 
 @pytest.fixture
-def payment_with_snapshot_only_alternate_has_account(payment_plan, payment, exported_payments, alternate_account):
-    create_payment_plan_snapshot_data(payment_plan)
+def payment_with_snapshot_only_alternate_has_account(payment_list, payment, exported_payments, alternate_account):
+    create_payment_list_snapshot_data(payment_list)
     return exported_payments.get(pk=payment.pk)
 
 
 # The export service reads the account headers when it is created, so it is built after the snapshot.
 @pytest.fixture
-def export_service(payment_plan, payment_with_snapshot, flexible_attribute):
-    return XlsxPaymentPlanDeliveryExportService(payment_plan)
+def export_service(payment_list, payment_with_snapshot, flexible_attribute):
+    return XlsxPaymentListDeliveryExportService(payment_list)
 
 
 @pytest.fixture
 def export_service_with_accounts_and_documents(
-    payment_plan, payment_with_accounts_and_documents_in_snapshot, flexible_attribute
+    payment_list, payment_with_accounts_and_documents_in_snapshot, flexible_attribute
 ):
-    return XlsxPaymentPlanDeliveryExportService(payment_plan)
+    return XlsxPaymentListDeliveryExportService(payment_list)
 
 
 @pytest.fixture
@@ -299,9 +299,9 @@ def second_household_primary_account(second_household, account_type):
 
 
 @pytest.fixture
-def alternate_payee_payment(payment_plan, household, alternate_collector, alternate_account, fsp, delivery_mechanism):
+def alternate_payee_payment(payment_list, household, alternate_collector, alternate_account, fsp, delivery_mechanism):
     return PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=household,
         collector=alternate_collector,
         collector_type=ROLE_ALTERNATE,
@@ -314,10 +314,10 @@ def alternate_payee_payment(payment_plan, household, alternate_collector, altern
 # in creation order.
 @pytest.fixture
 def primary_payee_payment(
-    payment_plan, second_household, second_household_primary_account, fsp, delivery_mechanism, alternate_payee_payment
+    payment_list, second_household, second_household_primary_account, fsp, delivery_mechanism, alternate_payee_payment
 ):
     return PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=second_household,
         collector=second_household.head_of_household,
         collector_type=ROLE_PRIMARY,
@@ -327,14 +327,14 @@ def primary_payee_payment(
 
 
 @pytest.fixture
-def mixed_payees_plan(payment_plan, alternate_payee_payment, primary_payee_payment):
-    create_payment_plan_snapshot_data(payment_plan)
-    return payment_plan
+def mixed_payees_plan(payment_list, alternate_payee_payment, primary_payee_payment):
+    create_payment_list_snapshot_data(payment_list)
+    return payment_list
 
 
 @pytest.fixture
 def mixed_payees_export_service(mixed_payees_plan):
-    return XlsxPaymentPlanDeliveryExportService(mixed_payees_plan)
+    return XlsxPaymentListDeliveryExportService(mixed_payees_plan)
 
 
 @pytest.fixture
@@ -350,9 +350,9 @@ def delivery_mechanism_config(fsp, delivery_mechanism):
 
 
 @pytest.fixture
-def payee_without_account_payment(payment_plan, household, primary_collector, fsp, delivery_mechanism):
+def payee_without_account_payment(payment_list, household, primary_collector, fsp, delivery_mechanism):
     return PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=household,
         collector=primary_collector,
         collector_type=ROLE_PRIMARY,
@@ -365,7 +365,7 @@ def payee_without_account_payment(payment_plan, household, primary_collector, fs
 # in creation order.
 @pytest.fixture
 def payee_with_account_payment(
-    payment_plan,
+    payment_list,
     second_household,
     second_household_primary_account,
     fsp,
@@ -373,7 +373,7 @@ def payee_with_account_payment(
     payee_without_account_payment,
 ):
     return PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=second_household,
         collector=second_household.head_of_household,
         collector_type=ROLE_PRIMARY,
@@ -384,10 +384,10 @@ def payee_with_account_payment(
 
 @pytest.fixture
 def required_fields_plan(
-    payment_plan, delivery_mechanism_config, payee_without_account_payment, payee_with_account_payment
+    payment_list, delivery_mechanism_config, payee_without_account_payment, payee_with_account_payment
 ):
-    create_payment_plan_snapshot_data(payment_plan)
-    return payment_plan
+    create_payment_list_snapshot_data(payment_list)
+    return payment_list
 
 
 @pytest.fixture
@@ -496,28 +496,28 @@ def test_role_core_field_reports_the_role_of_the_collector_the_payment_is_made_t
     indirect=["payment"],
 )
 def test_account_headers_come_from_the_collector_the_payment_is_made_to(
-    payment_plan, payment_with_accounts_in_snapshot, expected_headers, django_assert_num_queries
+    payment_list, payment_with_accounts_in_snapshot, expected_headers, django_assert_num_queries
 ):
     snapshot_data = payment_with_accounts_in_snapshot.household_snapshot.snapshot_data
     assert snapshot_data["primary_collector"]["account_data"]["bank_branch"] == PRIMARY_BANK_BRANCH
     assert snapshot_data["alternate_collector"]["account_data"]["wallet_provider"] == ALTERNATE_WALLET_PROVIDER
 
     with django_assert_num_queries(1):
-        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(payment_plan.eligible_payments)
+        headers = XlsxPaymentListDeliveryExportService.get_account_fields_headers(payment_list.eligible_payments)
 
     assert sorted(headers) == expected_headers
 
 
 @pytest.mark.parametrize("payment", [pytest.param(ROLE_ALTERNATE, id="alternate")], indirect=True)
 def test_account_headers_come_from_the_alternate_collector_when_only_they_have_an_account(
-    payment_plan, payment_with_snapshot_only_alternate_has_account, django_assert_num_queries
+    payment_list, payment_with_snapshot_only_alternate_has_account, django_assert_num_queries
 ):
     snapshot_data = payment_with_snapshot_only_alternate_has_account.household_snapshot.snapshot_data
     assert snapshot_data["primary_collector"]["account_data"] == {}
     assert snapshot_data["alternate_collector"]["account_data"]["number"] == ALTERNATE_ACCOUNT_NUMBER
 
     with django_assert_num_queries(1):
-        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(payment_plan.eligible_payments)
+        headers = XlsxPaymentListDeliveryExportService.get_account_fields_headers(payment_list.eligible_payments)
 
     assert sorted(headers) == ALTERNATE_ACCOUNT_HEADERS
 
@@ -554,7 +554,7 @@ def test_account_headers_of_a_plan_paying_both_collector_types_include_every_pay
     mixed_payees_plan, django_assert_num_queries
 ):
     with django_assert_num_queries(1):
-        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(mixed_payees_plan.eligible_payments)
+        headers = XlsxPaymentListDeliveryExportService.get_account_fields_headers(mixed_payees_plan.eligible_payments)
 
     assert headers == MIXED_PLAN_ACCOUNT_HEADERS
 
@@ -591,7 +591,7 @@ def test_account_headers_keep_the_fixed_account_columns_last_when_only_a_later_p
     assert later_account_data["number"] == PRIMARY_ACCOUNT_NUMBER
 
     with django_assert_num_queries(1):
-        headers = XlsxPaymentPlanDeliveryExportService.get_account_fields_headers(
+        headers = XlsxPaymentListDeliveryExportService.get_account_fields_headers(
             required_fields_plan.eligible_payments
         )
 
