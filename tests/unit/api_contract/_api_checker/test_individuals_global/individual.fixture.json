@@ -69,15 +69,11 @@
                 "biometric_deduplication_batch_status": "NOT_PROCESSED",
                 "biometric_deduplication_golden_record_results": [],
                 "biometric_deduplication_batch_results": [],
-                "imported_individual_id": null,
                 "sanction_list_possible_match": false,
                 "sanction_list_confirmed_match": false,
                 "detail_id": null,
                 "program_registration_id": null,
                 "age_at_registration": null,
-                "origin_unicef_id": null,
-                "is_migration_handled": false,
-                "migrated_at": null,
                 "identification_key": null,
                 "vector_column": "'0':3 'none':1 'person':2"
             }

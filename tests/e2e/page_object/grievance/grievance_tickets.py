@@ -52,10 +52,7 @@ class GrievanceTickets(BaseComponents):
     select_all = 'span[data-cy="checkbox-select-all"]'
     table_label = 'span[data-cy="table-label"]'
     button_assign = 'button[data-cy="button-Assign"]'
-    button_set_priority = 'button[data-cy="button-Set priority"]'
-    button_set_urgency = 'button[data-cy="button-Set Urgency"]'
     button_add_note = 'button[data-cy="button-add note"]'
-    selected_tickets = 'span[data-cy="selected-tickets"]'
     button_cancel = 'button[data-cy="button-cancel"]'
     button_save = 'button[data-cy="button-save"]'
     dropdown = 'div[data-cy="dropdown"]'
@@ -82,9 +79,6 @@ class GrievanceTickets(BaseComponents):
 
     def get_button_save(self) -> WebElement:
         return self.wait_for(self.button_save)
-
-    def get_selected_tickets(self) -> WebElement:
-        return self.wait_for(self.selected_tickets)
 
     def get_grievance_title(self) -> WebElement:
         return self.wait_for(self.title_page)
@@ -221,12 +215,6 @@ class GrievanceTickets(BaseComponents):
 
     def get_button_assign(self) -> WebElement:
         return self.wait_for(self.button_assign)
-
-    def get_button_set_priority(self) -> WebElement:
-        return self.wait_for(self.button_set_priority)
-
-    def get_button_set_urgency(self) -> WebElement:
-        return self.wait_for(self.button_set_urgency)
 
     def get_button_add_note(self) -> WebElement:
         return self.wait_for(self.button_add_note)

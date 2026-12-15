@@ -1,5 +1,7 @@
 from typing import Any, Callable
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 import pytest
 from rest_framework import status
 from rest_framework.reverse import reverse
@@ -10,13 +12,14 @@ from extras.test_utils.factories import (
     AreaTypeFactory,
     BusinessAreaFactory,
     CountryFactory,
+    DataCollectingTypeFactory,
     GrievanceComplaintTicketWithoutExtrasFactory,
     GrievanceTicketFactory,
     HouseholdFactory,
     IndividualFactory,
     PartnerFactory,
     PaymentFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
     PaymentVerificationFactory,
     PaymentVerificationPlanFactory,
     PaymentVerificationSummaryFactory,
@@ -44,7 +47,7 @@ from hope.apps.household.const import (
     SEVERITY_OF_DISABILITY_CHOICES,
     WORK_STATUS_CHOICE,
 )
-from hope.models import AccountType, BusinessArea, Individual, Program
+from hope.models import AccountType, BusinessArea, DataCollectingType, Individual, Program
 
 pytestmark = pytest.mark.django_db
 
@@ -243,8 +246,62 @@ def test_individual_global_list(global_context: dict, create_user_role_with_perm
             "id": str(individual.program.id),
             "name": individual.program.name,
             "code": individual.program.code,
+            "is_social_worker_program": False,
         }
         assert individual_result["last_registration_date"] == f"{individual.last_registration_date:%Y-%m-%d}"
+
+
+@pytest.fixture
+def social_worker_person(afghanistan: BusinessArea) -> Individual:
+    program = ProgramFactory(
+        business_area=afghanistan,
+        status=Program.ACTIVE,
+        name="social worker programme",
+        data_collecting_type=DataCollectingTypeFactory(type=DataCollectingType.Type.SOCIAL),
+    )
+    return HouseholdFactory(program=program, business_area=afghanistan).head_of_household
+
+
+def test_individual_global_list_flags_person_in_social_worker_program(
+    global_context: dict, social_worker_person: Individual, create_user_role_with_permissions: Callable
+) -> None:
+    ctx = global_context
+    create_user_role_with_permissions(
+        user=ctx["user"],
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=ctx["afghanistan"],
+        whole_business_area_access=True,
+    )
+
+    response = ctx["client"].get(
+        reverse("api:households:individuals-global-list", kwargs={"business_area_slug": ctx["afghanistan"].slug})
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    flags = {result["id"]: result["program"]["is_social_worker_program"] for result in response.data["results"]}
+    assert flags[str(social_worker_person.id)] is True
+    assert flags[str(ctx["ind_af1_1"].id)] is False
+
+
+def test_individual_global_list_reads_program_type_without_extra_queries(
+    global_context: dict, social_worker_person: Individual, create_user_role_with_permissions: Callable
+) -> None:
+    ctx = global_context
+    create_user_role_with_permissions(
+        user=ctx["user"],
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=ctx["afghanistan"],
+        whole_business_area_access=True,
+    )
+
+    with CaptureQueriesContext(connection) as captured:
+        response = ctx["client"].get(
+            reverse("api:households:individuals-global-list", kwargs={"business_area_slug": ctx["afghanistan"].slug})
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    # the data collecting type has to come with the main query, not one lookup per row
+    assert not [query for query in captured.captured_queries if 'FROM "core_datacollectingtype"' in query["sql"]]
 
 
 def test_individual_global_list_with_permissions_in_one_program(
@@ -330,16 +387,16 @@ def office_search_context(client: Any, user: Any, afghanistan: BusinessArea) -> 
     hh4, individuals4 = _create_household_with_individuals(program, afghanistan, count=1)
 
     program_cycle = program.cycles.first()
-    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=program_cycle)
+    payment_list = PaymentListFactory(business_area=afghanistan, program_cycle=program_cycle)
     payment1 = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=hh1,
         head_of_household=individuals1[0],
         collector=individuals1[0],
         program=program,
     )
     payment2 = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=hh2,
         head_of_household=individuals2[0],
         collector=individuals2[0],
@@ -394,14 +451,14 @@ def office_search_context(client: Any, user: Any, afghanistan: BusinessArea) -> 
 
     hh5, individuals5 = _create_household_with_individuals(program, afghanistan, count=1)
     payment3 = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=hh5,
         head_of_household=individuals5[0],
         collector=individuals5[0],
         program=program,
     )
-    PaymentVerificationSummaryFactory(payment_plan=payment_plan)
-    payment_verification_plan = PaymentVerificationPlanFactory(payment_plan=payment_plan)
+    PaymentVerificationSummaryFactory(payment_list=payment_list)
+    payment_verification_plan = PaymentVerificationPlanFactory(payment_list=payment_list)
     payment_verification = PaymentVerificationFactory(
         payment=payment3, payment_verification_plan=payment_verification_plan
     )
@@ -428,7 +485,7 @@ def office_search_context(client: Any, user: Any, afghanistan: BusinessArea) -> 
         "individuals3": individuals3,
         "individuals4": individuals4,
         "individuals5": individuals5,
-        "payment_plan": payment_plan,
+        "payment_list": payment_list,
         "payment1": payment1,
         "payment2": payment2,
         "payment3": payment3,
@@ -514,7 +571,7 @@ def test_search_by_payment_unicef_id(office_search_context: dict, create_user_ro
     assert response.data["results"][0]["id"] == str(ctx["individuals1"][0].id)
 
 
-def test_search_by_payment_plan_unicef_id(
+def test_search_by_payment_list_unicef_id(
     office_search_context: dict, create_user_role_with_permissions: Callable
 ) -> None:
     ctx = office_search_context
@@ -524,8 +581,8 @@ def test_search_by_payment_plan_unicef_id(
         business_area=ctx["afghanistan"],
         program=ctx["program"],
     )
-    ctx["payment_plan"].refresh_from_db()
-    response = ctx["client"].get(_global_url(ctx["afghanistan"]), {"office_search": ctx["payment_plan"].unicef_id})
+    ctx["payment_list"].refresh_from_db()
+    response = ctx["client"].get(_global_url(ctx["afghanistan"]), {"office_search": ctx["payment_list"].unicef_id})
     assert response.status_code == status.HTTP_200_OK
     assert len(response.data["results"]) == 3
     result_ids = [r["id"] for r in response.data["results"]]
