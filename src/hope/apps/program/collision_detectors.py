@@ -197,15 +197,29 @@ class AbstractCollisionDetector:
         Individual.objects.filter(pk=individual_destination.pk).update(**data)
 
     def _keep_pdu_values(self, destination: Individual, data: dict[str, Any]) -> None:
-        """Keep the PDU rounds already collected for the destination.
+        """Merge PDU fields round by round, so collected rounds survive the copy.
 
-        A registration never carries PDU values, only the {"value": None} placeholders, so copying the
-        incoming flex_fields as a whole would erase the collected rounds. Other flex fields are replaced.
+        A registration mostly carries {"value": None} placeholders, which must not erase the rounds already
+        collected for the destination, but an XLSX import can carry a round 1 value. A round with an incoming
+        value takes it, as before PDU rounds were kept; the other rounds keep the destination's.
+        Other flex fields are replaced.
         """
         destination_flex_fields = destination.flex_fields or {}
+        incoming_flex_fields = data.get("flex_fields") or {}
         data["flex_fields"] = {
-            **(data.get("flex_fields") or {}),
-            **{name: value for name, value in destination_flex_fields.items() if name in self.pdu_field_names},
+            **incoming_flex_fields,
+            **{
+                name: {
+                    **destination_rounds,
+                    **{
+                        round_number: round_data
+                        for round_number, round_data in (incoming_flex_fields.get(name) or {}).items()
+                        if round_data.get("value") is not None
+                    },
+                }
+                for name, destination_rounds in destination_flex_fields.items()
+                if name in self.pdu_field_names
+            },
         }
 
     def _update_biometric_pairs(self, individual_destination: Individual, individual_source: Individual) -> None:

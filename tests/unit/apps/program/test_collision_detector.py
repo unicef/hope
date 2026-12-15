@@ -1519,3 +1519,58 @@ def test_update_individual_keeps_collected_pdu_rounds_and_replaces_other_flex_fi
         "muac": 0,
         weight_pdu_field.name: {"1": {"value": "70", "collection_date": "2026-01-15"}},
     }
+
+
+@pytest.fixture
+def source_individual_with_xlsx_pdu_round_1(
+    source_household: tuple[Household, Individual], weight_pdu_field: FlexibleAttribute
+) -> Individual:
+    individual = source_household[1]
+    individual.flex_fields = {
+        "muac": 0,
+        weight_pdu_field.name: {
+            "1": {"value": "65", "collection_date": "2026-02-01"},
+            "2": {"value": None},
+        },
+    }
+    individual.save(update_fields=["flex_fields"])
+    return individual
+
+
+@pytest.mark.parametrize(
+    ("destination_rounds", "expected_rounds"),
+    [
+        (
+            {"1": {"value": None}, "2": {"value": None}},
+            {"1": {"value": "65", "collection_date": "2026-02-01"}, "2": {"value": None}},
+        ),
+        (
+            {"1": {"value": "70", "collection_date": "2026-01-15"}, "2": {"value": None}},
+            {"1": {"value": "65", "collection_date": "2026-02-01"}, "2": {"value": None}},
+        ),
+        (
+            {"1": {"value": None}, "2": {"value": "72", "collection_date": "2026-03-01"}},
+            {
+                "1": {"value": "65", "collection_date": "2026-02-01"},
+                "2": {"value": "72", "collection_date": "2026-03-01"},
+            },
+        ),
+    ],
+    ids=["destination_round_empty", "destination_round_collected", "destination_other_round_collected"],
+)
+def test_update_individual_takes_incoming_pdu_round_value_and_keeps_other_collected_rounds(
+    destination_rounds: dict,
+    expected_rounds: dict,
+    merge_destination_individual: Individual,
+    source_individual_with_xlsx_pdu_round_1: Individual,
+    weight_pdu_field: FlexibleAttribute,
+    program: Program,
+) -> None:
+    merge_destination_individual.flex_fields = {"muac": 10, weight_pdu_field.name: destination_rounds}
+    merge_destination_individual.save(update_fields=["flex_fields"])
+    detector = IdentificationKeyCollisionDetector(program)
+
+    detector._update_individual(merge_destination_individual, source_individual_with_xlsx_pdu_round_1)
+
+    merge_destination_individual.refresh_from_db()
+    assert merge_destination_individual.flex_fields == {"muac": 0, weight_pdu_field.name: expected_rounds}
