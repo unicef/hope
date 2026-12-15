@@ -38,7 +38,7 @@ def test_xlsx_import_sets_payment_status(
     status: str,
 ) -> None:
     verification_plan = xlsx_verification.payment_verification_plan
-    activate_plan(login, verification_plan.payment_plan)
+    activate_plan(login, verification_plan.payment_list)
     exported = export_and_download_xlsx(login, verification_plan)
     filled = tmp_path / "verification.xlsx"
     fill_verification_xlsx(exported, filled, received, received_amount)
@@ -58,7 +58,7 @@ def test_downloaded_xlsx_plan_can_be_marked_as_invalid_but_not_discarded(
     xlsx_verification: PaymentVerification,
 ) -> None:
     verification_plan = xlsx_verification.payment_verification_plan
-    activate_plan(login, verification_plan.payment_plan)
+    activate_plan(login, verification_plan.payment_list)
     login.assert_element_visible(BUTTON_DISCARD)
     login.assert_element_absent(BUTTON_MARK_AS_INVALID)
 

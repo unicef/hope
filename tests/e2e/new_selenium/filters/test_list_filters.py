@@ -86,15 +86,7 @@ def cy(*names: str) -> tuple[str, ...]:
         ),
         pytest.param(
             "payment-module/payment-plans",
-            cy(
-                "filter-search",
-                "filters-status",
-                "filters-total-entitled-quantity-from",
-                "filters-total-entitled-quantity-to",
-                "date-picker-filter-From",
-                "date-picker-filter-To",
-                "filters-plan-type",
-            ),
+            cy("filters-search", "filters-cycle", "filters-status"),
             id="payment-plans",
         ),
         pytest.param(
@@ -205,7 +197,7 @@ def test_list_page_shows_filters(program: Program, login: HopeTestBrowser, path:
             id="grievance-tickets",
         ),
         pytest.param(
-            "payment_plan_pair", "payment-module/payment-plans", "Payment Module", "filter-search", id="payment-plans"
+            "payment_plan_pair", "payment-module/payment-plans", "Payment Plans", "filters-search", id="payment-plans"
         ),
         pytest.param("household_pair", "population/household", "Households", "hh-filters-search", id="households"),
     ],

@@ -26,9 +26,7 @@ from hope.models.utils import LongNameIndex, TimeStampedUUIDModel
 @dataclass
 class SnapshotContext:
     household_data: dict[str, Any]
-    primary_collector: dict[str, Any]
-    alternate_collector: dict[str, Any]
-    collector_data: dict[str, Any] | None
+    collector_data: dict[str, Any]
     admin_areas_dict: dict[str, dict[str, Any]]
     countries_dict: dict[str, dict[str, Any]]
 
@@ -166,7 +164,7 @@ class FinancialServiceProviderXlsxTemplate(TimeStampedUUIDModel):
             return f"{area['p_code']} - {area['name']}" if area else None
 
         if main_key == "roles":
-            lookup_id = ctx.primary_collector.get("id") or ctx.alternate_collector.get("id")
+            lookup_id = ctx.collector_data.get("id")
             if lookup_id:
                 for role in ctx.household_data.get("roles", []):
                     individual = role.get("individual", {})
@@ -191,6 +189,11 @@ class FinancialServiceProviderXlsxTemplate(TimeStampedUUIDModel):
         return None
 
     @staticmethod
+    def get_collector_data(snapshot_data: dict[str, Any], collector_type: str) -> dict[str, Any]:
+        """Return the snapshot data of the collector (primary or alternate) the payment is made to."""
+        return snapshot_data.get(f"{collector_type}_collector".lower()) or {}
+
+    @staticmethod
     def get_data_from_payment_snapshot(
         household_data: dict[str, Any],
         core_field: dict[str, Any],
@@ -198,17 +201,13 @@ class FinancialServiceProviderXlsxTemplate(TimeStampedUUIDModel):
         countries_dict: dict[str, dict[str, Any]],
         collector_type: str = ROLE_PRIMARY,
     ) -> str | None:
-        collector_data = household_data.get(f"{collector_type}_collector".lower()) or {}
-        primary_collector = household_data.get("primary_collector", {})
-        alternate_collector = household_data.get("alternate_collector", {})
+        collector_data = FinancialServiceProviderXlsxTemplate.get_collector_data(household_data, collector_type)
 
         lookup = core_field["lookup"]
         snapshot_field_path = core_field.get("snapshot_field")
         if snapshot_field_path:
             ctx = SnapshotContext(
                 household_data=household_data,
-                primary_collector=primary_collector,
-                alternate_collector=alternate_collector,
                 collector_data=collector_data,
                 admin_areas_dict=admin_areas_dict,
                 countries_dict=countries_dict,
@@ -262,9 +261,8 @@ class FinancialServiceProviderXlsxTemplate(TimeStampedUUIDModel):
             logger.warning(f"Not found snapshot for Payment {payment.unicef_id}")
             return None
         snapshot_data = snapshot.snapshot_data
-        primary_collector = snapshot_data.get("primary_collector", {})
         alternate_collector = snapshot_data.get("alternate_collector", {})
-        collector_data = alternate_collector if payment.collector_is_alternate else primary_collector
+        collector_data = cls.get_collector_data(snapshot_data, payment.collector_type)
 
         map_obj_name_column = {
             "payment_id": (payment, "unicef_id"),
@@ -315,7 +313,7 @@ class FinancialServiceProviderXlsxTemplate(TimeStampedUUIDModel):
             "alternate_collector_document_numbers": (cls.get_alternate_collector_doc_numbers, [snapshot_data]),
         }
         if column_name in document_types or column_name in cls.DOCUMENT_NUMBER_COLUMNS:
-            return cls.get_document_number_by_doc_type_key(snapshot_data, column_name)
+            return cls.get_document_number_by_doc_type_key(collector_data, column_name)
 
         result: str | float | list | None
         if column_name in additional_columns:
@@ -344,18 +342,12 @@ class FinancialServiceProviderXlsxTemplate(TimeStampedUUIDModel):
         if not snapshot:
             logger.warning(f"Not found snapshot for Payment {payment.unicef_id}")
             return None
-        snapshot_data = snapshot.snapshot_data
-        collector_data = (
-            snapshot_data.get("primary_collector", {}) or snapshot_data.get("alternate_collector", {}) or {}
-        )
+        collector_data = cls.get_collector_data(snapshot.snapshot_data, payment.collector_type)
         account_data = collector_data.get("account_data", {})
         return account_data.get(key_name, "")
 
     @staticmethod
-    def get_document_number_by_doc_type_key(snapshot_data: dict[str, Any], document_type_key: str) -> str:
-        collector_data = (
-            snapshot_data.get("primary_collector", {}) or snapshot_data.get("alternate_collector", {}) or {}
-        )
+    def get_document_number_by_doc_type_key(collector_data: dict[str, Any], document_type_key: str) -> str:
         documents_list = collector_data.get("documents", [])
         documents_dict = {doc.get("type"): doc for doc in documents_list}
         return documents_dict.get(document_type_key, {}).get("document_number", "")

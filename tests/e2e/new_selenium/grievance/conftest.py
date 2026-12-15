@@ -19,7 +19,7 @@ from extras.test_utils.factories.household import (
     IndividualFactory,
     IndividualRoleInHouseholdFactory,
 )
-from extras.test_utils.factories.payment import PaymentFactory, PaymentPlanFactory
+from extras.test_utils.factories.payment import PaymentFactory, PaymentListFactory
 from extras.test_utils.factories.program import ProgramFactory
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.grievance.constants import PRIORITY_HIGH, PRIORITY_MEDIUM, URGENCY_URGENT, URGENCY_VERY_URGENT
@@ -752,7 +752,7 @@ def household_without_roles(grievance_program: Program) -> Household:
 def ticket_payment(ticket_household: Household) -> Payment:
     program = ticket_household.program
     payment = PaymentFactory(
-        parent=PaymentPlanFactory(program_cycle=program.cycles.first(), business_area=program.business_area),
+        parent=PaymentListFactory(program_cycle=program.cycles.first(), business_area=program.business_area),
         household=ticket_household,
         collector=ticket_household.head_of_household,
     )
