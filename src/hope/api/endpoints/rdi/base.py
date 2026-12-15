@@ -86,6 +86,13 @@ class CreateRDIView(BusinessAreaIngestCWOnlyMixin, HOPEAPIBusinessAreaView, Crea
             number_of_individuals=0,
             number_of_households=0,
         )
+        logger.warning(
+            "#### HOPE RDI created rdi=%s country_workspace_id=%s program=%s ba=%s",
+            self.rdi.pk,
+            self.rdi.country_workspace_id,
+            self.rdi.program_id,
+            self.selected_business_area.slug,
+        )
 
     def create(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         serializer = self.get_serializer(data=request.data)
@@ -265,6 +272,13 @@ class CompleteRDIView(BusinessAreaIngestCWOnlyMixin, HOPEAPIBusinessAreaView, Up
         self.selected_rdi.status = RegistrationDataImport.MERGE_SCHEDULED
         self.selected_rdi.save()
         rdi_dispatcher_task(self.selected_rdi.program)
+        logger.warning(
+            "#### HOPE RDI completed rdi=%s country_workspace_id=%s status=%s individuals=%s",
+            self.selected_rdi.pk,
+            self.selected_rdi.country_workspace_id,
+            self.selected_rdi.status,
+            self.selected_rdi.number_of_individuals,
+        )
 
         return Response(
             [

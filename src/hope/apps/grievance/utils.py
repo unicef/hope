@@ -148,10 +148,9 @@ def validate_individual_for_need_adjudication(
     individual: Individual,
     ticket_details: TicketNeedsAdjudicationDetails,
 ) -> None:
-    # Validate partner's permission
-    if individual.household.admin2 and not partner.has_area_access(
-        area_id=individual.household.admin2.id, program_id=individual.program.id
-    ):
+    # Validate partner's permission; people without a household (e.g. CW NON_BENEFICIARY) have no area to check
+    admin2 = individual.household.admin2 if individual.household else None
+    if admin2 and not partner.has_area_access(area_id=admin2.id, program_id=individual.program.id):
         raise PermissionDenied("Permission Denied: User does not have access to select individual")
 
     # validate Individual
