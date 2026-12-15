@@ -3,6 +3,7 @@ import pytest
 from extras.test_utils.factories import (
     ApprovalProcessFactory,
     CurrencyFactory,
+    PaymentListFactory,
     PaymentPlanFactory,
     ProgramFactory,
 )
@@ -19,12 +20,16 @@ APPROVE_COMMENT = "Approved from the managerial console"
 
 def _payment_plan(program: Program, status: PaymentPlan.Status, **kwargs) -> PaymentPlan:
     payment_plan = PaymentPlanFactory(
-        business_area=program.business_area,
-        program_cycle=program.cycles.first(),
+        cycle=program.cycles.first(),
         status=status,
-        plan_type=PaymentPlan.PlanType.REGULAR,
         currency=CurrencyFactory(code="USD", name="United States Dollar"),
         **kwargs,
+    )
+    PaymentListFactory(
+        business_area=program.business_area,
+        program_cycle=payment_plan.cycle,
+        payment_plan=payment_plan,
+        status=status,
     )
     ApprovalProcessFactory(payment_plan=payment_plan)
     return payment_plan
@@ -122,7 +127,14 @@ def test_managerial_console_approve_authorize_and_release_payment_plan(
     login.assert_element_not_present(f'tr[data-cy="row-authorization-{other_plan_in_authorization.unicef_id}"]')
     login.check_checkbox('span[data-cy="select-all-authorization"]')
     login.click('button[data-cy="authorize-button"]')
-    save_dialog(login, payment_plan)
+    login.assert_exact_text(payment_plan.unicef_id, 'span[data-cy="plans-ids"]')
+    login.click('button[data-cy="button-save"]')
+    # Authorizing checks the UN exchange rate of every plan and reports the outcome before the lists refresh.
+    authorization_summary = 'div[aria-labelledby="bulk-authorization-summary-title"]'
+    login.wait_for_text("Bulk authorization completed", authorization_summary)
+    login.assert_exact_text(f"{payment_plan.unicef_id} — {payment_plan.name}", f"{authorization_summary} h6")
+    login.click(f"{authorization_summary} button")
+    login.wait_for_element_absent('div[role="dialog"]')
 
     login.assert_element(f'tr[data-cy="row-release-{payment_plan.unicef_id}"]')
     filter_by_program(login, 'div[data-cy="program-select-release"]', PROGRAM_NAME)
