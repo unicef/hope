@@ -11,8 +11,9 @@ from extras.test_utils.factories.account import UserFactory
 from extras.test_utils.factories.aurora import OrganizationFactory, ProjectFactory, RecordFactory, RegistrationFactory
 from extras.test_utils.factories.core import BusinessAreaFactory, DataCollectingTypeFactory
 from extras.test_utils.factories.geo import CountryFactory
-from extras.test_utils.factories.household import DocumentFactory, DocumentTypeFactory
+from extras.test_utils.factories.household import DocumentFactory, DocumentTypeFactory, IndividualFactory
 from extras.test_utils.factories.payment import (
+    AccountFactory,
     AccountTypeFactory,
     DeliveryMechanismFactory,
     FinancialInstitutionFactory,
@@ -149,6 +150,51 @@ def second_record_with_same_national_id(registration: Any, submission_timestamp:
                     "phone_no_i_c": "08039876543",
                     "national_id_no_i_c": "12345678901",
                     "wallet_address_i_c": "0x1111111111111111111111111111111111111111",
+                    "wallet_name_i_c": "Trust",
+                    "accunt_linked_to_walled_i_f": "n",
+                }
+            ],
+        },
+        files=json.dumps({}).encode(),
+    )
+
+
+@pytest.fixture
+def wallet_account_in_program(program: Program, digital_wallet_delivery_mechanism: DeliveryMechanism) -> Any:
+    return AccountFactory(
+        individual=IndividualFactory(program=program, business_area=program.business_area),
+        account_type=digital_wallet_delivery_mechanism.account_type,
+        number="0xABCDEF0123456789ABCDEF0123456789ABCDEF01",
+    )
+
+
+@pytest.fixture
+def wallet_account_in_other_program(digital_wallet_delivery_mechanism: DeliveryMechanism) -> Any:
+    return AccountFactory(
+        account_type=digital_wallet_delivery_mechanism.account_type,
+        number="0xABCDEF0123456789ABCDEF0123456789ABCDEF01",
+    )
+
+
+@pytest.fixture
+def second_record_with_same_wallet_address_in_lower_case(
+    registration: Any, submission_timestamp: datetime.datetime
+) -> Record:
+    return RecordFactory(
+        registration=registration.source_id,
+        timestamp=submission_timestamp,
+        source_id=2,
+        fields={
+            "consent": [{"consent_h_c": ["1"]}],
+            "individual_details": [
+                {
+                    "given_name_i_c": "Chidi",
+                    "family_name_i_c": "Eze",
+                    "birth_date": "1985-08-08",
+                    "gender_i_c": "male",
+                    "phone_no_i_c": "08039876543",
+                    "national_id_no_i_c": "98765432109",
+                    "wallet_address_i_c": "0xabcdef0123456789abcdef0123456789abcdef01",
                     "wallet_name_i_c": "Trust",
                     "accunt_linked_to_walled_i_f": "n",
                 }
@@ -710,4 +756,69 @@ def test_second_record_with_same_national_id_in_one_import_ignored(
     second_record_with_same_national_id.refresh_from_db()
     assert record.status == Record.STATUS_IMPORTED
     assert second_record_with_same_national_id.ignored is True
+    assert PendingIndividual.objects.get(registration_data_import=rdi).given_name == "Amina"
+
+
+def test_record_ignored_when_wallet_address_already_in_programme(
+    registration: Any,
+    user: Any,
+    nigeria_country: Any,
+    national_id_document_type: Any,
+    digital_wallet_delivery_mechanism: DeliveryMechanism,
+    wallet_account_in_program: Any,
+    record: Record,
+) -> None:
+    service = NigeriaDigitalCurrencyRegistrationService(registration)
+    rdi = service.create_rdi(user, "nigeria dc rdi")
+
+    service.process_records(rdi.id, [record.id])
+
+    record.refresh_from_db()
+    assert record.ignored is True
+    assert record.status == Record.STATUS_ERROR
+    assert record.error_message == "Duplicate wallet address in Nigeria digital currency registration"
+    assert not PendingHousehold.objects.filter(registration_data_import=rdi).exists()
+
+
+def test_record_imported_when_wallet_address_exists_only_in_other_programme(
+    registration: Any,
+    user: Any,
+    nigeria_country: Any,
+    national_id_document_type: Any,
+    digital_wallet_delivery_mechanism: DeliveryMechanism,
+    wallet_account_in_other_program: Any,
+    record: Record,
+) -> None:
+    service = NigeriaDigitalCurrencyRegistrationService(registration)
+    rdi = service.create_rdi(user, "nigeria dc rdi")
+
+    service.process_records(rdi.id, [record.id])
+
+    record.refresh_from_db()
+    assert record.ignored is False
+    assert record.status == Record.STATUS_IMPORTED
+
+
+def test_second_record_with_same_wallet_address_in_other_letter_case_ignored(
+    registration: Any,
+    user: Any,
+    nigeria_country: Any,
+    national_id_document_type: Any,
+    digital_wallet_delivery_mechanism: DeliveryMechanism,
+    record: Record,
+    second_record_with_same_wallet_address_in_lower_case: Record,
+) -> None:
+    service = NigeriaDigitalCurrencyRegistrationService(registration)
+    rdi = service.create_rdi(user, "nigeria dc rdi")
+
+    service.process_records(rdi.id, [record.id, second_record_with_same_wallet_address_in_lower_case.id])
+
+    record.refresh_from_db()
+    second_record_with_same_wallet_address_in_lower_case.refresh_from_db()
+    assert record.status == Record.STATUS_IMPORTED
+    assert second_record_with_same_wallet_address_in_lower_case.ignored is True
+    assert (
+        second_record_with_same_wallet_address_in_lower_case.error_message
+        == "Duplicate wallet address in Nigeria digital currency registration"
+    )
     assert PendingIndividual.objects.get(registration_data_import=rdi).given_name == "Amina"

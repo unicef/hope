@@ -9,6 +9,7 @@ from hope.apps.household.const import HEAD, IDENTIFICATION_TYPE_NATIONAL_ID, ROL
 from hope.apps.household.forms import IndividualForm
 from hope.contrib.aurora.services.digital_wallet_registration_mixin import DigitalWalletRegistrationMixin
 from hope.models import (
+    Account,
     Country,
     Document,
     DocumentType,
@@ -34,6 +35,7 @@ class NigeriaDigitalCurrencyRegistrationService(DigitalWalletRegistrationMixin):
         "id_wallet_image_i_f": ("ID and wallet image", True),
     }
     DUPLICATE_NATIONAL_ID_REASON = "Duplicate national id in Nigeria digital currency registration"
+    DUPLICATE_WALLET_ADDRESS_REASON = "Duplicate wallet address in Nigeria digital currency registration"
 
     def create_household_for_rdi_household(self, record: Any, registration_data_import: RegistrationDataImport) -> None:
         record_data_dict = record.get_data()
@@ -43,14 +45,10 @@ class NigeriaDigitalCurrencyRegistrationService(DigitalWalletRegistrationMixin):
 
         individual_dict = individuals_array[0]
         if self._has_duplicate_national_id(individual_dict, registration_data_import):
-            record.ignored = True
-            record.status = record.STATUS_ERROR
-            record.error_message = self.DUPLICATE_NATIONAL_ID_REASON
-            record.save(update_fields=["ignored", "status", "error_message"])
-            logger.warning(
-                f"Ignoring Aurora record with duplicate national id,"
-                f" record_id {record.id}, record_source_id {record.source_id}",
-            )
+            self._ignore_record(record, self.DUPLICATE_NATIONAL_ID_REASON)
+            return
+        if self._has_duplicate_wallet_address(individual_dict, registration_data_import):
+            self._ignore_record(record, self.DUPLICATE_WALLET_ADDRESS_REASON)
             return
 
         # Decode every blob before anything is written, so a malformed image aborts the record
@@ -75,6 +73,28 @@ class NigeriaDigitalCurrencyRegistrationService(DigitalWalletRegistrationMixin):
             type=self._national_id_document_type,
             document_number=national_id,
         ).exists()
+
+    def _has_duplicate_wallet_address(
+        self, individual_dict: dict, registration_data_import: RegistrationDataImport
+    ) -> bool:
+        wallet_address = (individual_dict.get("wallet_address_i_c") or "").strip()
+        if not wallet_address:
+            return False
+        return Account.all_objects.filter(
+            individual__program_id=registration_data_import.program_id,
+            account_type=self._digital_wallet_account_type,
+            number__iexact=wallet_address,
+        ).exists()
+
+    @staticmethod
+    def _ignore_record(record: Any, reason: str) -> None:
+        record.ignored = True
+        record.status = record.STATUS_ERROR
+        record.error_message = reason
+        record.save(update_fields=["ignored", "status", "error_message"])
+        logger.warning(
+            f"Ignoring Aurora record: {reason}, record_id {record.id}, record_source_id {record.source_id}",
+        )
 
     def _build_household(self, record: Any, registration_data_import: RegistrationDataImport) -> PendingHousehold:
         household_data = {
