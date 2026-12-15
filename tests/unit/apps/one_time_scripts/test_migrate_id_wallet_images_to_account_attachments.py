@@ -1,6 +1,7 @@
-from django.core.files.base import ContentFile
+from django.core.files.base import ContentFile, File
 from django.core.files.storage import default_storage
 import pytest
+from pytest_mock import MockerFixture
 
 from extras.test_utils.factories.household import IndividualFactory
 from extras.test_utils.factories.payment import (
@@ -167,6 +168,68 @@ def test_failed_attachment_creation_removes_the_copied_file(
     assert individual.flex_fields == {"id_wallet_image_i_f": stored_image}
     assert default_storage.exists(stored_image)
     assert set(default_storage.listdir(attachment_dir)[1]) == names_before
+
+
+def test_flex_change_saved_during_the_copy_is_kept(
+    wallet_account_type: AccountType, stored_image: str, mocker: MockerFixture
+) -> None:
+    individual = IndividualFactory(flex_fields={"id_wallet_image_i_f": stored_image, "other_i_f": "old"})
+    account = AccountFactory(individual=individual, account_type=wallet_account_type)
+    open_file = default_storage.open
+
+    def open_after_concurrent_update(name: str) -> File:
+        Individual.all_objects.filter(pk=individual.pk).update(
+            flex_fields={"id_wallet_image_i_f": stored_image, "other_i_f": "new"}
+        )
+        return open_file(name)
+
+    mocker.patch.object(default_storage, "open", side_effect=open_after_concurrent_update)
+
+    migrate_id_wallet_images_to_account_attachments(dry_run=False)
+
+    individual.refresh_from_db()
+    assert AccountAttachment.objects.filter(account=account).count() == 1
+    assert individual.flex_fields == {"other_i_f": "new"}
+
+
+def test_image_replaced_during_the_copy_is_not_migrated(
+    wallet_account_type: AccountType, stored_image: str, mocker: MockerFixture, capsys: pytest.CaptureFixture
+) -> None:
+    individual = IndividualFactory(flex_fields={"id_wallet_image_i_f": stored_image})
+    AccountFactory(individual=individual, account_type=wallet_account_type)
+    open_file = default_storage.open
+
+    def open_after_concurrent_update(name: str) -> File:
+        Individual.all_objects.filter(pk=individual.pk).update(flex_fields={"id_wallet_image_i_f": "newer.jpg"})
+        return open_file(name)
+
+    mocker.patch.object(default_storage, "open", side_effect=open_after_concurrent_update)
+
+    rows = migrate_id_wallet_images_to_account_attachments(dry_run=False)
+
+    individual.refresh_from_db()
+    assert rows == []
+    assert not AccountAttachment.objects.exists()
+    assert individual.flex_fields == {"id_wallet_image_i_f": "newer.jpg"}
+    assert "Done. dry_run=False migrated=0 skipped=0 failed=1" in capsys.readouterr().out
+
+
+@pytest.mark.django_db(transaction=True)
+def test_cache_error_after_commit_keeps_the_copied_file_and_the_rollback_row(
+    wallet_account_type: AccountType, stored_image: str, mocker: MockerFixture, capsys: pytest.CaptureFixture
+) -> None:
+    individual = IndividualFactory(flex_fields={"id_wallet_image_i_f": stored_image})
+    account = AccountFactory(individual=individual, account_type=wallet_account_type)
+    mocker.patch("hope.api.caches.cache.incr", side_effect=ConnectionError("redis is down"))
+
+    rows = migrate_id_wallet_images_to_account_attachments(dry_run=False)
+
+    attachment = AccountAttachment.objects.get(account=account)
+    individual.refresh_from_db()
+    assert rows == [(str(individual.pk), str(attachment.pk), stored_image)]
+    assert default_storage.exists(attachment.file.name)
+    assert individual.flex_fields == {}
+    assert f"[WARN] {individual.pk}: migrated, but a post-commit hook failed: redis is down" in capsys.readouterr().out
 
 
 def test_dry_run_leaves_flex_field_and_creates_no_attachment(

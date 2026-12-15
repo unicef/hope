@@ -75,14 +75,21 @@ def migrate_id_wallet_images_to_account_attachments(*, dry_run: bool = True) -> 
                 # The field applies upload_to; save=False leaves the DB insert to the transaction below.
                 attachment.file.save(os.path.basename(source_name), source, save=False)
             with transaction.atomic():
+                # The row from the iterator was read when the run started; anything saved since would be lost.
+                locked_individual = Individual.all_objects.select_for_update().get(pk=individual.pk)
+                if locked_individual.flex_fields.get(ID_WALLET_IMAGE_FIELD) != source_name:
+                    raise ValueError("flex field changed during the run")
                 attachment.save()
-                _drop_flex_field(individual)
+                _drop_flex_field(locked_individual)
         except Exception as e:  # noqa: BLE001 - one bad record must not stop the run
-            if copied_name := attachment.file.name:
-                default_storage.delete(copied_name)
-            print(f"[ERROR] {individual.pk}: failed to migrate '{source_name}': {e}")
-            failed += 1
-            continue
+            # on_commit hooks run after the commit, so an error does not always mean a rollback.
+            if not AccountAttachment.objects.filter(pk=attachment.pk).exists():
+                if copied_name := attachment.file.name:
+                    default_storage.delete(copied_name)
+                print(f"[ERROR] {individual.pk}: failed to migrate '{source_name}': {e}")
+                failed += 1
+                continue
+            print(f"[WARN] {individual.pk}: migrated, but a post-commit hook failed: {e}")
 
         row = (str(individual.pk), str(attachment.pk), source_name)
         rows.append(row)
@@ -104,8 +111,7 @@ def rollback_id_wallet_images_migration(rows: list[MigratedRow], *, dry_run: boo
             print(f"[SKIP] {individual_id}: attachment {attachment_id} not found")
             skipped += 1
             continue
-        individual = Individual.all_objects.only("id", "flex_fields").get(pk=individual_id)
-        if ID_WALLET_IMAGE_FIELD in individual.flex_fields:
+        if Individual.all_objects.filter(pk=individual_id, flex_fields__has_key=ID_WALLET_IMAGE_FIELD).exists():
             print(f"[SKIP] {individual_id}: flex field already set, attachment {attachment_id} kept")
             skipped += 1
             continue
@@ -119,6 +125,7 @@ def rollback_id_wallet_images_migration(rows: list[MigratedRow], *, dry_run: boo
             continue
 
         with transaction.atomic():
+            individual = Individual.all_objects.select_for_update().get(pk=individual_id)
             individual.flex_fields[ID_WALLET_IMAGE_FIELD] = source_name
             individual.save(update_fields=["flex_fields"])
             attachment.delete()
