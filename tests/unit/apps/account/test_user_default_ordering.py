@@ -10,7 +10,7 @@ from extras.test_utils.factories import (
     FeedbackFactory,
     GrievanceTicketFactory,
     PartnerFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
     ProgramFactory,
     RegistrationDataImportFactory,
     SurveyFactory,
@@ -22,7 +22,7 @@ from hope.models import (
     BusinessArea,
     Feedback,
     Message,
-    PaymentPlan,
+    PaymentList,
     Program,
     RegistrationDataImport,
     Survey,
@@ -83,9 +83,9 @@ def nameless_z() -> User:
 
 
 @pytest.fixture
-def tp_by_nameless_a(program: Program, nameless_a: User) -> PaymentPlan:
-    return PaymentPlanFactory(
-        status=PaymentPlan.Status.TP_OPEN,
+def tp_by_nameless_a(program: Program, nameless_a: User) -> PaymentList:
+    return PaymentListFactory(
+        status=PaymentList.Status.TP_OPEN,
         created_by=nameless_a,
         business_area=program.business_area,
         program_cycle=program.cycles.first(),
@@ -93,9 +93,9 @@ def tp_by_nameless_a(program: Program, nameless_a: User) -> PaymentPlan:
 
 
 @pytest.fixture
-def tp_by_nameless_z(program: Program, nameless_z: User) -> PaymentPlan:
-    return PaymentPlanFactory(
-        status=PaymentPlan.Status.TP_OPEN,
+def tp_by_nameless_z(program: Program, nameless_z: User) -> PaymentList:
+    return PaymentListFactory(
+        status=PaymentList.Status.TP_OPEN,
         created_by=nameless_z,
         business_area=program.business_area,
         program_cycle=program.cycles.first(),
@@ -103,10 +103,10 @@ def tp_by_nameless_z(program: Program, nameless_z: User) -> PaymentPlan:
 
 
 @pytest.fixture
-def tp_by_anna(program: Program, anna: User) -> PaymentPlan:
-    return PaymentPlanFactory(
+def tp_by_anna(program: Program, anna: User) -> PaymentList:
+    return PaymentListFactory(
         name="B plan",
-        status=PaymentPlan.Status.TP_OPEN,
+        status=PaymentList.Status.TP_OPEN,
         created_by=anna,
         business_area=program.business_area,
         program_cycle=program.cycles.first(),
@@ -114,10 +114,10 @@ def tp_by_anna(program: Program, anna: User) -> PaymentPlan:
 
 
 @pytest.fixture
-def tp_by_zed(program: Program, zed: User) -> PaymentPlan:
-    return PaymentPlanFactory(
+def tp_by_zed(program: Program, zed: User) -> PaymentList:
+    return PaymentListFactory(
         name="A plan",
-        status=PaymentPlan.Status.TP_OPEN,
+        status=PaymentList.Status.TP_OPEN,
         created_by=zed,
         business_area=program.business_area,
         program_cycle=program.cycles.first(),
@@ -125,9 +125,9 @@ def tp_by_zed(program: Program, zed: User) -> PaymentPlan:
 
 
 @pytest.fixture
-def tp_by_anna_namesake(program: Program, anna_namesake: User) -> PaymentPlan:
-    return PaymentPlanFactory(
-        status=PaymentPlan.Status.TP_OPEN,
+def tp_by_anna_namesake(program: Program, anna_namesake: User) -> PaymentList:
+    return PaymentListFactory(
+        status=PaymentList.Status.TP_OPEN,
         created_by=anna_namesake,
         business_area=program.business_area,
         program_cycle=program.cycles.first(),
@@ -135,9 +135,9 @@ def tp_by_anna_namesake(program: Program, anna_namesake: User) -> PaymentPlan:
 
 
 @pytest.fixture
-def pp_by_anna(program: Program, anna: User) -> PaymentPlan:
-    return PaymentPlanFactory(
-        status=PaymentPlan.Status.OPEN,
+def payment_list_by_anna(program: Program, anna: User) -> PaymentList:
+    return PaymentListFactory(
+        status=PaymentList.Status.OPEN,
         created_by=anna,
         business_area=program.business_area,
         program_cycle=program.cycles.first(),
@@ -145,9 +145,9 @@ def pp_by_anna(program: Program, anna: User) -> PaymentPlan:
 
 
 @pytest.fixture
-def pp_by_zed(program: Program, zed: User) -> PaymentPlan:
-    return PaymentPlanFactory(
-        status=PaymentPlan.Status.OPEN,
+def payment_list_by_zed(program: Program, zed: User) -> PaymentList:
+    return PaymentListFactory(
+        status=PaymentList.Status.OPEN,
         created_by=zed,
         business_area=program.business_area,
         program_cycle=program.cycles.first(),
@@ -214,8 +214,8 @@ def test_target_population_list_orders_created_by_by_user_name(
     user: User,
     business_area: BusinessArea,
     program: Program,
-    tp_by_anna: PaymentPlan,
-    tp_by_zed: PaymentPlan,
+    tp_by_anna: PaymentList,
+    tp_by_zed: PaymentList,
 ) -> None:
     create_user_role_with_permissions(user, [Permissions.TARGETING_VIEW_LIST], business_area, program)
     url = reverse(
@@ -237,8 +237,8 @@ def test_target_population_list_orders_created_by_descending_by_user_name(
     user: User,
     business_area: BusinessArea,
     program: Program,
-    tp_by_anna: PaymentPlan,
-    tp_by_zed: PaymentPlan,
+    tp_by_anna: PaymentList,
+    tp_by_zed: PaymentList,
 ) -> None:
     create_user_role_with_permissions(user, [Permissions.TARGETING_VIEW_LIST], business_area, program)
     url = reverse(
@@ -260,8 +260,8 @@ def test_target_population_list_orders_same_first_name_by_last_name(
     user: User,
     business_area: BusinessArea,
     program: Program,
-    tp_by_anna: PaymentPlan,
-    tp_by_anna_namesake: PaymentPlan,
+    tp_by_anna: PaymentList,
+    tp_by_anna_namesake: PaymentList,
 ) -> None:
     create_user_role_with_permissions(user, [Permissions.TARGETING_VIEW_LIST], business_area, program)
     url = reverse(
@@ -283,8 +283,8 @@ def test_target_population_list_orders_users_without_name_by_email(
     user: User,
     business_area: BusinessArea,
     program: Program,
-    tp_by_nameless_a: PaymentPlan,
-    tp_by_nameless_z: PaymentPlan,
+    tp_by_nameless_a: PaymentList,
+    tp_by_nameless_z: PaymentList,
 ) -> None:
     create_user_role_with_permissions(user, [Permissions.TARGETING_VIEW_LIST], business_area, program)
     url = reverse(
@@ -306,8 +306,8 @@ def test_target_population_list_ordering_by_other_column_is_unchanged(
     user: User,
     business_area: BusinessArea,
     program: Program,
-    tp_by_anna: PaymentPlan,
-    tp_by_zed: PaymentPlan,
+    tp_by_anna: PaymentList,
+    tp_by_zed: PaymentList,
 ) -> None:
     create_user_role_with_permissions(user, [Permissions.TARGETING_VIEW_LIST], business_area, program)
     url = reverse(
@@ -323,18 +323,18 @@ def test_target_population_list_ordering_by_other_column_is_unchanged(
     assert results[1]["id"] == str(tp_by_anna.id)
 
 
-def test_payment_plan_list_orders_created_by_by_user_name(
+def test_payment_list_list_orders_created_by_by_user_name(
     create_user_role_with_permissions: Any,
     client: Any,
     user: User,
     business_area: BusinessArea,
     program: Program,
-    pp_by_anna: PaymentPlan,
-    pp_by_zed: PaymentPlan,
+    payment_list_by_anna: PaymentList,
+    payment_list_by_zed: PaymentList,
 ) -> None:
     create_user_role_with_permissions(user, [Permissions.PM_VIEW_LIST], business_area, program)
     url = reverse(
-        "api:payments:payment-plans-list",
+        "api:payments:payment-lists-list",
         kwargs={"business_area_slug": business_area.slug, "program_code": program.code},
     )
 
@@ -342,8 +342,8 @@ def test_payment_plan_list_orders_created_by_by_user_name(
 
     assert response.status_code == status.HTTP_200_OK
     results = response.json()["results"]
-    assert results[0]["id"] == str(pp_by_anna.id)
-    assert results[1]["id"] == str(pp_by_zed.id)
+    assert results[0]["id"] == str(payment_list_by_anna.id)
+    assert results[1]["id"] == str(payment_list_by_zed.id)
 
 
 def test_feedback_list_orders_created_by_by_user_name(
