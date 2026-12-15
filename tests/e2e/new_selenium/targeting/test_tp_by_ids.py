@@ -4,7 +4,7 @@ import pytest
 
 from e2e.new_selenium.conftest import grant_permission
 from extras.test_utils.selenium import HopeTestBrowser
-from hope.models import BusinessArea, Household, PaymentPlan, PaymentPlanGroup, User
+from hope.models import BusinessArea, Household, PaymentList, PaymentPlan, User
 
 from .conftest import (
     CREATE_PERMISSIONS,
@@ -32,7 +32,7 @@ def test_create_tp_by_ids(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     sized_households: list[Household],
     ids_input: str,
     beneficiary_id: Callable[[Household], str],
@@ -54,7 +54,7 @@ def test_create_tp_by_ids(
         browser.wait_for_exact_text("1", 'div[data-cy="label-Total Number of Households"]')
         browser.assert_text("OPEN", 'div[data-cy="label-Status"]')
         tp.refresh_from_db()
-        assert tp.status == PaymentPlan.Status.TP_OPEN
+        assert tp.status == PaymentList.Status.TP_OPEN
         assert tp.total_households_count == 1
         assert tp.total_individuals_count == 1
         browser.assert_exact_text("1", 'div[data-cy="label-Targeted Individuals"]')
