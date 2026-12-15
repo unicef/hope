@@ -118,12 +118,11 @@ def rollback_id_wallet_images_migration(rows: list[MigratedRow], *, dry_run: boo
             restored += 1
             continue
 
-        copied_name = attachment.file.name
         with transaction.atomic():
             individual.flex_fields[ID_WALLET_IMAGE_FIELD] = source_name
             individual.save(update_fields=["flex_fields"])
             attachment.delete()
-        default_storage.delete(copied_name)
+        attachment.file.delete(save=False)
         print(f"[RESTORED] {individual_id}: '{source_name}', attachment {attachment_id} deleted")
         restored += 1
 
