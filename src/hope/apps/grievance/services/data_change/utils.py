@@ -214,6 +214,11 @@ def handle_edit_document(document_data: dict) -> Document:
     ):
         raise ValidationError(f"Document of type {document_type} already exists for this individual")
 
+    if country_code is None:
+        raise ValidationError("Document country is required")
+    if not isinstance(number, str | int):
+        raise ValidationError("Document number is required")
+
     document.document_number = number
     document.type = document_type
     document.country = Country.objects.get(iso_code3=country_code)

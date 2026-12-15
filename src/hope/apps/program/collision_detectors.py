@@ -256,13 +256,16 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
             .distinct("id")
         )
         for hh_id, key in ids_with_uniquekey_list:
+            if key is None:
+                continue
             self.unique_identification_keys_dict[key] = str(hh_id)
 
     def detect_collision(self, household: Household) -> str | None:
         self.initialize()
-        if household.identification_key is None:
+        identification_key = household.identification_key
+        if identification_key is None:
             return None
-        return self.unique_identification_keys_dict.get(household.identification_key, None)
+        return self.unique_identification_keys_dict.get(identification_key)
 
     @atomic
     def update_household(self, household_to_merge: Household) -> None:
@@ -363,6 +366,10 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         updated_individuals_in_household_by_identification_key = {
             ind.identification_key: ind for ind in updated_individuals_in_household if ind.identification_key
         }
+        if head_of_household_identification_key is None:
+            raise ValueError(
+                f"Cannot merge households with individuals with no identification key {household_to_merge.id}"
+            )
         updated_head_of_household = updated_individuals_in_household_by_identification_key[
             head_of_household_identification_key
         ]
@@ -370,6 +377,7 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         roles_list = [
             (updated_individuals_in_household_by_identification_key[key], role)
             for key, role in role_by_identification_key.items()
+            if key is not None
         ]
         self._update_roles_in_household(
             household_id_destination=old_household_id,
