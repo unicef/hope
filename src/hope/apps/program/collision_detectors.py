@@ -335,6 +335,7 @@ class AbstractCollisionDetector:
 
         Like Individual.unwithdraw(), the documents the withdrawal invalidated go to NEED_INVESTIGATION.
         Runs after _update_documents, which carried the INVALID status over to the returned documents.
+        Documents new in this import stay PENDING, so document deduplication still checks them.
         """
         internal_data = data.get("internal_data", dict(destination.internal_data or {}))
         removed = internal_data.pop("removed_by_collision_detector", None)
@@ -345,7 +346,9 @@ class AbstractCollisionDetector:
         if removed.get("withdrawn_by_collision", True):
             data["withdrawn"] = False
             data["withdrawn_date"] = None
-            destination.documents(manager="all_objects").update(status=Document.STATUS_NEED_INVESTIGATION)
+            destination.documents(manager="all_objects").filter(status=Document.STATUS_INVALID).update(
+                status=Document.STATUS_NEED_INVESTIGATION
+            )
 
     def _get_update_data(self, source: models.Model, exclude: set[str]) -> dict[str, Any]:
         """Prepare the data to copy from a source instance to a destination instance.

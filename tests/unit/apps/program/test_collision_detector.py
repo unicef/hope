@@ -1262,6 +1262,66 @@ def test_update_household_sends_documents_of_member_returning_after_collision_to
     ]
 
 
+@pytest.fixture
+def household_bringing_withdrawn_member_back_with_new_id_card(program: Program, poland: Country) -> Household:
+    """Incoming HH-RETURN with Bob and Anna again, Anna bringing passport P-123 and a new ID card ID-456."""
+    head = PendingIndividualFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-RETURN-B",
+        relationship="HEAD",
+        household=None,
+    )
+    household = PendingHouseholdFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-RETURN",
+        head_of_household=head,
+        create_role=False,
+    )
+    head.household = household
+    head.save(update_fields=["household"])
+    member = PendingIndividualFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="IND-RETURN-A",
+        relationship="WIFE_HUSBAND",
+        household=household,
+    )
+    PendingDocumentFactory(
+        individual=member,
+        document_number="P-123",
+        type=DocumentTypeFactory(key="passport"),
+        country=poland,
+        status=Document.STATUS_PENDING,
+    )
+    PendingDocumentFactory(
+        individual=member,
+        document_number="ID-456",
+        type=DocumentTypeFactory(key="national_id"),
+        country=poland,
+        status=Document.STATUS_PENDING,
+    )
+    return household
+
+
+def test_update_household_keeps_new_document_of_returning_member_pending_for_deduplication(
+    member_withdrawn_by_collision_with_invalidated_passport: Individual,
+    household_bringing_withdrawn_member_back_with_new_id_card: Household,
+    program: Program,
+) -> None:
+    """Only the passport the withdrawal invalidated goes to NEED_INVESTIGATION; the new ID card stays PENDING."""
+    detector = IdentificationKeyCollisionDetector(program)
+
+    detector.update_household(household_bringing_withdrawn_member_back_with_new_id_card)
+
+    member = member_withdrawn_by_collision_with_invalidated_passport
+    assert set(member.documents(manager="all_objects").values_list("document_number", "status")) == {
+        ("P-123", Document.STATUS_NEED_INVESTIGATION),
+        ("ID-456", Document.STATUS_PENDING),
+    }
+
+
 def test_find_individual_collisions_maps_incoming_member_to_population_member_without_merging(
     source_household: tuple[Household, Individual],
     destination_household: tuple[Household, Individual],
