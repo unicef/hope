@@ -6,6 +6,8 @@ from extras.test_utils.factories import DataCollectingTypeFactory, ProgramFactor
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.models import BeneficiaryGroup, BusinessArea, DataCollectingType, Program
 
+from .conftest import details_url
+
 pytestmark = pytest.mark.django_db()
 
 
@@ -35,11 +37,9 @@ def program_to_duplicate(business_area: BusinessArea) -> Program:
 def test_duplicate_programme(login: HopeTestBrowser, program_to_duplicate: Program) -> None:
     """Duplicating a programme copies its fields but uses a new code and stays DRAFT."""
     new_code = "dnew"
-    ba_slug = program_to_duplicate.business_area.slug
-    code = program_to_duplicate.code
 
     # Open the source programme details page directly.
-    login.open(f"/{ba_slug}/programs/{code}/details/{code}")
+    login.open(details_url(program_to_duplicate))
     login.wait_for_text(program_to_duplicate.name, 'h5[data-cy="page-header-title"]')
 
     # Start duplication from the copy button in the details header.
@@ -48,8 +48,7 @@ def test_duplicate_programme(login: HopeTestBrowser, program_to_duplicate: Progr
     # 1st step (Details) - the name is pre-filled with the "Copy of Programme"
     # prefix and the code must be provided by the user. The data-cy lands on the
     # field wrapper, so the input itself is targeted by its form name.
-    login.wait_for_element_visible('input[name="name"]')
-    assert "Copy of Programme" in login.get_value('input[name="name"]')
+    login.assert_value('input[name="name"]', "Copy of Programme: (Programme To Duplicate)")
     login.type('input[name="code"]', new_code)
     login.click('button[data-cy="button-next"]')
 
@@ -62,7 +61,8 @@ def test_duplicate_programme(login: HopeTestBrowser, program_to_duplicate: Progr
 
     # We land on the freshly created programme's details page in DRAFT status.
     login.wait_for_text("Copy of Programme", 'h5[data-cy="page-header-title"]')
-    login.assert_text("DRAFT", 'div[data-cy="status-container"]')
+    login.assert_exact_text("Copy of Programme: (Programme To Duplicate)", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
 
     # The duplicate is a brand new programme that copied the source's fields
     # (sector, budget, data collecting type) but uses the new code we entered.

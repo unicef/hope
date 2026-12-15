@@ -1,5 +1,6 @@
 import pytest
 
+from e2e.new_selenium.programme_population.conftest import label
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.models import Area, Partner, PaymentPlanPurpose, Program, User
 
@@ -7,22 +8,14 @@ from .conftest import choose_partner, open_create_programme_partners_step
 
 pytestmark = pytest.mark.django_db()
 
-PAGE_HEADER_TITLE = 'h5[data-cy="page-header-title"]'
-BUTTON_SAVE = 'button[data-cy="button-save"]'
-PARTNER_ACCESS = 'div[data-cy="label-Partner Access"]'
-PARTNER_NAME = 'h6[data-cy="label-partner-name"]'
-LISTBOX_OPTIONS = 'ul[role="listbox"] li'
-FIRST_PARTNER = 'div[data-cy="select-partners[0].id"]'
-SECOND_PARTNER = 'div[data-cy="select-partners[1].id"]'
-
 SELECTED_PARTNERS = "Only Selected Partners within the business area"
 ALL_PARTNERS = "All Current Partners within the business area"
 NO_PARTNERS = "None of the Partners should have access"
 
 
 def partner_names(browser: HopeTestBrowser) -> list[str]:
-    browser.wait_for_element_visible(PARTNER_NAME)
-    return [element.text.strip() for element in browser.find_elements(PARTNER_NAME)]
+    browser.wait_for_element_visible('h6[data-cy="label-partner-name"]')
+    return [element.text.strip() for element in browser.find_elements('h6[data-cy="label-partner-name"]')]
 
 
 def test_delete_partner_while_creating_programme(purpose: PaymentPlanPurpose, login: HopeTestBrowser) -> None:
@@ -30,17 +23,17 @@ def test_delete_partner_while_creating_programme(purpose: PaymentPlanPurpose, lo
     login.select_dropdown_option("partnerAccess", SELECTED_PARTNERS)
     choose_partner(login, "UNHCR")
     login.click('button[data-cy="button-add-partner"]')
-    login.wait_for_element_visible(SECOND_PARTNER)
+    login.wait_for_element_visible('div[data-cy="select-partners[1].id"]')
 
     login.click('button[data-cy="button-delete"]')
     login.click('div[role="dialog"] button[data-cy="button-delete"]')
 
-    login.wait_for_element_absent(SECOND_PARTNER)
-    login.assert_text_not_visible("UNHCR", FIRST_PARTNER)
+    login.wait_for_element_absent('div[data-cy="select-partners[1].id"]')
+    login.assert_text_not_visible("UNHCR", 'div[data-cy="select-partners[0].id"]')
     choose_partner(login, "TEST")
-    login.click(BUTTON_SAVE)
-    login.wait_for_text("Test Programme", PAGE_HEADER_TITLE)
-    login.assert_text(SELECTED_PARTNERS, PARTNER_ACCESS)
+    login.click('button[data-cy="button-save"]')
+    login.wait_for_text("Test Programme", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(SELECTED_PARTNERS, label("Partner Access"))
     # The details page lists every partner with a role across the business area, UNHCR included,
     # so check which partners got access to the programme itself.
     program = Program.objects.get(name="Test Programme")
@@ -56,12 +49,12 @@ def test_partner_with_admin_area_access(
     choose_partner(login, "UNHCR")
     login.js_click('input[type="radio"][value="ADMIN_AREA"]')
     login.js_click(f'input[id="{kabul.id}"]')
-    login.click(BUTTON_SAVE)
+    login.click('button[data-cy="button-save"]')
 
-    login.wait_for_text("Test Programme", PAGE_HEADER_TITLE)
+    login.wait_for_text("Test Programme", 'h5[data-cy="page-header-title"]')
     assert partner_names(login) == ["TEST", "UNHCR"]
-    login.assert_exact_text("1", 'div[data-cy="label-Admin Area 1"]')
-    login.assert_exact_text("15", 'div[data-cy="label-Admin Area 2"]')
+    login.assert_exact_text("1", label("Admin Area 1"))
+    login.assert_exact_text("15", label("Admin Area 2"))
 
 
 @pytest.mark.parametrize(
@@ -74,11 +67,11 @@ def test_partner_with_admin_area_access(
 def test_partner_access_is_saved(purpose: PaymentPlanPurpose, login: HopeTestBrowser, partner_access: str) -> None:
     open_create_programme_partners_step(login)
     login.select_dropdown_option("partnerAccess", partner_access)
-    login.click(BUTTON_SAVE)
+    login.click('button[data-cy="button-save"]')
 
-    login.wait_for_text("Test Programme", PAGE_HEADER_TITLE)
-    login.assert_text(partner_access, PARTNER_ACCESS)
-    login.assert_text("Partial", 'div[data-cy="label-Data Collecting Type"]')
+    login.wait_for_text("Test Programme", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(partner_access, label("Partner Access"))
+    login.assert_exact_text("Partial", label("Data Collecting Type"))
 
 
 def test_only_partners_with_role_in_business_area_can_be_selected(
@@ -90,13 +83,11 @@ def test_only_partners_with_role_in_business_area_can_be_selected(
     open_create_programme_partners_step(login)
     login.select_dropdown_option("partnerAccess", SELECTED_PARTNERS)
 
-    login.click(FIRST_PARTNER)
+    login.click('div[data-cy="select-partners[0].id"]')
 
+    # Wait for the menu to finish fading in; "Test Partner 2" has no role in the business area.
     login.wait_for_element_visible('li[data-cy="select-option-UNHCR"]')
-    # textContent, because .text is empty while the menu is still fading in.
-    labels = {option.get_attribute("textContent") for option in login.find_elements(LISTBOX_OPTIONS)}
-    assert {"TEST", "Test Partner 1", "UNHCR"} <= labels
-    assert "Test Partner 2" not in labels
+    login.assert_exact_text("TEST\nTest Partner 1\nUNHCR", 'ul[role="listbox"]')
 
 
 def test_edit_partner_access(
@@ -107,17 +98,18 @@ def test_edit_partner_access(
     open_create_programme_partners_step(login, name="Test Program Partners")
     login.select_dropdown_option("partnerAccess", SELECTED_PARTNERS)
     choose_partner(login, "UNHCR")
-    login.assert_text("UNHCR", FIRST_PARTNER)
-    login.click(BUTTON_SAVE)
-    login.wait_for_text("Test Program Partners", PAGE_HEADER_TITLE)
-    login.assert_text(SELECTED_PARTNERS, PARTNER_ACCESS)
+    login.assert_exact_text("UNHCR", 'div[data-cy="select-partners[0].id"]')
+    login.click('button[data-cy="button-save"]')
+    login.wait_for_text("Test Program Partners", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(SELECTED_PARTNERS, label("Partner Access"))
     assert partner_names(login) == ["TEST", "Test Partner 1", "UNHCR"]
 
     login.click('button[data-cy="button-edit-program"]')
     login.click('li[data-cy="menu-item-edit-partners"]')
     login.select_dropdown_option("partnerAccess", ALL_PARTNERS)
-    login.click(BUTTON_SAVE)
+    login.click('button[data-cy="button-save"]')
 
-    login.assert_text(ALL_PARTNERS, PARTNER_ACCESS)
+    login.wait_for_text(ALL_PARTNERS, label("Partner Access"))
+    login.assert_exact_text(ALL_PARTNERS, label("Partner Access"))
     assert "/details/" in login.get_current_url()
     assert sorted(partner_names(login)) == ["TEST", "Test Partner 1", "UNHCR"]

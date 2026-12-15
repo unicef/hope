@@ -54,6 +54,9 @@ export const FormikDateField = ({
               htmlInput: {
                 'data-cy': `date-input-${field.name}`,
               },
+              formHelperText: {
+                'data-cy': `helper-text-${field.name}`,
+              } as Record<string, string>,
             },
           },
         }}

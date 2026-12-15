@@ -71,7 +71,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 |---|---|---:|---:|---|
 | 0+1 | docs, `tools/audit_new_selenium.py`; `auth`, `error_page`, `country_search`, `dashboard`, `activity_log`, `user_profile`, `navigation`, `managerial_console`, `accountability`, `filters` | 172 | 5 | 🟡 in review |
 | 2 | `people`, `programme_population` | 122 | 0 | 🟡 in review |
-| 3 | `program_details` | 149 | | ⬜ |
+| 3 | `program_details` | 149 | 0 | 🟡 in review |
 | 4 | `generic_import`, `registration_data_import` | 20 | | ⬜ |
 | 5 | `payment_verification` | 55 | | ⬜ |
 | 6 | `payment_module` part A (all files except B) | 96 | | ⬜ |
@@ -109,12 +109,17 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   The permission tests call `online_edit_factory(status=...)` per parametrized status; that is a fixture-provided
   builder, not a factory class.
 
-### PR 3: `program_details`
-- 117 `assert_text`.
-- Loops in tests: `test_create_program.py:90` (types the description one character at a time) and `:325` (selects ten
-  purposes).
-- `.MuiTablePagination-select`: `test_programme_users.py:20`.
-- Double lookups in `test_programme_cycles.py` (e.g. `:46`, `:209`).
+### PR 3: `program_details` (done)
+- Added `data-cy` hooks: `helper-text-<field name>` on the Formik text, date and select fields' error text,
+  `snackbar` on the global snackbar, and `activate-programme-to-create-cycle`. Use them for messages in the remaining modules instead of `wait_for_text`
+  without a selector.
+- API errors in the snackbar read `"<Field>: <message>"`, so the exact assert includes the field prefix.
+- Loops moved out of tests: `type_slowly` (the description textarea drops characters when the text is sent at once)
+  and `select_chip_options` in `program_details/conftest.py`.
+- `program_with_purpose` passes `payment_plan_purposes=[ba_purpose]` to `ProgramFactory`: without it the factory adds a
+  random purpose, which the old substring assert hid.
+- Helpers checked and kept: `fill_programme_create_required_fields` branches on its `fill_dates` argument, not on
+  test data; `add_time_series_field` loops over the given round names; `_programme` loops over cycles inside fixtures.
 
 ### PR 4: `generic_import` + `registration_data_import`
 - `registration_data_import` has no `assert_exact_text` yet.
