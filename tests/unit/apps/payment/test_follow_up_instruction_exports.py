@@ -13,11 +13,12 @@ from extras.test_utils.factories import (
     FileTempFactory,
     FinancialServiceProviderFactory,
     FinancialServiceProviderXlsxTemplateFactory,
+    FollowUpInstructionFactory,
     FspXlsxTemplatePerDeliveryMechanismFactory,
     HouseholdFactory,
     PaymentFactory,
     PaymentHouseholdSnapshotFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
     ProgramCycleFactory,
     ProgramFactory,
     UserFactory,
@@ -31,12 +32,39 @@ from hope.apps.payment.xlsx.xlsx_follow_up_instruction_base_export_service impor
 from hope.apps.payment.xlsx.xlsx_follow_up_instruction_delivery_export_service import (
     XlsxFollowUpInstructionDeliveryExportService,
 )
-from hope.apps.payment.xlsx.xlsx_payment_plan_delivery_export_service import (
-    XlsxPaymentPlanDeliveryExportService,
+from hope.apps.payment.xlsx.xlsx_payment_list_delivery_export_service import (
+    XlsxPaymentListDeliveryExportService,
 )
-from hope.models import FileTemp, FollowUpInstruction, Payment, PaymentPlan
+from hope.models import FileTemp, FollowUpInstruction, Payment, PaymentList
 
 pytestmark = pytest.mark.django_db
+
+# Account data in the shape Account.account_data gives it: the account's own fields, its number and its financial
+# institution. Both payments of the shared household are made to the same collector, so they carry the same account.
+SHARED_HOUSEHOLD_ACCOUNT_DATA = {
+    "number": "SHARED-ACC-001",
+    "financial_institution_name": "",
+    "financial_institution_pk": "",
+}
+SHARED_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH = {
+    "bank_branch": "SHARED-BRANCH",
+    **SHARED_HOUSEHOLD_ACCOUNT_DATA,
+}
+SECOND_HOUSEHOLD_BANK_BRANCH = "SECOND-BRANCH"
+SECOND_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH = {
+    "bank_branch": SECOND_HOUSEHOLD_BANK_BRANCH,
+    "number": "SECOND-ACC-002",
+    "financial_institution_name": "",
+    "financial_institution_pk": "",
+}
+# jsonb returns object keys shortest first.
+SAME_ACCOUNT_FIELDS_EXPORT_HEADERS = [
+    "household_id",
+    "number",
+    "bank_branch",
+    "financial_institution_pk",
+    "financial_institution_name",
+]
 
 
 @pytest.fixture
@@ -78,44 +106,45 @@ def fsp(delivery_mechanism):
 
 @pytest.fixture
 def instruction(user, program, business_area):
-    return FollowUpInstruction.objects.create(
+    return FollowUpInstructionFactory(
         business_area=business_area,
         program=program,
         created_by=user,
         background_action_status=FollowUpInstruction.BackgroundActionStatus.XLSX_EXPORTING,
+        exchange_rate=Decimal("1.00"),
+        dispersion_start_date=None,
+        dispersion_end_date=None,
     )
 
 
 @pytest.fixture
-def child_payment_plans(instruction, cycle, business_area, currency, delivery_mechanism, fsp):
-    plan_one = PaymentPlanFactory(
+def child_payment_lists(instruction, cycle, business_area, currency, delivery_mechanism, fsp):
+    plan_one = PaymentListFactory(
         program_cycle=cycle,
         business_area=business_area,
         currency=currency,
         delivery_mechanism=delivery_mechanism,
         financial_service_provider=fsp,
         follow_up_instruction=instruction,
-        plan_type=PaymentPlan.PlanType.FOLLOW_UP,
-        status=PaymentPlan.Status.ACCEPTED,
-        exchange_rate=Decimal("1.00"),
+        plan_type=PaymentList.PlanType.FOLLOW_UP,
+        status=PaymentList.Status.ACCEPTED,
     )
-    plan_two = PaymentPlanFactory(
+    plan_two = PaymentListFactory(
         program_cycle=cycle,
         business_area=business_area,
         currency=currency,
         delivery_mechanism=delivery_mechanism,
         financial_service_provider=fsp,
         follow_up_instruction=instruction,
-        plan_type=PaymentPlan.PlanType.FOLLOW_UP,
-        status=PaymentPlan.Status.ACCEPTED,
-        exchange_rate=Decimal("1.00"),
+        plan_type=PaymentList.PlanType.FOLLOW_UP,
+        status=PaymentList.Status.ACCEPTED,
     )
     return plan_one, plan_two
 
 
 @pytest.fixture
-def instruction_payments(child_payment_plans, fsp, delivery_mechanism, currency):
-    plan_one, plan_two = child_payment_plans
+def instruction_payments(child_payment_lists, fsp, delivery_mechanism, currency):
+    plan_one, plan_two = child_payment_lists
     shared_household = HouseholdFactory(business_area=plan_one.business_area, program=plan_one.program)
     payment_one = PaymentFactory(
         parent=plan_one,
@@ -193,17 +222,17 @@ def delivery_template(fsp, delivery_mechanism):
 
 
 @pytest.fixture
-def child_payment_plans_in_inactive_currency(child_payment_plans, currency_syp_deprecated):
-    PaymentPlan.objects.filter(pk__in=[plan.pk for plan in child_payment_plans]).update(
-        currency=currency_syp_deprecated
-    )
-    return child_payment_plans
+def child_payment_lists_in_inactive_currency(instruction, child_payment_lists, currency_syp_deprecated):
+    instruction.currency = currency_syp_deprecated
+    instruction.save(update_fields=["currency"])
+    return child_payment_lists
 
 
 @pytest.fixture
-def instruction_payments_in_redenominated_currency(instruction_payments, child_payment_plans, currency_syp):
-    """Plans and payments in the active SYP, whose vision_code (SYP01) differs from the ISO code FSPs understand."""
-    PaymentPlan.objects.filter(pk__in=[plan.pk for plan in child_payment_plans]).update(currency=currency_syp)
+def instruction_payments_in_redenominated_currency(instruction, instruction_payments, currency_syp):
+    """Instruction and payments in the active SYP: its vision_code (SYP01) differs from the ISO code FSPs understand."""
+    instruction.currency = currency_syp
+    instruction.save(update_fields=["currency"])
     Payment.objects.filter(pk__in=[payment.pk for payment in instruction_payments]).update(currency=currency_syp)
     return instruction_payments
 
@@ -222,6 +251,52 @@ def delivery_template_with_currency(fsp, delivery_mechanism):
         xlsx_template=template,
     )
     return template
+
+
+@pytest.fixture
+def account_delivery_template(fsp, delivery_mechanism):
+    template = FinancialServiceProviderXlsxTemplateFactory(
+        columns=["payment_id", "account_data"],
+        core_fields=[],
+        flex_fields=[],
+        document_types=[],
+    )
+    FspXlsxTemplatePerDeliveryMechanismFactory(
+        financial_service_provider=fsp,
+        delivery_mechanism=delivery_mechanism,
+        xlsx_template=template,
+    )
+    return template
+
+
+# The shared household is paid in both child plans, the second household only in the later one. Only the second
+# household's account has a bank_branch, so no payee of the representative (oldest) child plan holds that field.
+@pytest.fixture
+def instruction_payments_with_bank_branch_only_in_later_child_plan(instruction_payments):
+    payment_one, payment_two, payment_three = instruction_payments
+    for payment, account_data in (
+        (payment_one, SHARED_HOUSEHOLD_ACCOUNT_DATA),
+        (payment_two, SHARED_HOUSEHOLD_ACCOUNT_DATA),
+        (payment_three, SECOND_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH),
+    ):
+        snapshot = payment.household_snapshot
+        snapshot.snapshot_data["primary_collector"]["account_data"] = account_data
+        snapshot.save(update_fields=["snapshot_data"])
+    return instruction_payments
+
+
+@pytest.fixture
+def instruction_payments_with_same_account_fields(instruction_payments):
+    payment_one, payment_two, payment_three = instruction_payments
+    for payment, account_data in (
+        (payment_one, SHARED_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH),
+        (payment_two, SHARED_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH),
+        (payment_three, SECOND_HOUSEHOLD_ACCOUNT_DATA_WITH_BANK_BRANCH),
+    ):
+        snapshot = payment.household_snapshot
+        snapshot.snapshot_data["primary_collector"]["account_data"] = account_data
+        snapshot.save(update_fields=["snapshot_data"])
+    return instruction_payments
 
 
 def _load_exported_workbook(instruction: FollowUpInstruction) -> openpyxl.Workbook:
@@ -281,9 +356,38 @@ def test_delivery_export_includes_fsp_extra_field_from_later_child_plan(
     assert rows[payment_from_later_plan.household.unicef_id]["later_child_reference"] == "FSP-LATER-001"
 
 
+def test_delivery_export_includes_account_field_held_only_by_a_payee_of_a_later_child_plan(
+    instruction,
+    instruction_payments_with_bank_branch_only_in_later_child_plan,
+    account_delivery_template,
+    django_assert_num_queries,
+):
+    payment_from_later_plan = instruction_payments_with_bank_branch_only_in_later_child_plan[2]
+
+    with django_assert_num_queries(14):
+        workbook = XlsxFollowUpInstructionDeliveryExportService(instruction).generate_workbook()
+
+    headers = next(workbook.active.values)
+    rows = _rows_by_household(workbook.active)
+    assert "bank_branch" in headers
+    assert rows[payment_from_later_plan.household.unicef_id]["bank_branch"] == SECOND_HOUSEHOLD_BANK_BRANCH
+
+
+def test_delivery_export_account_columns_when_every_payee_has_the_same_account_fields(
+    instruction,
+    instruction_payments_with_same_account_fields,
+    account_delivery_template,
+    django_assert_num_queries,
+):
+    with django_assert_num_queries(14):
+        workbook = XlsxFollowUpInstructionDeliveryExportService(instruction).generate_workbook()
+
+    assert list(next(workbook.active.values)) == SAME_ACCOUNT_FIELDS_EXPORT_HEADERS
+
+
 def test_delivery_export_refuses_instruction_in_inactive_currency(
     instruction,
-    child_payment_plans_in_inactive_currency,
+    child_payment_lists_in_inactive_currency,
     delivery_template,
 ):
     with pytest.raises(ValueError, match=r"currency SYP - Syrian Pound \(old\) is inactive"):
@@ -311,12 +415,12 @@ class _MinimalExportService(XlsxFollowUpInstructionBaseExportService):
         return {}
 
 
-def test_get_representative_payment_plan_raises_when_no_child_plans(instruction: Any) -> None:
-    with pytest.raises(ValueError, match="Follow Up Instruction has no child Payment Plans."):
+def test_get_representative_payment_list_raises_when_no_child_plans(instruction: Any) -> None:
+    with pytest.raises(ValueError, match="Follow Up Instruction has no child Payment Lists."):
         _MinimalExportService(instruction)
 
 
-def test_prepare_headers_removes_household_unicef_id(instruction: Any, child_payment_plans: Any) -> None:
+def test_prepare_headers_removes_household_unicef_id(instruction: Any, child_payment_lists: Any) -> None:
     class _ServiceWithUnicefId(_MinimalExportService):
         def get_source_headers(self) -> list[str]:
             return ["household_unicef_id", "entitlement_quantity"]
@@ -386,7 +490,7 @@ def test_merge_rows_keeps_existing_non_summable_field_when_already_set() -> None
 
 def test_save_xlsx_file_removes_existing_export_file(
     instruction: Any,
-    child_payment_plans: Any,
+    child_payment_lists: Any,
     user: Any,
 ) -> None:
     old_file = FileTempFactory()
@@ -410,7 +514,7 @@ def test_save_xlsx_file_removes_existing_export_file(
 def test_delivery_export_marks_xlsx_export_error_on_exception(
     mock_save_xlsx_file: Mock,
     instruction,
-    child_payment_plans,
+    child_payment_lists,
     delivery_template,
     user,
 ) -> None:
@@ -424,28 +528,27 @@ def test_delivery_export_marks_xlsx_export_error_on_exception(
     assert instruction.background_action_status == FollowUpInstruction.BackgroundActionStatus.XLSX_EXPORT_ERROR
 
 
-def test_get_source_headers_raises_when_child_plan_has_no_fsp(instruction, child_payment_plans) -> None:
-    plan, _ = child_payment_plans
-    plan.financial_service_provider = None
-    plan.save(update_fields=["financial_service_provider"])
+def test_get_source_headers_raises_when_child_plan_has_no_fsp(instruction, child_payment_lists) -> None:
+    instruction.financial_service_provider = None
+    instruction.save(update_fields=["financial_service_provider"])
 
     with pytest.raises(
-        ValueError, match="Child Payment Plans must define Financial Service Provider and Delivery Mechanism."
+        ValueError, match="Child Payment Lists must define Financial Service Provider and Delivery Mechanism."
     ):
         XlsxFollowUpInstructionDeliveryExportService(instruction)
 
 
-def test_get_source_headers_raises_when_fsp_xlsx_template_not_found(instruction, child_payment_plans) -> None:
-    with patch.object(XlsxPaymentPlanDeliveryExportService, "get_template", return_value=None):
-        with pytest.raises(ValueError, match="FSP XLSX template not found for child Payment Plan delivery export."):
+def test_get_source_headers_raises_when_fsp_xlsx_template_not_found(instruction, child_payment_lists) -> None:
+    with patch.object(XlsxPaymentListDeliveryExportService, "get_template", return_value=None):
+        with pytest.raises(ValueError, match="FSP XLSX template not found for child Payment List delivery export."):
             XlsxFollowUpInstructionDeliveryExportService(instruction)
 
 
 def test_get_payment_row_data_raises_when_service_not_initialized(
-    instruction, child_payment_plans, delivery_template
+    instruction, child_payment_lists, delivery_template
 ) -> None:
     service = XlsxFollowUpInstructionDeliveryExportService(instruction)
-    service.payment_plan_delivery_export_service = None
+    service.payment_list_delivery_export_service = None
 
-    with pytest.raises(ValueError, match="Payment Plan delivery export service is not initialized."):
+    with pytest.raises(ValueError, match="Payment List delivery export service is not initialized."):
         service.get_payment_row_data(Mock())

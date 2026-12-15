@@ -3,6 +3,7 @@ import pytest
 from extras.test_utils.factories import (
     ApprovalProcessFactory,
     CurrencyFactory,
+    PaymentListFactory,
     PaymentPlanFactory,
     ProgramFactory,
 )
@@ -33,6 +34,7 @@ COLUMN_FIELD_RELEASED = 'td[data-cy="column-field-released"]'
 PLANS_IDS = 'span[data-cy="plans-ids"]'
 BUTTON_SAVE = 'button[data-cy="button-save"]'
 DIALOG = 'div[role="dialog"]'
+AUTHORIZATION_SUMMARY = 'div[aria-labelledby="bulk-authorization-summary-title"]'
 
 PROGRAM_NAME = "Managerial Console Programme"
 OTHER_PROGRAM_NAME = "Other Programme"
@@ -41,12 +43,16 @@ APPROVE_COMMENT = "Approved from the managerial console"
 
 def _payment_plan(program: Program, status: PaymentPlan.Status, **kwargs) -> PaymentPlan:
     payment_plan = PaymentPlanFactory(
-        business_area=program.business_area,
-        program_cycle=program.cycles.first(),
+        cycle=program.cycles.first(),
         status=status,
-        plan_type=PaymentPlan.PlanType.REGULAR,
         currency=CurrencyFactory(code="USD", name="United States Dollar"),
         **kwargs,
+    )
+    PaymentListFactory(
+        business_area=program.business_area,
+        program_cycle=payment_plan.cycle,
+        payment_plan=payment_plan,
+        status=status,
     )
     ApprovalProcessFactory(payment_plan=payment_plan)
     return payment_plan
@@ -143,7 +149,13 @@ def test_managerial_console_approve_authorize_and_release_payment_plan(
     login.assert_element_not_visible(f'td:contains("{other_plan_in_authorization.unicef_id}")')
     login.check_checkbox(SELECT_ALL_AUTHORIZATION)
     login.click(AUTHORIZE_BUTTON)
-    save_dialog(login, payment_plan)
+    login.assert_exact_text(payment_plan.unicef_id, PLANS_IDS)
+    login.click(BUTTON_SAVE)
+    # Authorizing checks the UN exchange rate of every plan and reports the outcome before the lists refresh.
+    login.wait_for_text("Bulk authorization completed", AUTHORIZATION_SUMMARY)
+    login.assert_text(payment_plan.unicef_id, AUTHORIZATION_SUMMARY)
+    login.click(f"{AUTHORIZATION_SUMMARY} button")
+    login.wait_for_element_absent(DIALOG)
 
     login.assert_element(f'{COLUMN_FIELD_RELEASE}:contains("{payment_plan.unicef_id}")')
     filter_by_program(login, PROGRAM_SELECT_RELEASE, PROGRAM_NAME)

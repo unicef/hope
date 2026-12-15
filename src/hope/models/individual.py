@@ -156,7 +156,6 @@ class Individual(
             "deduplication_batch_status",
             "deduplication_golden_record_results",
             "deduplication_batch_results",
-            "imported_individual_id",
             "sanction_list_possible_match",
             "sanction_list_confirmed_match",
             "sanction_list_last_check",
@@ -426,7 +425,6 @@ class Individual(
     biometric_deduplication_batch_results = JSONField(
         default=list, blank=True, help_text="Deduplication batch results [sys]"
     )
-    imported_individual_id = models.UUIDField(null=True, blank=True, help_text="Imported individual ID [sys]")
     sanction_list_possible_match = models.BooleanField(default=False, help_text="Sanction list possible match [sys]")
     sanction_list_confirmed_match = models.BooleanField(default=False, help_text="Sanction list confirmed match [sys]")
     # TODO: detail_id is deprecated, will be removed soon. It was replaced with originating_id
@@ -460,9 +458,6 @@ class Individual(
         db_collation="und-ci-det",
     )
     age_at_registration = models.PositiveSmallIntegerField(null=True, blank=True, help_text="Age at registration [sys]")
-    origin_unicef_id = models.CharField(max_length=100, blank=True, null=True, help_text="Original unicef_id [sys]")
-    is_migration_handled = models.BooleanField(default=False, help_text="Migration status [sys]")
-    migrated_at = models.DateTimeField(null=True, blank=True, help_text="Migrated at [sys]")
     identification_key = models.CharField(
         null=True,
         blank=True,
