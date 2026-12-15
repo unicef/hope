@@ -39,7 +39,7 @@ class DeduplicationEngineAPI(BaseAPI):
 
     class Endpoints:
         GET_RDI_BIOMETRIC_FINDINGS = "deduplication_sets/{rdi_country_workspace_id}/biometric_findings/"
-        GET_RDI_BIOGRAPHIC_FINDINGS = "deduplication_sets/{rdi_country_workspace_id}/biographic_findings/"
+        GET_RDI_BIOGRAPHIC_FINDINGS = "api/biographic/datasets/{dataset_id}/findings/"
 
     @staticmethod
     def _create_get_rdi_findings_params(
@@ -74,18 +74,12 @@ class DeduplicationEngineAPI(BaseAPI):
         )
         return self._get_paginated(url, params=params)
 
-    def get_rdi_biographic_findings(
-        self,
-        rdi_country_workspace_id: str,
-        *,
-        updated_after: str | None = None,
-        updated_before: str | None = None,
-    ) -> list[dict]:
-        url = self.get_url(
-            self.Endpoints.GET_RDI_BIOGRAPHIC_FINDINGS.format(rdi_country_workspace_id=rdi_country_workspace_id)
+    def get_rdi_biographic_findings(self, dataset_id: str) -> list[dict]:
+        """Return the findings of the biographic dataset Country Workspace created for the RDI.
+
+        Each match is listed once from each side: `reference_pk` and `matched_reference_pk` are
+        `country_workspace_id`s.
+        """
+        return self._get_paginated(
+            self.get_url(self.Endpoints.GET_RDI_BIOGRAPHIC_FINDINGS.format(dataset_id=dataset_id))
         )
-        params = self._create_get_rdi_findings_params(
-            updated_after=updated_after,
-            updated_before=updated_before,
-        )
-        return self._get_paginated(url, params=params)
