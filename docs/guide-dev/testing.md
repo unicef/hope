@@ -117,11 +117,15 @@ e2e).
 ### E2E selectors
 
 - Don't use xpath.
+- Assert displayed values with `assert_exact_text` on a selector that holds only the value (not a container that also
+  holds a label). Use `assert_text` (substring) only for long prose, and `wait_for_text` only to wait.
 - Don't use `sleep` in tests.
 - Remove constants, move selectors directly to the tests.
 - Don't search twice for the object. Save it somewhere instead.
-- Prefer to use input `name` (less expensive identifier) instead of `data-cy`.
+- Prefer to use input `name` (less expensive identifier) instead of `data-cy` in new code. Existing `data-cy`
+  input selectors in `tests/e2e/new_selenium` are fine and don't need rewriting.
 - Don't use CSS classes for identifying an object. Use them only if there is no `id`/`name`.
+- Full e2e rules and a checker script: `tests/e2e/SELENIUM_E2E_PATTERNS.md`.
 
 ## Test infrastructure
 

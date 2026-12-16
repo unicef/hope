@@ -42,14 +42,14 @@ grep -rhE '^\s*def test_' tests/e2e --include='test_*.py' --exclude-dir=new_sele
 | 14 | `filters` | 4 | 4 | ✅ |
 | 15 | `payment_verification` | 10 | 10 | ✅ |
 | 16 | `payment_module` | 9 | 9 | ✅ |
-| 17 | `targeting` | 21 | 0 | ⬜ |
+| 17 | `targeting` | 21 | 21 | ✅ |
 | 18 | `grievance/feedback` | 12 | 12 | ✅ |
-| 19 | `grievance/grievance_dashboard` | 2 | 0 | ⬜ |
-| 20 | `grievance/grievance_tickets` | 25 | 9 | 🟡 |
+| 19 | `grievance/grievance_dashboard` | 2 | 2 | ✅ |
+| 20 | `grievance/grievance_tickets` | 25 | 25 | ✅ |
 | 21 | Old infra cleanup | – | – | ⬜ |
-| | **Total** | **152** | **113** | **74 %** |
+| | **Total** | **152** | **152** | **100 %** |
 
-`[███████████████░░░░░] 113 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
+`[████████████████████] 152 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
 
 The new suite already has 46 test files and ~250 test functions. These do not count toward the 152.
 
@@ -207,28 +207,28 @@ Already in new suite: lifecycle, entitlement, top-up, group, details, close, fol
 
 ### 17. `targeting/test_targeting.py` (21) → `new_selenium/targeting/`
 Already in new suite: target population, criteria, list, permissions, status flow, vulnerability score, social-worker exclusions.
-- [ ] test_smoke_targeting_page → COVERED `test_tp_list.py` / `test_tp_list_shows_group_header_row`
-- [ ] test_smoke_targeting_create_use_filters → COVERED `test_tp_criteria.py`
-- [ ] test_smoke_targeting_create_use_ids → NEW `test_tp_by_ids.py`
-- [ ] test_smoke_targeting_details_page → COVERED `test_tp_details_shows_group_and_purpose`
-- [ ] test_create_targeting_for_people → NEW `test_tp_criteria.py` (social worker programme)
-- [ ] test_create_targeting_for_normal_program → COVERED `test_household_size_rule_targets_only_matching_households`
-- [ ] test_create_targeting_with_pdu_string_criteria → NEW `test_tp_pdu_criteria.py`, parametrize string / bool / decimal / date / null
-- [ ] test_create_targeting_with_pdu_bool_criteria → NEW (param)
-- [ ] test_create_targeting_with_pdu_decimal_criteria → NEW (param)
-- [ ] test_create_targeting_with_pdu_date_criteria → NEW (param)
-- [ ] test_create_targeting_with_pdu_null_criteria → NEW (param)
-- [ ] test_create_targeting_for_people_with_pdu → NEW `test_tp_pdu_criteria.py`
-- [ ] test_targeting_create_use_ids_hh → NEW `test_tp_by_ids.py`, parametrize household / individual
-- [ ] test_targeting_create_use_ids_individual → NEW (param)
-- [ ] test_copy_targeting → COVERED `test_duplicate_tp_with_group_and_purpose` / `test_duplicate_locked_tp_creates_open_copy`
-- [ ] test_edit_targeting → COVERED `test_edit_tp_shows_group_and_purpose`
-- [ ] test_exclude_households_with_sanction_screen_flag → NEW `test_tp_criteria.py` (next to the adjudication flag test)
-- [ ] test_targeting_info_button → NEW `test_target_population.py`
-- [ ] test_targeting_and_labels → NEW `test_tp_criteria.py`
-- [ ] test_targeting_parametrized_rules_filters → NEW `test_tp_criteria.py` (keep the parametrize)
-- [ ] test_targeting_parametrized_rules_filters_and_or → COVERED `test_or_criteria_target_households_matching_either_rule` (add missing cases)
-- [ ] Delete `page_object/targeting/`
+- [x] test_smoke_targeting_page → COVERED `test_target_population.py::test_tp_list_shows_group_header_row` (extended with the page title, the CREATE NEW button, the column labels in order and the row count)
+- [x] test_smoke_targeting_create_use_filters → COVERED `test_tp_criteria.py::test_household_size_rule_targets_only_matching_households` (extended with the page title, the SAVE button and the household / individual rule buttons)
+- [x] test_smoke_targeting_create_use_ids → COVERED `test_tp_by_ids.py::test_create_tp_by_ids` (asserts both ID inputs)
+- [x] test_smoke_targeting_details_page → NEW `test_target_population.py::test_tp_details_shows_summary` (counts come from factory households of known sex and age)
+- [x] test_create_targeting_for_people → NEW `test_tp_criteria.py::test_disability_rule_targets_matching_people`
+- [x] test_create_targeting_for_normal_program → NEW `test_tp_criteria.py::test_residence_status_rule_targets_refugee_households` (single-choice rule, not covered by the household-size test)
+- [x] test_create_targeting_with_pdu_string_criteria → NEW `test_tp_pdu_criteria.py::test_pdu_rule_targets_matching_household[string]`
+- [x] test_create_targeting_with_pdu_bool_criteria → NEW `…[bool]` + `test_edit_pdu_rule_retargets[bool]`
+- [x] test_create_targeting_with_pdu_decimal_criteria → NEW `…[decimal]` + `test_edit_pdu_rule_retargets[decimal]`
+- [x] test_create_targeting_with_pdu_date_criteria → NEW `…[date]`
+- [x] test_create_targeting_with_pdu_null_criteria → NEW `…[null]`
+- [x] test_create_targeting_for_people_with_pdu → NEW `test_tp_pdu_criteria.py::test_people_pdu_rule_targets_matching_person`
+- [x] test_targeting_create_use_ids_hh → NEW `test_tp_by_ids.py::test_create_tp_by_ids[household]`
+- [x] test_targeting_create_use_ids_individual → NEW `…[individual]`
+- [x] test_copy_targeting → COVERED `test_target_population.py::test_duplicate_tp_with_group_and_purpose` (now duplicates a built target population and checks the status, programme and counts of the copy)
+- [x] test_edit_targeting → NEW `test_target_population.py::test_edit_tp_criteria_and_name` (the added rule narrows the targeted households; the old one only checked the text)
+- [x] test_exclude_households_with_sanction_screen_flag → NEW `test_tp_criteria.py::test_exclude_sanction_list_flag_is_saved[programme-population|people]`
+- [x] test_targeting_info_button → NEW `test_target_population.py::test_targeting_info_dialog_shows_tabs`
+- [x] test_targeting_and_labels → NEW `test_tp_list.py::test_tp_list_sorting[<column>]` (ascending and descending for each of the 6 columns)
+- [x] test_targeting_parametrized_rules_filters → COVERED by `test_exclude_active_adjudication_ticket_flag_drops_household` (adjudication flag) and `test_criteria_combines_and_or_rules` ("Females Age 0 - 5" range). The old "0 - 11" came from typing "1" twice and is not kept
+- [x] test_targeting_parametrized_rules_filters_and_or → NEW `test_tp_criteria.py::test_criteria_combines_and_or_rules` (the existing OR test only has two household-size criteria)
+- [x] Delete `page_object/targeting/` and the `page_targeting` / `page_targeting_create` / `page_targeting_details` fixtures
 
 ### 18. `grievance/feedback/test_feedback.py` (12) → `new_selenium/grievance/test_feedback.py`
 - [x] test_check_feedback_page → NEW `test_feedback_list_shows_feedbacks` (also checks the rows of two factory feedbacks)
@@ -246,8 +246,9 @@ Already in new suite: target population, criteria, list, permissions, status flo
 - [x] Delete `page_object/grievance/feedback.py`, `new_feedback.py`, `details_feedback_page.py`, `page_object/programme_details/` and the `page_feedback` / `page_feedback_details` / `page_new_feedback` / `page_programme_details` fixtures
 
 ### 19. `grievance/grievance_dashboard/test_grievance_dashboard.py` (2) → `new_selenium/grievance/test_grievance_dashboard.py`
-- [ ] test_smoke_grievance_dashboard → NEW
-- [ ] test_grievance_dashboard_happy_path → NEW (numbers come from factory tickets)
+- [x] test_smoke_grievance_dashboard → NEW `test_grievance_dashboard_shows_ticket_counts_and_resolution` (7 factory tickets instead of 100, with the same user/system and open/closed split and a non-integer average; dates set with `update()` instead of switching off `auto_now`)
+- [x] test_grievance_dashboard_happy_path → NEW `test_closing_ticket_updates_dashboard` (opens the ticket by its ID instead of the first row, and checks the ticket is closed in the DB)
+- [x] Delete `page_object/grievance/grievance_dashboard.py` and the `page_grievance_dashboard` fixture
 
 ### 20. `grievance/grievance_tickets/test_e2e_grievance_tickets.py` (25) → `new_selenium/grievance/`
 Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`, `test_needs_adjudication_management.py`, `test_household_data_update_admin_area.py`, `test_latin_names_data_change.py`. Split into 3 PRs: (1) list/details, (2) create (incl. the three tests that go through the new-ticket wizard: linked ticket, documentation, identity verification), (3) process.
@@ -256,27 +257,28 @@ Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`
 - [x] test_check_grievance_tickets_details_page → NEW `test_ticket_details.py::test_referral_details[all-programmes]`
 - [x] test_check_grievance_tickets_details_page_normal_program → NEW `…[programme]`
 - [x] test_check_grievance_tickets_details_page_social_worker_program → NEW `test_ticket_details.py::test_ticket_details_in_social_worker_programme`
-- [ ] test_grievance_tickets_create_new_tickets → NEW `test_grievance_tickets.py` (extend the parametrize next to referral)
-- [ ] test_grievance_tickets_create_new_tickets_social_program → NEW (param)
-- [ ] test_grievance_tickets_create_new_ticket_data_change_add_individual_all_fields → NEW `test_data_change_tickets.py`
-- [ ] test_grievance_tickets_create_new_ticket_data_change_add_individual_mandatory_fields → NEW `test_data_change_tickets.py` (check overlap with `test_latin_names_data_change.py`)
-- [ ] test_hh_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py` (keep the parametrize)
-- [ ] test_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py` (keep the parametrize)
-- [ ] test_grievance_tickets_create_new_tickets_grievance_complaint_partner_related_complaint → NEW `test_grievance_tickets.py`, parametrize partner / payment complaint
-- [ ] test_grievance_tickets_create_new_tickets_grievance_complaint_payment_related_complaint → NEW (param)
-- [ ] test_grievance_tickets_look_up_linked_ticket → NEW (part 2: create) `test_grievance_tickets.py`
-- [ ] test_grievance_tickets_add_documentation → NEW (part 2: create) `test_grievance_tickets.py`
-- [ ] test_grievance_tickets_check_identity_verification → NEW (part 2: create) `test_data_change_tickets.py`
+- [x] test_grievance_tickets_create_new_tickets → NEW `test_grievance_tickets.py::test_create_new_ticket[<category>-<issue type>]` (also checks the programme, the author and the submission channel)
+- [x] test_grievance_tickets_create_new_tickets_social_program → NEW `test_grievance_tickets.py::test_social_worker_programme_disables_household_data_change_types` (its own test: it checks the issue type list, not a created ticket; asserts the options in the order shown)
+- [x] test_grievance_tickets_create_new_ticket_data_change_add_individual_all_fields → NEW `test_data_change_tickets.py::test_add_member_with_all_fields` (also checks the entered member data on the details page and in the ticket)
+- [x] test_grievance_tickets_create_new_ticket_data_change_add_individual_mandatory_fields → NEW `test_data_change_tickets.py::test_add_member_with_mandatory_fields` (`test_latin_names_data_change.py` covers the Latin name validation and approval only)
+- [x] test_hh_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py::test_group_data_update_lists_requested_change` (the parametrize had one case, so it is dropped; checks the field, current and new value cells)
+- [x] test_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py::test_member_data_update_lists_requested_changes` (one case, parametrize dropped)
+- [x] test_grievance_tickets_create_new_tickets_grievance_complaint_partner_related_complaint → NEW `test_grievance_tickets.py::test_create_partner_related_complaint` (not parametrized with the payment complaint: different steps and assertions)
+- [x] test_grievance_tickets_create_new_tickets_grievance_complaint_payment_related_complaint → NEW `test_grievance_tickets.py::test_create_payment_related_complaint`
+- [x] test_grievance_tickets_look_up_linked_ticket → NEW `test_grievance_tickets.py::test_create_ticket_with_linked_ticket`
+- [x] test_grievance_tickets_add_documentation → NEW `test_grievance_tickets.py::test_create_ticket_with_supporting_document`
+- [x] test_grievance_tickets_check_identity_verification → NEW `test_data_change_tickets.py::test_identity_verification_shows_household_and_member_data` (exact values; the phone number is not checked, the birth date is checked instead of a `-` substring)
 - [x] test_grievance_tickets_edit_tickets_from_main_grievance_page → NEW `test_ticket_list.py::test_bulk_action_updates_selected_tickets[assign|set-priority|set-urgency]` (`test_my_tasks.py::test_bulk_assign_*` covers the My Tasks page, not this list)
-- [ ] test_grievance_tickets_process_tickets → NEW `test_ticket_processing.py`
+- [x] test_grievance_tickets_process_tickets → NEW `test_ticket_processing.py::test_approved_group_data_update_updates_household` (the old final check matched the "0 - 5" label of the KAB row; the updated count is not shown on the household page, so the test checks it in the DB)
 - [x] test_grievance_tickets_add_note → NEW `test_ticket_details.py::test_add_note_shows_author_date_and_text`
 - [x] test_grievance_tickets_activity_log → NEW `test_ticket_details.py::test_activity_log_shows_status_change`
 - [x] test_grievance_tickets_go_to_admin_panel_button → NEW `test_ticket_details.py::test_admin_button_opens_ticket_in_admin_panel`
-- [ ] test_grievance_tickets_needs_adjudication → COVERED `test_needs_adjudication_management.py`, if the ticket-details NA flow is covered; otherwise NEW `test_ticket_processing.py`
-- [ ] test_grievance_tickets_create_new_error → NEW `test_grievance_tickets.py`
-- [ ] test_grievance_tickets_individual_data_update_with_photo → NEW `test_data_change_tickets.py`, parametrize update / add (uses `helpers/document_example.png`)
-- [ ] test_grievance_tickets_add_individual_with_photo → NEW (param)
-- [ ] Delete `page_object/grievance/` and what is left of `page_object/programme_population/` with the `page_households*` / `page_individuals` fixtures
+- [x] test_grievance_tickets_needs_adjudication → NEW `test_ticket_processing.py::test_needs_adjudication_decisions_on_ticket_details` (`test_needs_adjudication_management.py` covers the NA Tickets Management page, not the ticket details table)
+- [x] test_grievance_tickets_create_new_error → NEW `test_grievance_tickets.py::test_next_is_disabled_until_category_is_selected`
+- [x] test_grievance_tickets_individual_data_update_with_photo → NEW `test_data_change_tickets.py::test_member_data_update_with_photo` (not parametrized with adding a member: the forms differ)
+- [x] test_grievance_tickets_add_individual_with_photo → NEW `test_data_change_tickets.py::test_add_member_with_photo`
+- [x] Delete `page_object/grievance/new_ticket.py`, `page_object/programme_population/` and the `page_grievance_new_ticket` / `page_households*` / `page_individuals` fixtures.
+- [x] Delete the rest of `page_object/grievance/` (`details_grievance_page.py`, `grievance_tickets.py`) and the `page_grievance_tickets` / `page_grievance_details_page` fixtures
 
 ### 21. Old infrastructure cleanup (after the counter reaches 152/152)
 - [ ] Delete `tests/e2e/page_object/` (incl. `base_components.py`), `tests/e2e/helpers/helper.py`, `helpers/fixtures.py`, `helpers/date_time_format.py` if unused, `tools/tag_name_finder.py`

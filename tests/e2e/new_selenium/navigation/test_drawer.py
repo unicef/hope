@@ -66,7 +66,7 @@ def test_programme_drawer_order(
 
     login.open(programme_url(program))
 
-    login.assert_text(program.name, 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(program.name, 'h5[data-cy="page-header-title"]')
     expected_menu_items = [
         "Country Dashboard",
         "Registration Data Import",
@@ -86,7 +86,7 @@ def test_programme_drawer_order(
 def test_all_programmes_drawer_order(business_area: BusinessArea, login: HopeTestBrowser) -> None:
     login.open(f"/{business_area.slug}/programs/all/list")
 
-    login.assert_text("Programme Management", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text("Programme Management", 'h5[data-cy="page-header-title"]')
     expected_menu_items = [
         "Country Dashboard",
         "Programmes",
@@ -106,14 +106,14 @@ def test_inactive_programme_shows_inactive_subheader(
 
     login.open(programme_url(program))
 
-    login.assert_text(program.name, 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(program.name, 'h5[data-cy="page-header-title"]')
     login.assert_exact_text("Programme Inactive", 'div[data-cy="program-inactive-subheader"]')
 
 
 def test_active_programme_has_no_inactive_subheader(normal_program: Program, login: HopeTestBrowser) -> None:
     login.open(programme_url(normal_program))
 
-    login.assert_text(normal_program.name, 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(normal_program.name, 'h5[data-cy="page-header-title"]')
     expected_menu_items = [
         "Country Dashboard",
         "Registration Data Import",
@@ -139,8 +139,8 @@ def test_global_program_filter_switches_to_inactive_programme(
 
     login.select_global_program(program.name)
 
-    login.assert_text(program.name, 'h5[data-cy="page-header-title"]')
-    login.assert_text(program.name, 'button[data-cy="global-program-filter"]')
+    login.assert_exact_text(program.name, 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(program.name, 'button[data-cy="global-program-filter"]')
     login.assert_exact_text("Programme Inactive", 'div[data-cy="program-inactive-subheader"]')
 
 
@@ -148,7 +148,7 @@ def test_global_program_filter_switches_between_active_and_all_programmes(
     normal_program: Program, login: HopeTestBrowser
 ) -> None:
     login.select_global_program(normal_program.name)
-    login.assert_text(normal_program.name, 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(normal_program.name, 'h5[data-cy="page-header-title"]')
     programme_menu_items = [
         "Country Dashboard",
         "Registration Data Import",
@@ -167,7 +167,7 @@ def test_global_program_filter_switches_between_active_and_all_programmes(
 
     login.select_global_program("All Programmes")
 
-    login.assert_text("Programme Management", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text("Programme Management", 'h5[data-cy="page-header-title"]')
     all_programmes_menu_items = [
         "Country Dashboard",
         "Programmes",

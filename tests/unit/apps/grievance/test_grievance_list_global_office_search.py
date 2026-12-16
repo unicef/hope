@@ -34,7 +34,7 @@ from extras.test_utils.factories.grievance import (
 from extras.test_utils.factories.household import PendingIndividualFactory
 from extras.test_utils.factories.payment import (
     PaymentFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
     PaymentVerificationFactory,
     PaymentVerificationPlanFactory,
     PaymentVerificationSummaryFactory,
@@ -199,12 +199,12 @@ def tickets(
     data = households_and_individuals
 
     program_cycle = program.cycles.first()
-    payment_plan = PaymentPlanFactory(
+    payment_list = PaymentListFactory(
         business_area=afghanistan,
         program_cycle=program_cycle,
     )
     payment = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=data["household1"],
         head_of_household=data["individuals1"][0],
         program=program,
@@ -297,20 +297,20 @@ def tickets(
     )
     system_flagging_ticket.programs.add(program)
 
-    payment_plan2 = PaymentPlanFactory(
+    payment_list2 = PaymentListFactory(
         business_area=afghanistan,
         program_cycle=program_cycle,
     )
     payment2 = PaymentFactory(
-        parent=payment_plan2,
+        parent=payment_list2,
         household=data["household5"],
         head_of_household=data["individuals5"][0],
         program=program,
         collector=data["individuals5"][0],
     )
-    PaymentVerificationSummaryFactory(payment_plan=payment_plan2)
+    PaymentVerificationSummaryFactory(payment_list=payment_list2)
     payment_verification_plan = PaymentVerificationPlanFactory(
-        payment_plan=payment_plan2,
+        payment_list=payment_list2,
     )
     payment_verification = PaymentVerificationFactory(
         payment=payment2,
@@ -1148,17 +1148,17 @@ def complaint_ticket_of_other_individual(
 def payment_verification_details_of_searched_individual(
     afghanistan: BusinessArea, id_search_program: Program, searched_individual: Individual
 ) -> TicketPaymentVerificationDetails:
-    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
-    PaymentVerificationSummaryFactory(payment_plan=payment_plan)
+    payment_list = PaymentListFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    PaymentVerificationSummaryFactory(payment_list=payment_list)
     payment = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=searched_individual.household,
         head_of_household=searched_individual,
         collector=searched_individual,
         program=id_search_program,
     )
     verification = PaymentVerificationFactory(
-        payment=payment, payment_verification_plan=PaymentVerificationPlanFactory(payment_plan=payment_plan)
+        payment=payment, payment_verification_plan=PaymentVerificationPlanFactory(payment_list=payment_list)
     )
     return TicketPaymentVerificationDetailsFactory(payment_verification=verification, ticket__business_area=afghanistan)
 
@@ -1307,10 +1307,10 @@ def payment_verification_ticket_with_removed_payment(
 ) -> GrievanceTicket:
     household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
     head = IndividualFactory(household=household, unicef_id="IND-99-0000.0004")
-    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
-    PaymentVerificationSummaryFactory(payment_plan=payment_plan)
+    payment_list = PaymentListFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    PaymentVerificationSummaryFactory(payment_list=payment_list)
     payment = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=household,
         head_of_household=head,
         collector=head,
@@ -1318,7 +1318,7 @@ def payment_verification_ticket_with_removed_payment(
         is_removed=True,
     )
     verification = PaymentVerificationFactory(
-        payment=payment, payment_verification_plan=PaymentVerificationPlanFactory(payment_plan=payment_plan)
+        payment=payment, payment_verification_plan=PaymentVerificationPlanFactory(payment_list=payment_list)
     )
     ticket = TicketPaymentVerificationDetailsFactory(
         payment_verification=verification, ticket__business_area=afghanistan
@@ -1624,11 +1624,11 @@ def complaint_ticket_of_other_household(afghanistan: BusinessArea, id_search_pro
 def payment_verification_details_of_searched_household(
     afghanistan: BusinessArea, id_search_program: Program, searched_household: Household
 ) -> TicketPaymentVerificationDetails:
-    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
-    PaymentVerificationSummaryFactory(payment_plan=payment_plan)
-    payment = PaymentFactory(parent=payment_plan, household=searched_household, program=id_search_program)
+    payment_list = PaymentListFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    PaymentVerificationSummaryFactory(payment_list=payment_list)
+    payment = PaymentFactory(parent=payment_list, household=searched_household, program=id_search_program)
     verification = PaymentVerificationFactory(
-        payment=payment, payment_verification_plan=PaymentVerificationPlanFactory(payment_plan=payment_plan)
+        payment=payment, payment_verification_plan=PaymentVerificationPlanFactory(payment_list=payment_list)
     )
     return TicketPaymentVerificationDetailsFactory(payment_verification=verification, ticket__business_area=afghanistan)
 
@@ -1728,8 +1728,8 @@ def complaint_ticket_of_removed_household(afghanistan: BusinessArea, id_search_p
 
 @pytest.fixture
 def searched_payment(afghanistan: BusinessArea, id_search_program: Program) -> Payment:
-    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
-    payment = PaymentFactory(parent=payment_plan, program=id_search_program)
+    payment_list = PaymentListFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    payment = PaymentFactory(parent=payment_list, program=id_search_program)
     # the insert trigger overwrites unicef_id, so the fixed value is set afterwards
     Payment.all_objects.filter(pk=payment.pk).update(unicef_id="RCPT-9999-99-0.000.001")
     return payment
@@ -1746,8 +1746,8 @@ def complaint_ticket_of_searched_payment(
 
 @pytest.fixture
 def complaint_ticket_of_other_payment(afghanistan: BusinessArea, id_search_program: Program) -> GrievanceTicket:
-    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
-    payment = PaymentFactory(parent=payment_plan, program=id_search_program)
+    payment_list = PaymentListFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    payment = PaymentFactory(parent=payment_list, program=id_search_program)
     ticket = TicketComplaintDetailsFactory(payment=payment, ticket__business_area=afghanistan).ticket
     ticket.programs.add(id_search_program)
     return ticket
@@ -1769,8 +1769,8 @@ def ticket_linking_searched_payment(
 
 @pytest.fixture
 def complaint_ticket_of_removed_payment(afghanistan: BusinessArea, id_search_program: Program) -> GrievanceTicket:
-    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
-    payment = PaymentFactory(parent=payment_plan, program=id_search_program, is_removed=True)
+    payment_list = PaymentListFactory(business_area=afghanistan, program_cycle=id_search_program.cycles.first())
+    payment = PaymentFactory(parent=payment_list, program=id_search_program, is_removed=True)
     Payment.all_objects.filter(pk=payment.pk).update(unicef_id="RCPT-9999-99-0.000.002")
     ticket = TicketComplaintDetailsFactory(payment=payment, ticket__business_area=afghanistan).ticket
     ticket.programs.add(id_search_program)
