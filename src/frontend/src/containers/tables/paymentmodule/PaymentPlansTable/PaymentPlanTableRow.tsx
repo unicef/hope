@@ -50,6 +50,7 @@ export const PaymentPlanTableRow = ({
       onClick={canViewDetails ? handleClick : undefined}
       role="checkbox"
       key={plan.id}
+      data-cy={`payment-plan-row-${plan.unicefId}`}
     >
       <TableCell align="left" sx={{ paddingLeft: 4 }}>
         {planTypePrefix}

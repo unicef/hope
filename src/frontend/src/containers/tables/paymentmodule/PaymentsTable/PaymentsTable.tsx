@@ -242,7 +242,14 @@ const PaymentsTableSection = ({
 
   return (
     <>
-      <Box sx={{ p: responsiveValue(2, 4) }}>
+      <Box
+        sx={{ p: responsiveValue(2, 4) }}
+        data-cy={
+          notEligible
+            ? 'not-eligible-payments-filters'
+            : 'eligible-payments-filters'
+        }
+      >
         <PaymentsFilters
           filter={filter}
           setFilter={setFilter}

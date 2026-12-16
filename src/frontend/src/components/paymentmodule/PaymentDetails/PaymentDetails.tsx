@@ -298,7 +298,7 @@ function PaymentDetails({
       {extraFields.length > 0 && (
         <Overview>
           <Title>
-            <Typography variant="h6">
+            <Typography variant="h6" data-cy="extra-fields-title">
               {t('Reconciliation Information: Extra Info')}
             </Typography>
           </Title>
@@ -317,7 +317,9 @@ function PaymentDetails({
       {fspExtraFields.length > 0 && (
         <Overview>
           <Title>
-            <Typography variant="h6">{t('FSP extra fields')}</Typography>
+            <Typography variant="h6" data-cy="fsp-extra-fields-title">
+              {t('FSP extra fields')}
+            </Typography>
           </Title>
           <ResponsiveGridContainer spacing={3}>
             {fspExtraFields.map(([key, value]) => (

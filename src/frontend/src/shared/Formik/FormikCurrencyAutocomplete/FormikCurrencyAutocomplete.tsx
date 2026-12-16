@@ -56,6 +56,12 @@ export const FormikCurrencyAutocomplete = ({
           size="small"
           error={isInvalid}
           helperText={`${isInvalid ? get(form.errors, field.name) : ''}`}
+          slotProps={{
+            ...params.slotProps,
+            formHelperText: {
+              'data-cy': `helper-text-${field.name}`,
+            } as Record<string, string>,
+          }}
           {...otherProps}
         />
       )}
