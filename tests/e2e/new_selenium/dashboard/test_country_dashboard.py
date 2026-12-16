@@ -17,18 +17,6 @@ from hope.models import BeneficiaryGroup, BusinessArea, Household, Payment, Paym
 
 pytestmark = pytest.mark.django_db(databases=["default", "read_only"])
 
-NAV_COUNTRY_DASHBOARD = 'a[data-cy="nav-Country Dashboard"]'
-DASHBOARD_IFRAME = 'iframe[title="Dashboard"]'
-TOTAL_AMOUNT_PAID = "#total-amount-paid"
-TOTAL_DISBURSED_PAYMENTS = "#total-disbursed-payments"
-NUMBER_OF_PAYMENTS = "#number-of-payments"
-OUTSTANDING_PAYMENTS = "#outstanding-payments"
-HOUSEHOLDS_REACHED = "#households-reached"
-PWD_REACHED = "#pwd-reached"
-CHILDREN_REACHED = "#children-reached"
-INDIVIDUALS_REACHED = "#individuals-reached"
-CHARTS = ["#payments-by-fsp", "#payments-by-delivery", "#payments-by-sector", "#payments-by-admin1"]
-
 
 @pytest.fixture
 def program(business_area: BusinessArea) -> Program:
@@ -100,15 +88,17 @@ def payments(
 
 
 def test_country_dashboard_shows_metrics_from_payments(payments: list[Payment], login: HopeTestBrowser) -> None:
-    login.wait_for_element_clickable(NAV_COUNTRY_DASHBOARD).click()
-    login.switch_to_frame(DASHBOARD_IFRAME)
+    login.wait_for_element_clickable('a[data-cy="nav-Country Dashboard"]').click()
+    login.switch_to_frame('iframe[title="Dashboard"]')
 
-    login.assert_exact_text("200.00 USD", TOTAL_AMOUNT_PAID)
-    login.assert_exact_text("600.00 PLN", TOTAL_DISBURSED_PAYMENTS)
-    login.assert_exact_text("3", NUMBER_OF_PAYMENTS)
-    login.assert_exact_text("70.00 USD", OUTSTANDING_PAYMENTS)
-    login.assert_exact_text("2", HOUSEHOLDS_REACHED)
-    login.assert_exact_text("1", PWD_REACHED)
-    login.assert_exact_text("3", CHILDREN_REACHED)
-    login.assert_exact_text("8", INDIVIDUALS_REACHED)
-    login.assert_elements_visible(*CHARTS)
+    login.assert_exact_text("200.00 USD", "#total-amount-paid")
+    login.assert_exact_text("600.00 PLN", "#total-disbursed-payments")
+    login.assert_exact_text("3", "#number-of-payments")
+    login.assert_exact_text("70.00 USD", "#outstanding-payments")
+    login.assert_exact_text("2", "#households-reached")
+    login.assert_exact_text("1", "#pwd-reached")
+    login.assert_exact_text("3", "#children-reached")
+    login.assert_exact_text("8", "#individuals-reached")
+    login.assert_elements_visible(
+        "#payments-by-fsp", "#payments-by-delivery", "#payments-by-sector", "#payments-by-admin1"
+    )
