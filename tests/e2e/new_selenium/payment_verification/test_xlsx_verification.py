@@ -5,8 +5,6 @@ import pytest
 
 from e2e.new_selenium.payment_verification.conftest import (
     DELIVERED_QUANTITY,
-    PLAN_STATUS,
-    RECORD_STATUS,
     activate_plan,
     export_and_download_xlsx,
     fill_verification_xlsx,
@@ -16,9 +14,6 @@ from extras.test_utils.selenium import HopeTestBrowser
 from hope.models import PaymentVerification, PaymentVerificationPlan
 
 pytestmark = pytest.mark.django_db()
-
-BUTTON_DISCARD = 'button[data-cy="button-discard-plan"]'
-BUTTON_MARK_AS_INVALID = 'button[data-cy="button-mark-as-invalid"]'
 
 
 @pytest.mark.parametrize(
@@ -45,8 +40,7 @@ def test_xlsx_import_sets_payment_status(
 
     import_xlsx(login, filled)
 
-    login.wait_for_text(status, RECORD_STATUS)
-    login.assert_exact_text(status, RECORD_STATUS)
+    login.assert_exact_text(status, 'tr[role="checkbox"] div[data-cy="status-container"]')
     login.assert_element_visible('button[data-cy="button-ed-plan"]')  # Finish is offered once a file is imported
     xlsx_verification.refresh_from_db()
     assert xlsx_verification.status == status.replace(" ", "_")
@@ -59,14 +53,14 @@ def test_downloaded_xlsx_plan_can_be_marked_as_invalid_but_not_discarded(
 ) -> None:
     verification_plan = xlsx_verification.payment_verification_plan
     activate_plan(login, verification_plan.payment_plan)
-    login.assert_element_visible(BUTTON_DISCARD)
-    login.assert_element_absent(BUTTON_MARK_AS_INVALID)
+    login.assert_element_visible('button[data-cy="button-discard-plan"]')
+    login.assert_element_absent('button[data-cy="button-mark-as-invalid"]')
 
     export_and_download_xlsx(login, verification_plan)
 
-    login.wait_for_element_absent(BUTTON_DISCARD)
-    login.wait_for_element_clickable(BUTTON_MARK_AS_INVALID).click()
-    login.wait_for_text("Verification plan marked as invalid.")
-    login.wait_for_text("INVALID", PLAN_STATUS)
+    login.wait_for_element_absent('button[data-cy="button-discard-plan"]')
+    login.wait_for_element_clickable('button[data-cy="button-mark-as-invalid"]').click()
+    login.assert_exact_text("Verification plan marked as invalid.", 'div[data-cy="snackbar"]')
+    login.assert_exact_text("INVALID", 'div[data-cy="verification-plan-status"]')
     verification_plan.refresh_from_db()
     assert verification_plan.status == PaymentVerificationPlan.STATUS_INVALID

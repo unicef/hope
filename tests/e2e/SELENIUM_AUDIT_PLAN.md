@@ -73,7 +73,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 2 | `people`, `programme_population` | 122 | 0 | 🟡 in review |
 | 3 | `program_details` | 149 | 0 | 🟡 in review |
 | 4 | `generic_import`, `registration_data_import` | 20 | 0 | 🟡 in review |
-| 5 | `payment_verification` | 55 | | ⬜ |
+| 5 | `payment_verification` | 55 | 0 | 🟡 in review |
 | 6 | `payment_module` part A (all files except B) | 96 | | ⬜ |
 | 7 | `payment_module` part B: `test_payment_plan_group.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_plan.py`, `conftest.py` | 26 | | ⬜ |
 | 8 | `targeting` | 66 | | ⬜ |
@@ -131,10 +131,17 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 - `"Missing required columns" in rdi.error_message` stays a substring check: it is long backend prose.
 - `registration_data_import`: all asserts are exact. "RDI refused" uses PR 3's `data-cy="snackbar"`.
 
-### PR 5: `payment_verification`
-- `assert_text` → exact.
-- `.MuiTablePagination-select`: `test_verification_list.py:45`.
-- `:contains(...)`: `test_manual_verification.py:35`.
+### PR 5: `payment_verification` (done)
+- Added `data-cy` hooks `payment-status` and `payment-verification-status` on the two STATUS fields of the
+  verification payment details page (`VerificationPaymentDetails.tsx`). Both had `label-STATUS`, so the test used to
+  read both and check `endswith`.
+- Snackbar messages ("Payment has been verified.", "Verification plan has been deleted.", …) and dialog titles
+  (`div[role="dialog"] h2`) are exact, using PR 3's `data-cy="snackbar"`.
+- `:contains(...)` on the payment link → exact assert on the row's first cell, then a click on its link (the plan has
+  one payment).
+- Detail pages use `assert_labels`. Reconciliation "SUCCESSFUL" is `100%`: the old `assert_text("0%")` matched it as a
+  substring.
+- `wait_for_text` + `assert_exact_text` pairs collapsed into one `assert_exact_text`, which already waits.
 
 ### PR 6: `payment_module` part A
 - XPath: `test_payment_plan_entitlement.py:36`.

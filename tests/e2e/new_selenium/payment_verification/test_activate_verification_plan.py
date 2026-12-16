@@ -1,12 +1,6 @@
 import pytest
 
-from e2e.new_selenium.payment_verification.conftest import (
-    BUTTON_ACTIVATE,
-    BUTTON_SUBMIT,
-    PLAN_STATUS,
-    activate_plan,
-    verification_url,
-)
+from e2e.new_selenium.payment_verification.conftest import activate_plan, verification_url
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.models import PaymentPlan, PaymentVerification, PaymentVerificationPlan
 
@@ -21,15 +15,15 @@ def test_activate_verification_plan_flow(
     login.open(verification_url(pending_verification_payment_plan))
 
     # Plan starts PENDING and the Activate action is offered.
-    login.assert_text("PENDING", PLAN_STATUS)
-    login.wait_for_element_clickable(BUTTON_ACTIVATE).click()
+    login.assert_exact_text("PENDING", 'div[data-cy="verification-plan-status"]')
+    login.wait_for_element_clickable('button[data-cy="button-activate-plan"]').click()
 
     # Confirm in the dialog.
-    login.wait_for_element_clickable(BUTTON_SUBMIT).click()
+    login.wait_for_element_clickable('button[data-cy="button-submit"]').click()
 
-    # The page re-fetches after activation, so wait for the status text to settle on ACTIVE.
-    login.wait_for_text("ACTIVE", PLAN_STATUS)
-    login.wait_for_element_absent(BUTTON_ACTIVATE)
+    # The page re-fetches after activation; the exact assert waits for the status to settle on ACTIVE.
+    login.assert_exact_text("ACTIVE", 'div[data-cy="verification-plan-status"]')
+    login.wait_for_element_absent('button[data-cy="button-activate-plan"]')
 
 
 def test_delete_and_create_verification_plan(
@@ -41,21 +35,23 @@ def test_delete_and_create_verification_plan(
     login.open(verification_url(payment_plan))
 
     login.wait_for_element_clickable('button[data-cy="button-delete-plan"]').click()
-    login.wait_for_element_clickable(BUTTON_SUBMIT).click()
-    login.wait_for_text("Verification plan has been deleted.")
+    login.wait_for_element_clickable('button[data-cy="button-submit"]').click()
+    login.assert_exact_text("Verification plan has been deleted.", 'div[data-cy="snackbar"]')
     login.wait_for_element_absent(f'h6[data-cy="verification-plan-{deleted_plan.unicef_id}"]')
 
     login.wait_for_element_clickable('button[data-cy="button-new-plan"]').click()
-    login.wait_for_element_clickable(BUTTON_SUBMIT).click()
-    login.wait_for_text("New verification plan created.")
+    login.wait_for_element_clickable('button[data-cy="button-submit"]').click()
+    login.assert_exact_text("New verification plan created.", 'div[data-cy="snackbar"]')
 
     new_plan = PaymentVerificationPlan.objects.get(payment_plan=payment_plan)
     assert new_plan.pk != deleted_plan.pk
-    login.wait_for_text(f"Verification Plan #{new_plan.unicef_id}")
-    login.assert_text("PENDING", PLAN_STATUS)
-    login.assert_text("MANUAL", 'div[data-cy="label-VERIFICATION CHANNEL"]')
+    login.assert_exact_text(
+        f"Verification Plan #{new_plan.unicef_id}", f'h6[data-cy="verification-plan-{new_plan.unicef_id}"]'
+    )
+    login.assert_exact_text("PENDING", 'div[data-cy="verification-plan-status"]')
+    login.assert_exact_text("MANUAL", 'div[data-cy="label-VERIFICATION CHANNEL"]')
     login.assert_exact_text("1", 'div[data-cy="label-SAMPLE SIZE"]')
-    login.assert_text("ACTIVATE", BUTTON_ACTIVATE)
+    login.assert_exact_text("ACTIVATE", 'button[data-cy="button-activate-plan"]')
 
 
 def test_discard_active_verification_plan_returns_it_to_pending(
@@ -66,11 +62,11 @@ def test_discard_active_verification_plan_returns_it_to_pending(
     activate_plan(login, verification_plan.payment_plan)
 
     login.wait_for_element_clickable('button[data-cy="button-discard-plan"]').click()
-    login.assert_text("Discard Verification Plan", 'div[role="dialog"]')
-    login.wait_for_element_clickable(BUTTON_SUBMIT).click()
-    login.wait_for_text("Verification plan has been discarded.")
+    login.assert_exact_text("Discard Verification Plan", 'div[role="dialog"] h2')
+    login.wait_for_element_clickable('button[data-cy="button-submit"]').click()
+    login.assert_exact_text("Verification plan has been discarded.", 'div[data-cy="snackbar"]')
 
-    login.wait_for_text("PENDING", PLAN_STATUS)
+    login.assert_exact_text("PENDING", 'div[data-cy="verification-plan-status"]')
     verification_plan.refresh_from_db()
     assert verification_plan.status == PaymentVerificationPlan.STATUS_PENDING
     # A discarded plan can be activated again.
