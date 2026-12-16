@@ -1102,18 +1102,13 @@ DESTINATION_INDIVIDUAL_SYSTEM_VALUES = {
     "biometric_deduplication_golden_record_results": [{"id": "IND-OLD"}],
     "sanction_list_possible_match": True,
     "sanction_list_confirmed_match": True,
-    "origin_unicef_id": "IND-ORIGIN",
-    "is_migration_handled": True,
 }
 
 DESTINATION_HOUSEHOLD_SYSTEM_VALUES = {
     "first_registration_date": datetime(2020, 1, 1, tzinfo=UTC),
     "total_cash_received": Decimal("500.00"),
     "total_cash_received_usd": Decimal("123.45"),
-    "origin_unicef_id": "HH-ORIGIN",
-    "is_migration_handled": True,
     "kobo_submission_uuid": UUID("11111111-1111-1111-1111-111111111111"),
-    "flex_registrations_record_id": 42,
 }
 
 

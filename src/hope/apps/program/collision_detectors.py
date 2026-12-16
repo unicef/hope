@@ -161,10 +161,6 @@ class AbstractCollisionDetector:
             "internal_data",
             "copied_from",
             "copied_from_id",
-            "origin_unicef_id",
-            "is_migration_handled",
-            "migrated_at",
-            "imported_individual_id",
             "withdrawn",
             "withdrawn_date",
             "first_registration_date",
@@ -305,9 +301,6 @@ class AbstractCollisionDetector:
             "internal_data",
             "copied_from",
             "copied_from_id",
-            "origin_unicef_id",
-            "is_migration_handled",
-            "migrated_at",
             "withdrawn",
             "withdrawn_date",
             "first_registration_date",
@@ -317,7 +310,6 @@ class AbstractCollisionDetector:
             "storage_obj_id",
             "kobo_submission_uuid",
             "kobo_submission_time",
-            "flex_registrations_record_id",
         }
         data = self._get_update_data(household_source, exclude)
         self._record_replaced_ids_in_internal_data(household_destination, data, ("originating_id",))
