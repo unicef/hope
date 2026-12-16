@@ -31,6 +31,12 @@ def test_attachment_is_linked_to_account(account: Account) -> None:
     assert list(account.attachments.all()) == [attachment]
 
 
+def test_attachment_is_not_extra_by_default(account: Account) -> None:
+    attachment = AccountAttachmentFactory(account=account, title="Wallet number image")
+
+    assert attachment.extra is False
+
+
 def test_str_returns_title(account: Account) -> None:
     attachment = AccountAttachmentFactory(account=account, title="Wallet number image")
 

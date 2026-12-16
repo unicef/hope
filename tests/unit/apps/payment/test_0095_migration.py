@@ -8,7 +8,7 @@ from hope.models import FollowUpInstruction, PaymentPlan, User
 
 pytestmark = pytest.mark.django_db
 
-migration_module = importlib.import_module("hope.apps.payment.migrations.0094_migration")
+migration_module = importlib.import_module("hope.apps.payment.migrations.0095_migration")
 
 
 @pytest.fixture

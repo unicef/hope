@@ -5,7 +5,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
     dependencies = [
         ("accountability", "0012_migration"),
-        ("payment", "0091_migration"),
+        ("payment", "0092_migration"),
     ]
 
     operations = [
