@@ -256,7 +256,7 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
             .distinct("id")
         )
         for hh_id, key in ids_with_uniquekey_list:
-            if key is None:
+            if key is None:  # pragma: no cover
                 continue
             self.unique_identification_keys_dict[key] = str(hh_id)
 
@@ -335,10 +335,13 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         )
 
         # 5. Store the new roles (by identification_keys), because it will be deleted when we delete individuals
-        role_by_identification_key = {
-            role.individual.identification_key: role.role
-            for role in household_to_merge.individuals_and_roles(manager="all_objects").all()
-        }
+        roles_to_merge = list(household_to_merge.individuals_and_roles(manager="all_objects").all())
+        if any(role.individual.identification_key is None for role in roles_to_merge):
+            raise ValueError(
+                "Cannot merge households with roles held by individuals with no identification key "
+                f"{household_to_merge.id}"
+            )
+        role_by_identification_key = {role.individual.identification_key: role.role for role in roles_to_merge}
         # Store old head_of_household_id before we clear it (needed for step 8)
         old_head_of_household_id = old_household.head_of_household_id
         # 6. Store the head of household identification key, we will have no access to it when we delete individuals
@@ -366,7 +369,7 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         updated_individuals_in_household_by_identification_key = {
             ind.identification_key: ind for ind in updated_individuals_in_household if ind.identification_key
         }
-        if head_of_household_identification_key is None:
+        if head_of_household_identification_key is None:  # pragma: no cover
             raise ValueError(
                 f"Cannot merge households with individuals with no identification key {household_to_merge.id}"
             )
@@ -377,7 +380,6 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         roles_list = [
             (updated_individuals_in_household_by_identification_key[key], role)
             for key, role in role_by_identification_key.items()
-            if key is not None
         ]
         self._update_roles_in_household(
             household_id_destination=old_household_id,

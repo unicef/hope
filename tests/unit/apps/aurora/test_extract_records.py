@@ -7,6 +7,7 @@ from extras.test_utils.factories import RecordFactory
 from hope.apps.core.celery_tasks import async_job_task
 from hope.contrib.aurora.celery_tasks import extract_records_async_task
 from hope.contrib.aurora.models import Record
+from hope.contrib.aurora.services.extract_record import extract
 from hope.models import AsyncJob
 
 pytestmark = pytest.mark.django_db
@@ -152,3 +153,33 @@ def test_extract_counters(record: Record) -> None:
         "collector_bank_account": True,
         "disability_certificate_match": True,
     }
+
+
+def test_extract_handles_non_dict_payload() -> None:
+    record = RecordFactory(data=None, fields=[], files=b"{}")
+    extract([record.pk])
+    record.refresh_from_db()
+    assert record.data["w_counters"]["individuals_num"] == 0
+
+
+def test_extract_handles_individuals_as_dict() -> None:
+    record = RecordFactory(
+        data=None,
+        fields={
+            "individuals": {
+                "a": {"relationship_i_c": "head", "role_i_c": "y", "phone_no_i_c": "1"},
+            }
+        },
+        files=b"{}",
+    )
+    extract([record.pk])
+    record.refresh_from_db()
+    assert record.data["w_counters"]["individuals_num"] == 1
+    assert record.data["w_counters"]["head"] == 1
+
+
+def test_extract_handles_invalid_individuals_type() -> None:
+    record = RecordFactory(data=None, fields={"individuals": "bad"}, files=b"{}")
+    extract([record.pk])
+    record.refresh_from_db()
+    assert record.data["w_counters"]["individuals_num"] == 0

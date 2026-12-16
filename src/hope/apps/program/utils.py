@@ -209,7 +209,10 @@ class CopyProgramPopulation:
                 unicef_id=role.individual.unicef_id,
             ).first()
             if individual is None:
-                continue
+                raise ValueError(
+                    f"Cannot copy role for household {new_household.unicef_id}: "
+                    f"individual {role.individual.unicef_id} not found in target program {self.program.name}"
+                )
             role.individual = individual
             roles_in_household.append(role)
         return roles_in_household

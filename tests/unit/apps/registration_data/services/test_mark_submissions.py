@@ -1,5 +1,6 @@
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 import uuid
 
 from django.conf import settings
@@ -59,3 +60,14 @@ def test_mark_submissions(business_area: BusinessArea, submissions: None) -> Non
     task.execute()
 
     assert KoboImportedSubmission.objects.filter(amended=True).count() == 1
+
+
+def test_get_submissions_ids_skips_none_values(business_area: BusinessArea) -> None:
+    task = MarkSubmissions(business_area)
+    datahub_ids = MagicMock()
+    with patch("hope.apps.registration_data.services.mark_submissions.Household.objects.filter") as mock_filter:
+        mock_filter.return_value.values_list.return_value = [uuid.uuid4(), None]
+        result = task._get_submissions_ids(datahub_ids)
+
+    assert None not in result
+    assert len(result) == 1
