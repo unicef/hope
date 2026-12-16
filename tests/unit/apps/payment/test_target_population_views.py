@@ -325,6 +325,24 @@ def target_population_with_exclusions_context(
 
 
 @pytest.fixture
+def target_population_with_payment_stage_reason_context(
+    target_population_actions_context: dict[str, Any],
+    create_user_role_with_permissions: Any,
+) -> dict[str, Any]:
+    create_user_role_with_permissions(
+        target_population_actions_context["user"],
+        [Permissions.TARGETING_DUPLICATE],
+        target_population_actions_context["business_area"],
+        target_population_actions_context["program_active"],
+    )
+    target_population = target_population_actions_context["target_population"]
+    target_population.status = PaymentList.Status.LOCKED
+    target_population.exclusion_reason = "Excluded at the payment stage"
+    target_population.save()
+    return target_population_actions_context
+
+
+@pytest.fixture
 def pending_payments_context(
     api_client: Callable,
     business_area: Any,
@@ -1155,6 +1173,24 @@ def test_copy_tp_keeps_exclusion_flags_and_excluded_ids(
     assert copied.flag_exclude_if_on_sanction_list is True
     assert copied.excluded_ids == "HH-1, HH-2"
     assert copied.exclusion_reason == "Excluded for the copy test"
+
+
+def test_copy_tp_skips_exclusion_reason_without_excluded_ids(
+    target_population_with_payment_stage_reason_context: dict[str, Any],
+) -> None:
+    context = target_population_with_payment_stage_reason_context
+    data = {
+        "name": "Copied TP without reason",
+        "program_cycle_id": context["cycle"].pk,
+        "payment_plan_id": context["target_population"].payment_plan.pk,
+        "payment_plan_purposes": [str(context["purpose"].id)],
+    }
+
+    response = context["client"].post(context["url_copy"], data, format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED
+    copied = PaymentList.objects.get(name="Copied TP without reason")
+    assert copied.exclusion_reason is None
 
 
 @pytest.fixture(
