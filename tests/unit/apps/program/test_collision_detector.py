@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 
 from extras.test_utils.factories import (
@@ -841,3 +843,14 @@ def test_initialize_skips_households_without_identification_key(program: Program
     detector.initialize()
 
     assert detector.unique_identification_keys_dict == {"KEY-1": str(household_with_key.id)}
+
+
+def test_initialize_ignores_none_identification_key_value(program: Program) -> None:
+    detector = IdentificationKeyCollisionDetector(program)
+    with patch(
+        "hope.apps.program.collision_detectors.Household.objects.filter",
+    ) as mock_filter:
+        mock_filter.return_value.values_list.return_value.distinct.return_value = [("hh-id", None)]
+        detector.initialize()
+
+    assert detector.unique_identification_keys_dict == {}
