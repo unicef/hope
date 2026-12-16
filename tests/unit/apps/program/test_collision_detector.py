@@ -821,3 +821,23 @@ def test_collision_skips_withdraw_if_individual_already_withdrawn(
     assert not IndividualRoleInHousehold.objects.filter(
         individual=already_withdrawn_individual, household=destination_household
     ).exists()
+
+
+def test_initialize_skips_households_without_identification_key(program: Program) -> None:
+    household_with_key = HouseholdFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="KEY-1",
+        rdi_merge_status="MERGED",
+    )
+    HouseholdFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key=None,
+        rdi_merge_status="MERGED",
+    )
+
+    detector = IdentificationKeyCollisionDetector(program)
+    detector.initialize()
+
+    assert detector.unique_identification_keys_dict == {"KEY-1": str(household_with_key.id)}

@@ -1,5 +1,6 @@
 import copy
 import json
+from typing import Any
 
 from django.db import models
 from strategy_field.fields import StrategyField
@@ -161,7 +162,7 @@ class Record(models.Model):
         self.status = self.STATUS_IMPORTED
         self.save(update_fields=["status"])
 
-    def get_data(self) -> dict:
+    def get_data(self) -> Any:
         if self.storage:
             return json.loads(bytes(self.storage))
 
@@ -171,4 +172,6 @@ class Record(models.Model):
             return fields_copy
 
         files = json.loads(bytes(self.files))
+        if not isinstance(fields_copy, dict) or not isinstance(files, dict):
+            return fields_copy
         return combine_collections(files, fields_copy)

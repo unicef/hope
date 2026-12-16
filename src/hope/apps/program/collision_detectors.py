@@ -256,9 +256,8 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
             .distinct("id")
         )
         for hh_id, key in ids_with_uniquekey_list:
-            if key is None:  # pragma: no cover
-                continue
-            self.unique_identification_keys_dict[key] = str(hh_id)
+            if key is not None:
+                self.unique_identification_keys_dict[key] = str(hh_id)
 
     def detect_collision(self, household: Household) -> str | None:
         self.initialize()
