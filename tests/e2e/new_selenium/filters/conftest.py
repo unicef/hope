@@ -5,13 +5,14 @@ import pytest
 from extras.test_utils.factories import (
     GrievanceTicketFactory,
     HouseholdFactory,
+    PaymentListFactory,
     PaymentPlanFactory,
     PaymentVerificationPlanFactory,
     ProgramFactory,
     RegistrationDataImportFactory,
 )
 from hope.apps.grievance.models import GrievanceTicket
-from hope.models import BusinessArea, PaymentPlan, Program
+from hope.models import BusinessArea, PaymentList, PaymentPlan, Program
 
 
 class SearchPair(NamedTuple):
@@ -38,11 +39,11 @@ def rdi_pair(program: Program) -> SearchPair:
 @pytest.fixture
 def target_population_pair(program: Program) -> SearchPair:
     first, second = (
-        PaymentPlanFactory(
+        PaymentListFactory(
             name=name,
             business_area=program.business_area,
             program_cycle=program.cycles.first(),
-            status=PaymentPlan.Status.TP_OPEN,
+            status=PaymentList.Status.TP_OPEN,
         )
         for name in ("TP Alpha", "TP Beta")
     )
@@ -52,12 +53,7 @@ def target_population_pair(program: Program) -> SearchPair:
 @pytest.fixture
 def payment_plan_pair(program: Program) -> SearchPair:
     first, second = (
-        PaymentPlanFactory(
-            business_area=program.business_area,
-            program_cycle=program.cycles.first(),
-            status=PaymentPlan.Status.ACCEPTED,
-        )
-        for _ in range(2)
+        PaymentPlanFactory(cycle=program.cycles.first(), status=PaymentPlan.Status.ACCEPTED) for _ in range(2)
     )
     return SearchPair(first.unicef_id, second.unicef_id)
 
@@ -65,15 +61,15 @@ def payment_plan_pair(program: Program) -> SearchPair:
 @pytest.fixture
 def verification_pair(program: Program) -> SearchPair:
     plans = [
-        PaymentPlanFactory(
+        PaymentListFactory(
             business_area=program.business_area,
             program_cycle=program.cycles.first(),
-            status=PaymentPlan.Status.FINISHED,
+            status=PaymentList.Status.FINISHED,
         )
         for _ in range(2)
     ]
     for plan in plans:
-        PaymentVerificationPlanFactory(payment_plan=plan)
+        PaymentVerificationPlanFactory(payment_list=plan)
     return SearchPair(plans[0].unicef_id, plans[1].unicef_id)
 
 

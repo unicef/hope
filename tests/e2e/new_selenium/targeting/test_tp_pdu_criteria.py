@@ -5,7 +5,7 @@ import pytest
 from e2e.new_selenium.conftest import grant_permission
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
-from hope.models import BusinessArea, Individual, PaymentPlanGroup, User
+from hope.models import BusinessArea, Individual, PaymentPlan, User
 
 from .conftest import (
     CREATE_PERMISSIONS,
@@ -119,7 +119,7 @@ def test_pdu_rule_targets_matching_household(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     pdu_individuals: dict[str, Individual],
     label: str,
     round_number: str,
@@ -169,7 +169,7 @@ def test_edit_pdu_rule_retargets(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     pdu_individuals: dict[str, Individual],
     label: str,
     round_number: str,
@@ -205,7 +205,7 @@ def test_people_pdu_rule_targets_matching_person(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    social_targeting_group: PaymentPlanGroup,
+    social_targeting_group: PaymentPlan,
     social_pdu_people: dict[str, Individual],
 ) -> None:
     expected_criteria = "Test String Attribute SW: Text\nRound 1 (Test Round String 1)"

@@ -45,11 +45,11 @@ grep -rhE '^\s*def test_' tests/e2e --include='test_*.py' --exclude-dir=new_sele
 | 17 | `targeting` | 21 | 21 | ✅ |
 | 18 | `grievance/feedback` | 12 | 12 | ✅ |
 | 19 | `grievance/grievance_dashboard` | 2 | 2 | ✅ |
-| 20 | `grievance/grievance_tickets` | 25 | 9 | 🟡 |
+| 20 | `grievance/grievance_tickets` | 25 | 25 | ✅ |
 | 21 | Old infra cleanup | – | – | ⬜ |
-| | **Total** | **152** | **136** | **89 %** |
+| | **Total** | **152** | **152** | **100 %** |
 
-`[██████████████████░░] 136 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
+`[████████████████████] 152 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
 
 The new suite already has 46 test files and ~250 test functions. These do not count toward the 152.
 
@@ -257,27 +257,28 @@ Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`
 - [x] test_check_grievance_tickets_details_page → NEW `test_ticket_details.py::test_referral_details[all-programmes]`
 - [x] test_check_grievance_tickets_details_page_normal_program → NEW `…[programme]`
 - [x] test_check_grievance_tickets_details_page_social_worker_program → NEW `test_ticket_details.py::test_ticket_details_in_social_worker_programme`
-- [ ] test_grievance_tickets_create_new_tickets → NEW `test_grievance_tickets.py` (extend the parametrize next to referral)
-- [ ] test_grievance_tickets_create_new_tickets_social_program → NEW (param)
-- [ ] test_grievance_tickets_create_new_ticket_data_change_add_individual_all_fields → NEW `test_data_change_tickets.py`
-- [ ] test_grievance_tickets_create_new_ticket_data_change_add_individual_mandatory_fields → NEW `test_data_change_tickets.py` (check overlap with `test_latin_names_data_change.py`)
-- [ ] test_hh_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py` (keep the parametrize)
-- [ ] test_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py` (keep the parametrize)
-- [ ] test_grievance_tickets_create_new_tickets_grievance_complaint_partner_related_complaint → NEW `test_grievance_tickets.py`, parametrize partner / payment complaint
-- [ ] test_grievance_tickets_create_new_tickets_grievance_complaint_payment_related_complaint → NEW (param)
-- [ ] test_grievance_tickets_look_up_linked_ticket → NEW (part 2: create) `test_grievance_tickets.py`
-- [ ] test_grievance_tickets_add_documentation → NEW (part 2: create) `test_grievance_tickets.py`
-- [ ] test_grievance_tickets_check_identity_verification → NEW (part 2: create) `test_data_change_tickets.py`
+- [x] test_grievance_tickets_create_new_tickets → NEW `test_grievance_tickets.py::test_create_new_ticket[<category>-<issue type>]` (also checks the programme, the author and the submission channel)
+- [x] test_grievance_tickets_create_new_tickets_social_program → NEW `test_grievance_tickets.py::test_social_worker_programme_disables_household_data_change_types` (its own test: it checks the issue type list, not a created ticket; asserts the options in the order shown)
+- [x] test_grievance_tickets_create_new_ticket_data_change_add_individual_all_fields → NEW `test_data_change_tickets.py::test_add_member_with_all_fields` (also checks the entered member data on the details page and in the ticket)
+- [x] test_grievance_tickets_create_new_ticket_data_change_add_individual_mandatory_fields → NEW `test_data_change_tickets.py::test_add_member_with_mandatory_fields` (`test_latin_names_data_change.py` covers the Latin name validation and approval only)
+- [x] test_hh_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py::test_group_data_update_lists_requested_change` (the parametrize had one case, so it is dropped; checks the field, current and new value cells)
+- [x] test_grievance_tickets_create_new_ticket → NEW `test_data_change_tickets.py::test_member_data_update_lists_requested_changes` (one case, parametrize dropped)
+- [x] test_grievance_tickets_create_new_tickets_grievance_complaint_partner_related_complaint → NEW `test_grievance_tickets.py::test_create_partner_related_complaint` (not parametrized with the payment complaint: different steps and assertions)
+- [x] test_grievance_tickets_create_new_tickets_grievance_complaint_payment_related_complaint → NEW `test_grievance_tickets.py::test_create_payment_related_complaint`
+- [x] test_grievance_tickets_look_up_linked_ticket → NEW `test_grievance_tickets.py::test_create_ticket_with_linked_ticket`
+- [x] test_grievance_tickets_add_documentation → NEW `test_grievance_tickets.py::test_create_ticket_with_supporting_document`
+- [x] test_grievance_tickets_check_identity_verification → NEW `test_data_change_tickets.py::test_identity_verification_shows_household_and_member_data` (exact values; the phone number is not checked, the birth date is checked instead of a `-` substring)
 - [x] test_grievance_tickets_edit_tickets_from_main_grievance_page → NEW `test_ticket_list.py::test_bulk_action_updates_selected_tickets[assign|set-priority|set-urgency]` (`test_my_tasks.py::test_bulk_assign_*` covers the My Tasks page, not this list)
-- [ ] test_grievance_tickets_process_tickets → NEW `test_ticket_processing.py`
+- [x] test_grievance_tickets_process_tickets → NEW `test_ticket_processing.py::test_approved_group_data_update_updates_household` (the old final check matched the "0 - 5" label of the KAB row; the updated count is not shown on the household page, so the test checks it in the DB)
 - [x] test_grievance_tickets_add_note → NEW `test_ticket_details.py::test_add_note_shows_author_date_and_text`
 - [x] test_grievance_tickets_activity_log → NEW `test_ticket_details.py::test_activity_log_shows_status_change`
 - [x] test_grievance_tickets_go_to_admin_panel_button → NEW `test_ticket_details.py::test_admin_button_opens_ticket_in_admin_panel`
-- [ ] test_grievance_tickets_needs_adjudication → COVERED `test_needs_adjudication_management.py`, if the ticket-details NA flow is covered; otherwise NEW `test_ticket_processing.py`
-- [ ] test_grievance_tickets_create_new_error → NEW `test_grievance_tickets.py`
-- [ ] test_grievance_tickets_individual_data_update_with_photo → NEW `test_data_change_tickets.py`, parametrize update / add (uses `helpers/document_example.png`)
-- [ ] test_grievance_tickets_add_individual_with_photo → NEW (param)
-- [ ] Delete `page_object/grievance/` and what is left of `page_object/programme_population/` with the `page_households*` / `page_individuals` fixtures
+- [x] test_grievance_tickets_needs_adjudication → NEW `test_ticket_processing.py::test_needs_adjudication_decisions_on_ticket_details` (`test_needs_adjudication_management.py` covers the NA Tickets Management page, not the ticket details table)
+- [x] test_grievance_tickets_create_new_error → NEW `test_grievance_tickets.py::test_next_is_disabled_until_category_is_selected`
+- [x] test_grievance_tickets_individual_data_update_with_photo → NEW `test_data_change_tickets.py::test_member_data_update_with_photo` (not parametrized with adding a member: the forms differ)
+- [x] test_grievance_tickets_add_individual_with_photo → NEW `test_data_change_tickets.py::test_add_member_with_photo`
+- [x] Delete `page_object/grievance/new_ticket.py`, `page_object/programme_population/` and the `page_grievance_new_ticket` / `page_households*` / `page_individuals` fixtures.
+- [x] Delete the rest of `page_object/grievance/` (`details_grievance_page.py`, `grievance_tickets.py`) and the `page_grievance_tickets` / `page_grievance_details_page` fixtures
 
 ### 21. Old infrastructure cleanup (after the counter reaches 152/152)
 - [ ] Delete `tests/e2e/page_object/` (incl. `base_components.py`), `tests/e2e/helpers/helper.py`, `helpers/fixtures.py`, `helpers/date_time_format.py` if unused, `tools/tag_name_finder.py`
