@@ -578,7 +578,7 @@ def test_merge_biometric_deduplication_cw_path(
     with django_capture_on_commit_callbacks(execute=True):
         RdiMergeTask().execute(rdi.pk)
 
-    create_grievance_tickets_for_biometric_duplicates_mock.assert_called_once_with(rdi)
+    create_grievance_tickets_for_biometric_duplicates_mock.assert_called_once_with(rdi, [])
 
 
 def test_merge_empty_rdi(rdi: object, django_capture_on_commit_callbacks) -> None:
