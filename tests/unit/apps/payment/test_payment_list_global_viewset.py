@@ -1132,6 +1132,17 @@ def plan_with_removed_searched_payment(id_search_program: Program) -> PaymentLis
     return payment_list
 
 
+@pytest.fixture
+def plan_with_hoh_named_like_grievance_id(afghanistan: BusinessArea, id_search_program: Program) -> PaymentList:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    head = IndividualFactory(household=household, full_name="x GRV-0000001 x")
+    payment_list = PaymentListFactory(
+        program_cycle=id_search_program.cycles.first(), status=PaymentList.Status.ACCEPTED
+    )
+    PaymentFactory(parent=payment_list, household=household, head_of_household=head, collector=head)
+    return payment_list
+
+
 @pytest.mark.parametrize(
     ("permissions", "expected_status"),
     [
@@ -1400,3 +1411,46 @@ def test_search_payment_list_by_payment_unicef_id_query_count_and_no_distinct(
     page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
     assert len(page_queries) == 1
     assert "DISTINCT" not in page_queries[0]
+
+
+@pytest.mark.parametrize("value", ["hh-99-0000.0001", "Hh-99-0000.0001"])
+def test_search_payment_list_by_lowercase_household_unicef_id_returns_plan(
+    client: Any,
+    list_url: str,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_two_payments_of_searched_household: PaymentList,
+    value: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(list_url, {"office_search": value})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(plan_with_two_payments_of_searched_household.id)]
+
+
+@pytest.mark.parametrize("value", ["GRV-0000001", "grv-0000001"])
+def test_search_payment_list_by_grievance_unicef_id_returns_nothing_without_text_search(
+    client: Any,
+    list_url: str,
+    user: Any,
+    afghanistan: BusinessArea,
+    plan_with_hoh_named_like_grievance_id: PaymentList,
+    value: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # payment lists have no GRV- handler; the head's name contains the ID, so a text search would match
+    create_user_role_with_permissions(
+        user=user, permissions=[Permissions.PM_VIEW_LIST], business_area=afghanistan, whole_business_area_access=True
+    )
+
+    with CaptureQueriesContext(connection) as captured:
+        response = client.get(list_url, {"office_search": value})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+    assert "LIKE" not in " ".join(q["sql"] for q in captured.captured_queries)

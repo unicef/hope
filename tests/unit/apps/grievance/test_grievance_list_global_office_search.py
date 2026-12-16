@@ -2,6 +2,8 @@
 
 from typing import Any, Callable
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 import pytest
 from rest_framework import status
 from rest_framework.reverse import reverse
@@ -1272,6 +1274,17 @@ def ticket_of_individual_named_like_id_prefix(afghanistan: BusinessArea, id_sear
 
 
 @pytest.fixture
+def ticket_of_individual_named_like_payment_list_id(
+    afghanistan: BusinessArea, id_search_program: Program
+) -> GrievanceTicket:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    individual = IndividualFactory(household=household, full_name="x PP-0000-00-00000001 x")
+    ticket = TicketComplaintDetailsFactory(individual=individual, ticket__business_area=afghanistan).ticket
+    ticket.programs.add(id_search_program)
+    return ticket
+
+
+@pytest.fixture
 def ticket_of_searched_individual_copy_in_finished_program(
     afghanistan: BusinessArea, searched_individual: Individual
 ) -> GrievanceTicket:
@@ -2046,3 +2059,24 @@ def test_search_grievance_by_payment_unicef_id_query_count_and_no_distinct(
     page_queries = [q["sql"] for q in captured.captured_queries if q["sql"].endswith("LIMIT 50")]
     assert len(page_queries) == 1
     assert "DISTINCT" not in page_queries[0]
+
+
+@pytest.mark.parametrize("value", ["PP-0000-00-00000001", "pp-0000-00-00000001"])
+def test_search_grievance_by_payment_list_unicef_id_returns_nothing_without_text_search(
+    api_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    list_url: str,
+    ticket_of_individual_named_like_payment_list_id: GrievanceTicket,
+    value: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # grievances have no PP- handler; the individual's name contains the ID, so a text search would match
+    create_user_role_with_permissions(user, ID_SEARCH_LIST_PERMISSIONS, afghanistan, whole_business_area_access=True)
+
+    with CaptureQueriesContext(connection) as captured:
+        response = api_client(user).get(list_url, {"office_search": value})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+    assert "LIKE" not in " ".join(q["sql"] for q in captured.captured_queries)

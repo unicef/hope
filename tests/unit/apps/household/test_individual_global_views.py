@@ -982,7 +982,29 @@ def test_search_by_truncated_individual_unicef_id_returns_nothing(
     assert response.data["results"] == []
 
 
-@pytest.mark.parametrize("value", ["IND-", "IND-Kowal"])
+@pytest.mark.parametrize("value", ["ind-99-0000.0001", "Ind-99-0000.0001"])
+def test_search_by_lowercase_individual_unicef_id_returns_individual(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    searched_individual: Individual,
+    value: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": value})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(searched_individual.id)]
+
+
+@pytest.mark.parametrize("value", ["IND-", "IND-Kowal", "ind-Kowal"])
 def test_search_by_id_prefix_without_digit_searches_names(
     client: Any,
     user: Any,

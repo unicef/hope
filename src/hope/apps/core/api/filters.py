@@ -29,8 +29,9 @@ class OfficeSearchFilterMixin(FilterSet):
     - PP-XXX: Payment Plan
     - RCPT-XXX: Payment (Receipt)
     - GRV-XXX: Grievance Ticket
+    Prefixes match in any case; the ID is upper-cased, as stored.
     When searching without a prefix, defaults to individual search by phone number or name.
-    A FilterSet without the handler for a prefix treats the value as having no prefix.
+    A prefix the FilterSet has no handler for returns no results.
 
     Also supports filtering by active programs only.
     """
@@ -49,14 +50,17 @@ class OfficeSearchFilterMixin(FilterSet):
             ("GRV-", "filter_by_grievance_for_office_search"),
         ]
 
+        # unicef_id is stored upper-case; matching it with iexact would skip its index
+        unicef_id = value.upper()
         for prefix, handler_name in handlers:
+            if not unicef_id.startswith(prefix):
+                continue
+            if prefix == "IND-" and not INDIVIDUAL_UNICEF_ID_LIKE_RE.fullmatch(unicef_id):
+                break
             handler = getattr(self, handler_name, None)
             if handler is None:
-                continue
-            if value.startswith(prefix):
-                if prefix == "IND-" and not INDIVIDUAL_UNICEF_ID_LIKE_RE.fullmatch(value):
-                    break
-                return handler(queryset, value)
+                return queryset.none()
+            return handler(queryset, unicef_id)
 
         # No prefix - treat as individual search (phone number or name)
         return self.filter_by_individual_for_office_search(queryset, value)
