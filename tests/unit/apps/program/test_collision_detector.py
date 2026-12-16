@@ -528,6 +528,117 @@ def test_update_household_collision(
     assert Individual.objects.filter(id=individual_to_keep_and_update.id).exists()
 
 
+def test_update_household_collision_raises_when_role_individual_has_no_identification_key(
+    source_household: tuple[Household, Individual],
+    destination_household: tuple[Household, Individual],
+    program: Program,
+) -> None:
+    source_household_obj = source_household[0]
+    source_individual = source_household[1]
+    source_household_obj.head_of_household = source_individual
+    source_household_obj.save()
+
+    other_household = HouseholdFactory(
+        unicef_id="HH-20-0000.7777",
+        business_area=program.business_area,
+        program=program,
+        rdi_merge_status="MERGED",
+    )
+    individual_without_key = IndividualFactory(
+        household=other_household,
+        unicef_id="IND-00-0000.7777",
+        business_area=program.business_area,
+        program=program,
+        sex=MALE,
+        identification_key=None,
+        rdi_merge_status="MERGED",
+    )
+    IndividualRoleInHousehold.objects.create(
+        individual=individual_without_key,
+        household=source_household_obj,
+        role="ALTERNATE",
+    )
+
+    detector = IdentificationKeyCollisionDetector(program)
+    with pytest.raises(
+        ValueError,
+        match="Cannot merge households with roles held by individuals with no identification key",
+    ):
+        detector.update_household(source_household_obj)
+
+
+def test_update_household_collision_raises_when_role_individual_is_outside_household(
+    source_household: tuple[Household, Individual],
+    destination_household: tuple[Household, Individual],
+    program: Program,
+) -> None:
+    source_household_obj = source_household[0]
+    source_individual = source_household[1]
+    source_household_obj.head_of_household = source_individual
+    source_household_obj.save()
+
+    other_household = HouseholdFactory(
+        unicef_id="HH-20-0000.6666",
+        business_area=program.business_area,
+        program=program,
+        rdi_merge_status="MERGED",
+    )
+    external_collector = IndividualFactory(
+        household=other_household,
+        unicef_id="IND-00-0000.6666",
+        business_area=program.business_area,
+        program=program,
+        sex=MALE,
+        identification_key="IND-KEY-EXTERNAL",
+        rdi_merge_status="MERGED",
+    )
+    IndividualRoleInHousehold.objects.create(
+        individual=external_collector,
+        household=source_household_obj,
+        role="ALTERNATE",
+    )
+
+    detector = IdentificationKeyCollisionDetector(program)
+    with pytest.raises(
+        ValueError,
+        match="Cannot merge households with roles held by individuals outside the household",
+    ):
+        detector.update_household(source_household_obj)
+
+
+def test_update_household_collision_raises_when_head_of_household_has_no_identification_key(
+    source_household: tuple[Household, Individual],
+    destination_household: tuple[Household, Individual],
+    program: Program,
+) -> None:
+    source_household_obj = source_household[0]
+
+    other_household = HouseholdFactory(
+        unicef_id="HH-20-0000.8888",
+        business_area=program.business_area,
+        program=program,
+        rdi_merge_status="MERGED",
+    )
+    head_without_key = IndividualFactory(
+        household=other_household,
+        unicef_id="IND-00-0000.8888",
+        business_area=program.business_area,
+        program=program,
+        sex=MALE,
+        identification_key=None,
+        rdi_merge_status="MERGED",
+    )
+    source_household_obj.head_of_household = head_without_key
+    source_household_obj.save()
+
+    detector = IdentificationKeyCollisionDetector(program)
+    with pytest.raises(
+        ValueError,
+        match="Cannot merge households with individuals with no identification key",
+    ):
+        detector.update_household(source_household_obj)
+
+
 def test_collision_withdraws_removed_individual_instead_of_deleting(
     program: Program,
     admin1: Area,
