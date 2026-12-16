@@ -19,7 +19,6 @@ class BaseComponents(Common):
     menu_user_profile = 'button[data-cy="menu-user-profile"]'
     side_nav = 'div[data-cy="side-nav"]'
     nav_registration_data_import = 'a[data-cy="nav-Registration Data Import"]'
-    nav_programme_population = 'a[data-cy="nav-{}"]'
     nav_household_members = 'a[data-cy="nav-{}"]'
     nav_households = 'a[data-cy="nav-{}"]'
     nav_individuals = 'a[data-cy="nav-{}"]'
@@ -33,7 +32,6 @@ class BaseComponents(Common):
     nav_payment_verification = 'a[data-cy="nav-Payment Verification"]'
     nav_grievance = 'a[data-cy="nav-Grievance"]'
     nav_grievance_tickets = 'a[data-cy="nav-Grievance Tickets"]'
-    nav_grievance_dashboard = 'a[data-cy="nav-Grievance Dashboard"]'
     nav_feedback = 'a[data-cy="nav-Feedback"]'
     nav_programme_users = 'a[data-cy="nav-Programme Users"]'
     nav_activity_log = 'a[data-cy="nav-Activity Log"]'
@@ -102,17 +100,11 @@ class BaseComponents(Common):
     def get_nav_registration_data_import(self) -> WebElement:
         return self.wait_for(self.nav_registration_data_import)
 
-    def get_nav_programme_population(self, name: str = "Main Menu") -> WebElement:
-        return self.wait_for(self.nav_programme_population.format(name))
-
     def get_nav_household_members(self, name: str = "Items") -> WebElement:
         return self.wait_for(self.nav_household_members.format(name))
 
     def get_nav_households(self, name: str = "Items Groups") -> WebElement:
         return self.wait_for(self.nav_households.format(name))
-
-    def get_nav_individuals(self, name: str = "Items") -> WebElement:
-        return self.wait_for(self.nav_individuals.format(name))
 
     def get_nav_programme_management(self) -> WebElement:
         return self.wait_for(self.nav_programme_management)
@@ -143,9 +135,6 @@ class BaseComponents(Common):
 
     def get_nav_grievance_tickets(self) -> WebElement:
         return self.wait_for(self.nav_grievance_tickets)
-
-    def get_nav_grievance_dashboard(self) -> WebElement:
-        return self.wait_for(self.nav_grievance_dashboard)
 
     def get_nav_feedback(self) -> WebElement:
         return self.wait_for(self.nav_feedback)

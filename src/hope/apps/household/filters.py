@@ -97,6 +97,7 @@ class HouseholdFilter(UpdatedAtFilter):
     survey_id = CharFilter(method="filter_survey_id")
     message_id = CharFilter(method="filter_message_id")
     recipient_id = CharFilter(method="filter_recipient_id")
+    org_name_enumerator = CharFilter(field_name="org_name_enumerator")
 
     class Meta:
         model = Household
@@ -286,6 +287,7 @@ class IndividualFilter(UpdatedAtFilter):
     rdi_id = CharFilter(method="filter_rdi_id")
     duplicates_only = BooleanFilter(method="filter_duplicates_only")
     rdi_merge_status = ChoiceFilter(method="rdi_merge_status_filter", choices=MergeStatusModel.STATUS_CHOICE)
+    org_name_enumerator = CharFilter(field_name="household__org_name_enumerator")
 
     class Meta:
         model = Individual
@@ -542,7 +544,7 @@ class HouseholdOfficeSearchFilter(OfficeSearchFilterMixin, HouseholdFilter):
         )
         return queryset.filter(q_filters).distinct()
 
-    def filter_by_payment_plan_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+    def filter_by_payment_list_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(
             pk__in=Payment.objects.filter(parent__unicef_id=unicef_id).values_list("household_id", flat=True)
         )
@@ -611,7 +613,7 @@ class IndividualOfficeSearchFilter(OfficeSearchFilterMixin, IndividualFilter):
         )
         return queryset.filter(q_filters).distinct()
 
-    def filter_by_payment_plan_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+    def filter_by_payment_list_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(
             pk__in=Payment.objects.filter(parent__unicef_id=unicef_id).values_list("head_of_household_id", flat=True)
         )

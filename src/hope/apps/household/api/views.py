@@ -19,7 +19,7 @@ from hope.apps.core.api.mixins import (
     ProgramVisibilityMixin,
     SerializerActionMixin,
 )
-from hope.apps.core.api.serializers import FieldAttributeSerializer
+from hope.apps.core.api.serializers import ChoiceSerializer, FieldAttributeSerializer
 from hope.apps.household.api.caches import (
     HouseholdListKeyConstructor,
     IndividualListKeyConstructor,
@@ -43,8 +43,16 @@ from hope.apps.household.filters import (
     IndividualOfficeSearchFilter,
 )
 from hope.apps.payment.api.querysets import with_payment_related_data
-from hope.apps.payment.api.serializers import PaymentListSerializer
-from hope.models import FlexibleAttribute, Household, Individual, IndividualRoleInHousehold, PaymentPlan, Program
+from hope.apps.payment.api.serializers import PaymentRowSerializer
+from hope.models import (
+    FlexibleAttribute,
+    Household,
+    Individual,
+    IndividualRoleInHousehold,
+    PaymentList,
+    Program,
+)
+from hope.models.utils import MergeStatusModel
 
 
 class HouseholdViewSet(
@@ -60,7 +68,7 @@ class HouseholdViewSet(
         "list": HouseholdListSerializer,
         "retrieve": HouseholdDetailSerializer,
         "members": HouseholdMemberSerializer,
-        "payments": PaymentListSerializer,
+        "payments": PaymentRowSerializer,
         "all_flex_fields_attributes": FieldAttributeSerializer,
         "all_accountability_communication_message_recipients": RecipientSerializer,
         "recipients": RecipientSerializer,
@@ -96,6 +104,11 @@ class HouseholdViewSet(
             Permissions.ACCOUNTABILITY_COMMUNICATION_MESSAGE_VIEW_DETAILS_AS_CREATOR,
         ],
         "recipients": [Permissions.ACCOUNTABILITY_SURVEY_VIEW_DETAILS],
+        "implementing_partners": [
+            Permissions.POPULATION_VIEW_HOUSEHOLDS_LIST,
+            Permissions.POPULATION_VIEW_INDIVIDUALS_LIST,
+            Permissions.RDI_VIEW_DETAILS,
+        ],
     }
     filter_backends = (OrderingFilter, DjangoFilterBackend)
     filterset_class = HouseholdFilter
@@ -179,7 +192,7 @@ class HouseholdViewSet(
 
     @extend_schema(
         responses={
-            200: PaymentListSerializer(many=True),
+            200: PaymentRowSerializer(many=True),
         },
     )
     @action(detail=True, methods=["get"], filter_backends=(OrderingFilter,))
@@ -187,12 +200,12 @@ class HouseholdViewSet(
         hh = self.get_object()
         payments = (
             with_payment_related_data(
-                hh.payment_set.eligible().exclude(parent__status__in=PaymentPlan.PRE_PAYMENT_PLAN_STATUSES)
+                hh.payment_set.eligible().exclude(parent__status__in=PaymentList.PRE_PAYMENT_LIST_STATUSES)
             )
             # For sorting only: OrderingFilter accepts model fields and annotations.
             .annotate(
-                payment_plan_cycle=F("parent__program_cycle__title"),
-                payment_plan_group=F("parent__payment_plan_group__name"),
+                payment_list_cycle=F("parent__program_cycle__title"),
+                payment_plan=F("parent__payment_plan__name"),
                 hoh_full_name=F("head_of_household__full_name"),
             )
         )
@@ -216,7 +229,7 @@ class HouseholdViewSet(
     def payments_count(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         hh = self.get_object()
         payments_count = (
-            hh.payment_set.eligible().exclude(parent__status__in=PaymentPlan.PRE_PAYMENT_PLAN_STATUSES).count()
+            hh.payment_set.eligible().exclude(parent__status__in=PaymentList.PRE_PAYMENT_LIST_STATUSES).count()
         )
         return Response({"count": payments_count}, status=status.HTTP_200_OK)
 
@@ -257,6 +270,22 @@ class HouseholdViewSet(
 
         serializer = self.get_serializer(recipients, many=True)
         return Response(serializer.data)
+
+    @extend_schema(responses={200: ChoiceSerializer(many=True)})
+    @action(detail=False, methods=["get"], url_path="implementing-partners", filter_backends=(), pagination_class=None)
+    def implementing_partners(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        if self.program.status == Program.DRAFT:
+            return Response([])
+        names = (
+            super()
+            .get_queryset()
+            .filter(rdi_merge_status=MergeStatusModel.MERGED)
+            .exclude(org_name_enumerator="")
+            .order_by("org_name_enumerator")
+            .values_list("org_name_enumerator", flat=True)
+            .distinct()
+        )
+        return Response(ChoiceSerializer([{"name": name, "value": name} for name in names], many=True).data)
 
     @extend_schema(responses={200: RecipientSerializer(many=True)})
     @action(detail=False, methods=["get"])
@@ -377,7 +406,7 @@ class IndividualViewSet(
     def get_queryset_list(self) -> QuerySet:
         qs = super().get_queryset()
         return (
-            qs.select_related("household", "household__admin2", "program")
+            qs.select_related("household", "household__admin2", "program__data_collecting_type")
             .prefetch_related("program__sanction_lists")
             .order_by("created_at")
             .prefetch_related(
@@ -467,7 +496,7 @@ class IndividualGlobalViewSet(
         return (
             super()
             .get_queryset()
-            .select_related("household", "household__admin2", "program")
+            .select_related("household", "household__admin2", "program__data_collecting_type")
             .prefetch_related("program__sanction_lists")
             .order_by("created_at")
             .prefetch_related(

@@ -4,7 +4,7 @@ from hope.models import Individual, IndividualRoleInHousehold, Payment
 
 
 def with_payment_related_data(queryset: QuerySet[Payment]) -> QuerySet[Payment]:
-    """Preload the relations PaymentListSerializer reads."""
+    """Preload the relations PaymentRowSerializer reads."""
     role_prefetch = Prefetch(
         "households_and_roles",
         queryset=IndividualRoleInHousehold.all_objects.only("id", "role", "individual_id", "household_id"),
@@ -12,7 +12,9 @@ def with_payment_related_data(queryset: QuerySet[Payment]) -> QuerySet[Payment]:
     )
     individual_prefetch = Prefetch(
         "household__individuals",
-        queryset=Individual.objects.select_related("program", "household").prefetch_related(role_prefetch),
+        queryset=Individual.objects.select_related("program__data_collecting_type", "household").prefetch_related(
+            role_prefetch
+        ),
         to_attr="prefetched_individuals",
     )
     return (
@@ -27,8 +29,8 @@ def with_payment_related_data(queryset: QuerySet[Payment]) -> QuerySet[Payment]:
             "program__business_area",
             "parent__program_cycle__program__data_collecting_type",
             "parent__delivery_mechanism",
-            "parent__financial_service_provider",
-            "parent__payment_plan_group",
+            "parent__payment_plan__financial_service_provider",
+            "parent__payment_plan",
         )
         .prefetch_related(
             individual_prefetch,

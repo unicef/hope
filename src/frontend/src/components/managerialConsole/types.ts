@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
+import type { PaymentPlanBulkAuthorizationResponse } from '@restgenerated/models/PaymentPlanBulkAuthorizationResponse';
 
 /** Variables accepted by the managerial-console bulk-action mutation. */
 export interface BulkActionVariables {
@@ -12,7 +13,9 @@ export interface BulkActionVariables {
  * A full `UseMutationResult` is structurally assignable to this.
  */
 export interface BulkActionMutation {
-  mutateAsync: (variables: BulkActionVariables) => Promise<unknown>;
+  mutateAsync: (
+    variables: BulkActionVariables,
+  ) => Promise<PaymentPlanBulkAuthorizationResponse | null>;
 }
 
 export type SelectHandler = (

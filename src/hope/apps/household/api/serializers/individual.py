@@ -81,15 +81,6 @@ class DocumentPhotoSerializer(serializers.ModelSerializer):
         )
 
 
-class IndividualSmallSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Individual
-        fields = (
-            "id",
-            "unicef_id",
-        )
-
-
 class IndividualIdNameSerializer(serializers.ModelSerializer):
     class Meta:
         model = Individual
@@ -287,6 +278,7 @@ class IndividualListSerializer(serializers.ModelSerializer):
             "sex",
             "relationship_display",
             "birth_date",
+            "phone_no",
             "deduplication_batch_status",
             "deduplication_batch_status_display",
             "biometric_deduplication_batch_status",
