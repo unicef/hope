@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { restQueryKey } from '@utils/queryKeys';
 import { TimezoneProvider } from 'src/timezoneContext';
 import { responsiveValue, useIsMobile } from 'src/responsive';
+import { useProgramContext } from 'src/programContext';
 
 const Root = styled.div`
   display: flex;
@@ -38,7 +39,8 @@ export const BaseHomeRouter: FC = () => {
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const open = isMobile ? mobileOpen : desktopOpen;
-  const { businessArea, programCode } = useBaseUrl();
+  const { businessArea, programCode, isAllPrograms } = useBaseUrl();
+  const { selectedProgram } = useProgramContext();
   const location = useLocation();
   const navigate = useNavigate();
   const setOpen = isMobile ? setMobileOpen : setDesktopOpen;
@@ -85,6 +87,11 @@ export const BaseHomeRouter: FC = () => {
     return <LoadingComponent />;
   }
 
+  // GlobalProgramSelect (in the AppBar) fills the programme context from the URL. Until it
+  // matches, pages would render with a null or previous programme (e.g. "undefined Size" labels).
+  const programContextReady =
+    isAllPrograms || selectedProgram?.code === programCode;
+
   const allBusinessAreasSlugs = profileData.businessAreas.map((el) => el.slug);
   const isBusinessAreaValid = allBusinessAreasSlugs.includes(businessArea);
 
@@ -111,7 +118,7 @@ export const BaseHomeRouter: FC = () => {
           sx={{ minWidth: responsiveValue<number | string>(0, 'auto') }}
         >
           <AppBarSpacer />
-          <Outlet />
+          {programContextReady ? <Outlet /> : <LoadingComponent />}
         </MainContent>
       </Root>
     </TimezoneProvider>

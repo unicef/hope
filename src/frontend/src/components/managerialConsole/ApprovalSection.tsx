@@ -1,7 +1,7 @@
 import type { Dispatch, FC, SetStateAction } from 'react';
 import { useState } from 'react';
 import { BaseSection } from '@components/core/BaseSection';
-import type { PaginatedPaymentPlanList } from '@restgenerated/models/PaginatedPaymentPlanList';
+import type { PaginatedPaymentPlanManagerialList } from '@restgenerated/models/PaginatedPaymentPlanManagerialList';
 import type {
   BulkActionMutation,
   SelectAllHandler,
@@ -28,6 +28,7 @@ import { useSnackbar } from '@hooks/useSnackBar';
 import { BlackLink } from '@components/core/BlackLink';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { ProgramSelect, useSortAndFilter } from './useSortAndFilter';
+import { getVisibleSelection } from './visibleSelection';
 import { showApiErrorMessages } from '@utils/utils';
 import { responsiveValue } from 'src/responsive';
 
@@ -36,7 +37,7 @@ interface ApprovalSectionProps {
   setSelectedApproved: Dispatch<SetStateAction<string[]>>;
   handleSelect: SelectHandler;
   handleSelectAll: SelectAllHandler;
-  inApprovalData: PaginatedPaymentPlanList;
+  inApprovalData: PaginatedPaymentPlanManagerialList;
   bulkAction: BulkActionMutation;
   enableSearch?: boolean;
 }
@@ -65,25 +66,12 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
     filterRows,
   } = useSortAndFilter({ initialSortField: null, initialSortDirection: 'asc' });
 
-  const handleSelectAllApproved = () => {
-    const ids = inApprovalData.results.map((plan) => plan.id);
-    handleSelectAll(ids, selectedApproved, setSelectedApproved);
-  };
-
   const programs = inApprovalData?.results?.reduce<string[]>((acc, row) => {
     if (!acc.includes(row.program)) {
       acc.push(row.program);
     }
     return acc;
   }, []);
-
-  const allSelected = inApprovalData?.results?.every((plan) =>
-    selectedApproved.includes(plan.id),
-  );
-
-  const selectedPlansUnicefIds = inApprovalData?.results
-    .filter((plan) => selectedApproved.includes(plan.id))
-    .map((plan) => plan.unicefId);
 
   const columns = [
     {
@@ -92,13 +80,14 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
       width: 200,
       renderCell: (params) => (
         <BlackLink
-          to={`/${businessArea}/programs/${params.row.programCode}/payment-module/${params.row.planType === 'FOLLOW_UP' ? 'followup-payment-plans' : 'payment-plans'}/${params.row.id}`}
+          to={`/${businessArea}/programs/${params.row.programCode}/payment-module/payment-plans/${params.row.id}`}
           newTab={true}
         >
           {params.value}
         </BlackLink>
       ),
     },
+    { field: 'name', headerName: t('Name'), width: 200 },
     { field: 'program', headerName: t('Programme Name'), width: 200 },
     {
       field: 'lastApprovalProcessDate',
@@ -121,6 +110,28 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
   );
   const sortedRows = sortRows(filteredRows);
 
+  const {
+    visibleIds,
+    visibleSelectedIds,
+    selectedPlansUnicefIds,
+    allSelected,
+  } = getVisibleSelection(sortedRows, selectedApproved);
+
+  const handleSelectAllApproved = () => {
+    handleSelectAll(visibleIds, visibleSelectedIds, setSelectedApproved);
+  };
+
+  // Drop the selection so plans hidden by the filter do not come back selected.
+  const handleProgramChange = (program: string) => {
+    setSelectedProgram(program);
+    setSelectedApproved([]);
+  };
+
+  const handleSearchChange = (text: string) => {
+    setSearchText(text);
+    setSelectedApproved([]);
+  };
+
   const title = t('Payment Plans pending for Approval');
 
   const buttons = (
@@ -131,7 +142,7 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
           value={searchText}
           data-cy="search-approval"
           size="small"
-          onChange={(e) => setSearchText(e.target.value)}
+          onChange={(e) => handleSearchChange(e.target.value)}
           slotProps={{
             input: {
               startAdornment: (
@@ -144,12 +155,12 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
         />
       )}
       <ApprovePaymentPlansModal
-        selectedPlansIds={selectedApproved}
+        selectedPlansIds={visibleSelectedIds}
         selectedPlansUnicefIds={selectedPlansUnicefIds}
         onApprove={async (_, comment) => {
           try {
             await bulkAction.mutateAsync({
-              ids: selectedApproved,
+              ids: visibleSelectedIds,
               action: 'APPROVE',
               comment: comment,
             });
@@ -173,7 +184,7 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
                 <Box sx={{ flex: 1 }}>
                   <Checkbox
                     data-cy="select-all-approval"
-                    checked={allSelected && selectedApproved.length > 0}
+                    checked={allSelected}
                     onClick={handleSelectAllApproved}
                   />
                 </Box>
@@ -184,7 +195,7 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
                     <ProgramSelect
                       dataCy="program-select-approval"
                       selectedProgram={selectedProgram}
-                      setSelectedProgram={setSelectedProgram}
+                      setSelectedProgram={handleProgramChange}
                       programs={programs}
                     />
                   ) : (
@@ -202,14 +213,17 @@ export const ApprovalSection: FC<ApprovalSectionProps> = ({
           </TableHead>
           <TableBody>
             {sortedRows.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow
+                key={row.id}
+                data-cy={`row-approval-${row.unicefId}`}
+              >
                 <TableCell padding="checkbox">
                   <Checkbox
                     data-cy="select-approval"
-                    checked={selectedApproved.includes(row.id)}
+                    checked={visibleSelectedIds.includes(row.id)}
                     onChange={() =>
                       handleSelect(
-                        selectedApproved,
+                        visibleSelectedIds,
                         setSelectedApproved,
                         row.id,
                       )

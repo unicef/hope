@@ -12,6 +12,8 @@ import { BlackLink } from '@components/core/BlackLink';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { useTranslation } from 'react-i18next';
 import type { PaginatedIndividualListList } from '@restgenerated/models/PaginatedIndividualListList';
+import type { IndividualList } from '@restgenerated/models/IndividualList';
+import { getPersonDetailsPath, isSocialWorkerProgram } from './personPaths';
 
 interface INDDataTableProps {
   indData: PaginatedIndividualListList;
@@ -33,9 +35,17 @@ const INDDataTable: React.FC<INDDataTableProps> = ({ indData }) => {
         </TableHead>
         <TableBody>
           {indData.results && indData.results.length > 0 ? (
-            indData.results.map((individual: any) => {
-              const individualDetailsPath = `/${businessArea}/programs/${individual.program.code}/population/individuals/${individual.id}`;
-              const householdDetailsPath = `/${businessArea}/programs/${individual.program.code}/population/household/${individual.household.id}`;
+            indData.results.map((individual: IndividualList) => {
+              const socialWorkerProgram = isSocialWorkerProgram(
+                individual.program,
+              );
+              const individualDetailsPath = getPersonDetailsPath(
+                businessArea,
+                individual.program?.code,
+                individual.id,
+                socialWorkerProgram,
+              );
+              const householdDetailsPath = `/${businessArea}/programs/${individual.program?.code}/population/household/${individual.household?.id}`;
               const programDetailsPath = `/${baseUrl}/details/${individual?.program?.code}`;
               return (
                 <TableRow key={individual.id} hover>
@@ -45,9 +55,13 @@ const INDDataTable: React.FC<INDDataTableProps> = ({ indData }) => {
                     </BlackLink>
                   </TableCell>
                   <TableCell>
-                    <BlackLink to={householdDetailsPath}>
-                      {individual?.household?.unicefId}
-                    </BlackLink>
+                    {!socialWorkerProgram && individual.household?.id ? (
+                      <BlackLink to={householdDetailsPath}>
+                        {individual.household.unicefId}
+                      </BlackLink>
+                    ) : (
+                      '-'
+                    )}
                   </TableCell>
                   <TableCell>
                     <BlackLink to={programDetailsPath}>

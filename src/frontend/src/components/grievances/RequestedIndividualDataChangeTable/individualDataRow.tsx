@@ -84,7 +84,7 @@ export const individualDataRow = (
           )
         )}
       </TableCell>
-      <TableCell id={labelId} scope="row" align="left">
+      <TableCell id={labelId} scope="row" align="left" data-cy="field-name">
         <Capitalize>
           {row[0] === 'sex'
             ? 'gender'

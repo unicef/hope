@@ -304,9 +304,11 @@ export function UserProfileMenu({
                       <br />
                       {formatTooltip(now, meData.effectiveTimezone)}
                       <br />
-                      {meData.timezone
-                        ? 'Personal timezone preference'
-                        : `Inherited from ${businessAreaData?.name ?? businessAreaSlug}`}
+                      <span data-cy="timezone-source">
+                        {meData.timezone
+                          ? 'Personal timezone preference'
+                          : `Inherited from ${businessAreaData?.name ?? businessAreaSlug}`}
+                      </span>
                     </CurrentLocalTime>
                   </TimezonePickerContainer>
                   <MenuItem

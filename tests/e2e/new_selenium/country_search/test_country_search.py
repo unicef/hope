@@ -6,15 +6,6 @@ from hope.models import BusinessArea, Household, Individual, Program
 
 pytestmark = pytest.mark.django_db()
 
-NAV_COUNTRY_SEARCH = 'a[data-cy="nav-Country Search"]'
-PAGE_HEADER_TITLE = 'h5[data-cy="page-header-title"]'
-SEARCH_FOR = "#search-for"
-LISTBOX = 'ul[role="listbox"]'
-SEARCH_INPUT = 'div[data-cy="office-filters-search"] input'
-BUTTON_APPLY = 'button[data-cy="button-filters-apply"]'
-PAGE_DETAILS = 'div[data-cy="page-details-container"]'
-RESULTS_TABLE = f"{PAGE_DETAILS} table"
-
 
 @pytest.fixture
 def program(business_area: BusinessArea) -> Program:
@@ -32,20 +23,20 @@ def individual(business_area: BusinessArea, program: Program, household: Househo
 
 
 def search(browser: HopeTestBrowser, search_for: str, value: str) -> None:
-    browser.wait_for_element_clickable(NAV_COUNTRY_SEARCH).click()
-    browser.assert_text("Country Search", PAGE_HEADER_TITLE)
-    browser.click(SEARCH_FOR)
-    browser.wait_for_element_visible(f'{LISTBOX} li[data-value="{search_for}"]').click()
-    browser.wait_for_element_absent(LISTBOX)
-    browser.type(SEARCH_INPUT, value)
-    browser.click(BUTTON_APPLY)
+    browser.wait_for_element_clickable('a[data-cy="nav-Country Search"]').click()
+    browser.assert_exact_text("Country Search", 'h5[data-cy="page-header-title"]')
+    browser.click("#search-for")
+    browser.wait_for_element_visible(f'ul[role="listbox"] li[data-value="{search_for}"]').click()
+    browser.wait_for_element_absent('ul[role="listbox"]')
+    browser.type('div[data-cy="office-filters-search"] input', value)
+    browser.click('button[data-cy="button-filters-apply"]')
 
 
 @pytest.mark.parametrize(
-    ("beneficiary_fixture", "search_for"),
+    ("beneficiary_fixture", "search_for", "programme_column"),
     [
-        pytest.param("household", "HH", id="household"),
-        pytest.param("individual", "IND", id="individual"),
+        pytest.param("household", "HH", 2, id="household"),
+        pytest.param("individual", "IND", 3, id="individual"),
     ],
 )
 def test_country_search_finds_beneficiary_by_id(
@@ -54,16 +45,22 @@ def test_country_search_finds_beneficiary_by_id(
     login: HopeTestBrowser,
     beneficiary_fixture: str,
     search_for: str,
+    programme_column: int,
 ) -> None:
     beneficiary = request.getfixturevalue(beneficiary_fixture)
 
     search(login, search_for, beneficiary.unicef_id)
 
-    login.assert_text(beneficiary.unicef_id, RESULTS_TABLE)
-    login.assert_text(program.name, RESULTS_TABLE)
+    login.assert_exact_text(beneficiary.unicef_id, 'div[data-cy="page-details-container"] tbody td:nth-child(1)')
+    login.assert_exact_text(
+        program.name, f'div[data-cy="page-details-container"] tbody td:nth-child({programme_column})'
+    )
 
 
 def test_country_search_shows_no_results_for_unknown_id(household: Household, login: HopeTestBrowser) -> None:
     search(login, "HH", "HH-00-0000.0000")
 
-    login.assert_text("No results found", PAGE_DETAILS)
+    login.assert_exact_text(
+        "No results found. Please adjust your search criteria and try again.",
+        'h6[data-cy="no-results-message"]',
+    )

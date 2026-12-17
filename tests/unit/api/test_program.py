@@ -6,7 +6,12 @@ from django.utils import timezone
 import pytest
 from rest_framework.test import APIClient
 
-from extras.test_utils.factories import BeneficiaryGroupFactory, DataCollectingTypeFactory, PayeeTypeFactory
+from extras.test_utils.factories import (
+    BeneficiaryGroupFactory,
+    DataCollectingTypeFactory,
+    PayeeTypeFactory,
+    ProgramFactory,
+)
 from hope.models import APIToken, BeneficiaryGroup, BusinessArea, DataCollectingType, Program
 from hope.models.grant import Grant
 from unit.api.conftest import token_grant_permission
@@ -23,6 +28,16 @@ def dct_without_payee_type(db) -> DataCollectingType:
 def payee_label_of_other_payee_type(db) -> BeneficiaryGroup:
     return BeneficiaryGroupFactory(
         name="Education workers", payee_type=PayeeTypeFactory(name="Incentive Payee", gl_code="7700430")
+    )
+
+
+@pytest.fixture
+def social_worker_program(business_area: BusinessArea) -> Program:
+    payee_type = PayeeTypeFactory(name="Incentive Payee", gl_code="7700430")
+    return ProgramFactory(
+        business_area=business_area,
+        data_collecting_type=DataCollectingTypeFactory(type=DataCollectingType.Type.SOCIAL, payee_type=payee_type),
+        beneficiary_group=BeneficiaryGroupFactory(name="Social", payee_type=payee_type),
     )
 
 
@@ -215,6 +230,7 @@ def _global_expected(p: Program) -> dict:
             "gl_code": "7700410",
         },
         "biometric_deduplication_enabled": p.biometric_deduplication_enabled,
+        "is_social_worker_program": False,
     }
 
 
@@ -243,6 +259,22 @@ def test_global_list_returns_all_programs(
     assert _global_expected(program_active) in results
     assert _global_expected(program_draft) in results
     assert _global_expected(program_other_ba) in results
+
+
+def test_global_list_returns_is_social_worker_program_true_for_social_dct(
+    token_api_client: APIClient,
+    api_token: APIToken,
+    program_global_list_url: str,
+    social_worker_program: Program,
+) -> None:
+    with token_grant_permission(api_token, Grant.API_READ_ONLY):
+        response = token_api_client.get(program_global_list_url)
+
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert len(results) == 1
+    assert results[0]["id"] == str(social_worker_program.id)
+    assert results[0]["is_social_worker_program"] is True
 
 
 def test_global_list_does_not_query_payee_type_per_program(

@@ -97,6 +97,7 @@ class HouseholdFilter(UpdatedAtFilter):
     survey_id = CharFilter(method="filter_survey_id")
     message_id = CharFilter(method="filter_message_id")
     recipient_id = CharFilter(method="filter_recipient_id")
+    org_name_enumerator = CharFilter(field_name="org_name_enumerator")
 
     class Meta:
         model = Household
@@ -286,6 +287,7 @@ class IndividualFilter(UpdatedAtFilter):
     rdi_id = CharFilter(method="filter_rdi_id")
     duplicates_only = BooleanFilter(method="filter_duplicates_only")
     rdi_merge_status = ChoiceFilter(method="rdi_merge_status_filter", choices=MergeStatusModel.STATUS_CHOICE)
+    org_name_enumerator = CharFilter(field_name="household__org_name_enumerator")
 
     class Meta:
         model = Individual
@@ -525,11 +527,15 @@ class HouseholdOfficeSearchFilter(OfficeSearchFilterMixin, HouseholdFilter):
     def filter_by_household_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(unicef_id=unicef_id)
 
+    def filter_by_individual_unicef_id_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+        return queryset.filter(
+            pk__in=Individual.all_objects.filter(unicef_id=unicef_id).values_list("household_id", flat=True)
+        )
+
     def filter_by_individual_for_office_search(self, queryset: QuerySet, value: str) -> QuerySet:
-        """Filter households by individual UNICEF ID, phone number or name."""
+        """Filter households by individual phone number or name."""
         q_filters = (
-            Q(individuals__unicef_id=value)
-            | Q(individuals__phone_no__icontains=value)
+            Q(individuals__phone_no__icontains=value)
             | Q(individuals__phone_no_alternative__icontains=value)
             | Q(individuals__full_name__icontains=value)
             | Q(individuals__given_name__icontains=value)
@@ -542,7 +548,7 @@ class HouseholdOfficeSearchFilter(OfficeSearchFilterMixin, HouseholdFilter):
         )
         return queryset.filter(q_filters).distinct()
 
-    def filter_by_payment_plan_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+    def filter_by_payment_list_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(
             pk__in=Payment.objects.filter(parent__unicef_id=unicef_id).values_list("household_id", flat=True)
         )
@@ -594,11 +600,13 @@ class IndividualOfficeSearchFilter(OfficeSearchFilterMixin, IndividualFilter):
     def filter_by_household_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(household__unicef_id=unicef_id)
 
+    def filter_by_individual_unicef_id_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+        return queryset.filter(unicef_id=unicef_id)
+
     def filter_by_individual_for_office_search(self, queryset: QuerySet, value: str) -> QuerySet:
-        """Filter individuals by UNICEF ID, phone number or name."""
+        """Filter individuals by phone number or name."""
         q_filters = (
-            Q(unicef_id=value)
-            | Q(phone_no__icontains=value)
+            Q(phone_no__icontains=value)
             | Q(phone_no_alternative__icontains=value)
             | Q(full_name__icontains=value)
             | Q(given_name__icontains=value)
@@ -611,7 +619,7 @@ class IndividualOfficeSearchFilter(OfficeSearchFilterMixin, IndividualFilter):
         )
         return queryset.filter(q_filters).distinct()
 
-    def filter_by_payment_plan_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
+    def filter_by_payment_list_for_office_search(self, queryset: QuerySet, unicef_id: str) -> QuerySet:
         return queryset.filter(
             pk__in=Payment.objects.filter(parent__unicef_id=unicef_id).values_list("head_of_household_id", flat=True)
         )

@@ -34,7 +34,8 @@
                     "name": "Household",
                     "gl_code": "7700410"
                 },
-                "biometric_deduplication_enabled": false
+                "biometric_deduplication_enabled": false,
+                "is_social_worker_program": false
             }
         ]
     },

@@ -44,7 +44,8 @@
                 "program": {
                     "id": "877ae6ad-31aa-40fc-9c37-3e0c6b6f4904",
                     "name": "Program 0",
-                    "code": "jzh5"
+                    "code": "jzh5",
+                    "is_social_worker_program": false
                 },
                 "last_registration_date": "2025-01-01",
                 "role": null

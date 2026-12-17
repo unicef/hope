@@ -1,8 +1,10 @@
 from collections.abc import Generator
 import contextlib
+import io
 from unittest.mock import MagicMock, Mock, patch
 
 from django_celery_boost.models import AsyncJobModel
+import openpyxl
 import pytest
 
 from extras.test_utils.factories import (
@@ -71,6 +73,7 @@ def rdi(business_area, program, user, import_data) -> RegistrationDataImport:
 def mock_parser_class() -> Generator[MagicMock, None, None]:
     with patch("hope.apps.generic_import.celery_tasks.XlsxSomaliaParser") as mock_cls:
         parser = Mock()
+        parser.errors = []
         parser.households_data = []
         parser.individuals_data = []
         parser.documents_data = []
@@ -87,6 +90,46 @@ def mock_importer_class() -> Generator[MagicMock, None, None]:
         importer.import_data.return_value = []
         mock_cls.return_value = importer
         yield mock_cls
+
+
+@pytest.fixture
+def import_data_missing_columns(business_area) -> ImportData:
+    workbook = openpyxl.Workbook()
+    workbook.active.append(["HouseholdCSSPID", "IndividualName"])
+    workbook.active.append(["HH-1", "John Doe"])
+    content = io.BytesIO()
+    workbook.save(content)
+    return ImportDataFactory(
+        status=ImportData.STATUS_PENDING,
+        business_area_slug=business_area.slug,
+        data_type=ImportData.XLSX,
+        file__data=content.getvalue(),
+    )
+
+
+@pytest.fixture
+def rdi_missing_columns(business_area, program, user, import_data_missing_columns) -> RegistrationDataImport:
+    return RegistrationDataImportFactory(
+        status=RegistrationDataImport.IMPORT_SCHEDULED,
+        business_area=business_area,
+        program=program,
+        imported_by=user,
+        data_source=RegistrationDataImport.XLS,
+        import_data=import_data_missing_columns,
+    )
+
+
+@pytest.fixture
+def async_job_missing_columns(rdi_missing_columns) -> AsyncJob:
+    return AsyncJob.objects.create(
+        program=rdi_missing_columns.program,
+        action="hope.apps.generic_import.celery_tasks.process_generic_import_async_task_action",
+        config={
+            "registration_data_import_id": str(rdi_missing_columns.id),
+            "import_data_id": str(rdi_missing_columns.import_data_id),
+        },
+        group_key="generic_import",
+    )
 
 
 @pytest.fixture
@@ -474,3 +517,16 @@ def test_process_generic_import_task_schedules_async_job(rdi, django_capture_on_
         description=f"Process generic import for registration data import {rdi.id}",
     )
     mock_job.queue.assert_called_once_with()
+
+
+@pytest.mark.django_db
+def test_process_generic_import_task_sets_import_error_when_parser_rejects_file(
+    import_data_missing_columns, rdi_missing_columns, async_job_missing_columns
+):
+    process_generic_import_async_task_action(async_job_missing_columns)
+
+    import_data_missing_columns.refresh_from_db()
+    rdi_missing_columns.refresh_from_db()
+    assert import_data_missing_columns.status == ImportData.STATUS_VALIDATION_ERROR
+    assert rdi_missing_columns.status == RegistrationDataImport.IMPORT_ERROR
+    assert "Missing required columns" in rdi_missing_columns.error_message

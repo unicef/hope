@@ -305,6 +305,7 @@ def test_individuals_list(list_context: dict, create_user_role_with_permissions:
             "id": str(individual.program.id),
             "name": individual.program.name,
             "code": individual.program.code,
+            "is_social_worker_program": False,
         }
         assert individual_result["last_registration_date"] == f"{individual.last_registration_date:%Y-%m-%d}"
 

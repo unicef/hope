@@ -5,7 +5,7 @@ from functools import cached_property, partial
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
-from django.db.models import Field, Model
+from django.db.models import Field, Model, Q
 from django.db.transaction import atomic
 from django.http import Http404
 from django.utils import timezone
@@ -28,11 +28,13 @@ from hope.api.endpoints.rdi.cw_ids import (
     existing_cw_ids,
 )
 from hope.api.endpoints.rdi.mixin import HouseholdUploadMixin
-from hope.api.endpoints.rdi.stored_images import (
-    STORED_IMAGE_DIRECTORY_CONTEXT_KEY,
+from hope.api.endpoints.rdi.stored_files import (
+    CW_FILE_NAME_PREFIX,
+    STORED_FILE_DIRECTORY_CONTEXT_KEY,
     ImageFlexFieldsValidationMixin,
+    StoredFileField,
     StoredImageField,
-    get_stored_image_directory,
+    get_stored_file_directory,
 )
 from hope.api.endpoints.rdi.upload import BirthDateValidator
 from hope.api.utils import CurrencySlugRelatedField, OnUnchangedCode
@@ -47,10 +49,12 @@ from hope.apps.household.const import (
     ROLE_PRIMARY,
     SEX_CHOICE,
 )
+from hope.apps.payment.api.serializers import ATTACHMENT_ALLOWED_EXTENSIONS
 from hope.apps.periodic_data_update.utils import populate_pdu_with_null_values
 from hope.apps.utils.phone import calculate_phone_numbers_validity
 from hope.models import (
     Account,
+    AccountAttachment,
     AccountType,
     Area,
     Country,
@@ -123,6 +127,22 @@ class DocumentSerializerLax(serializers.ModelSerializer):
         fields = ["type", "country", "image", "document_number", "issuance_date", "expiry_date"]
 
 
+class AccountAttachmentLaxSerializer(serializers.Serializer):
+    file = StoredFileField(
+        model_field=(AccountAttachment, "file"),
+        extensions=ATTACHMENT_ALLOWED_EXTENSIONS,
+        name_prefix=CW_FILE_NAME_PREFIX,
+        max_size=AccountAttachment.FILE_SIZE_LIMIT,
+        help_text=(
+            "Name of a file in the media storage, relative to the container root, as "
+            f"'<year>/<business area slug>/<program code>/{CW_FILE_NAME_PREFIX}<file name>'. "
+            f"Allowed types: {', '.join(ATTACHMENT_ALLOWED_EXTENSIONS)}, "
+            f"at most {AccountAttachment.FILE_SIZE_LIMIT // (1024 * 1024)}MB."
+        ),
+    )
+    title = serializers.CharField(max_length=255, allow_blank=True, required=False, default="")
+
+
 class AccountLaxSerializer(serializers.ModelSerializer):
     type = serializers.SlugRelatedField(
         source="account_type",
@@ -135,16 +155,22 @@ class AccountLaxSerializer(serializers.ModelSerializer):
         required=False, queryset=FinancialInstitution.objects.all()
     )
     data = serializers.JSONField(required=False, default=dict)  # type: ignore
+    attachments = AccountAttachmentLaxSerializer(many=True, required=False)
 
     class Meta:
         model = PendingAccount
-        fields = ["type", "number", "financial_institution", "data"]
+        fields = ["type", "number", "financial_institution", "data", "attachments"]
+
+    def validate_attachments(self, value: list[dict]) -> list[dict]:
+        if len(value) > AccountAttachment.FILE_LIMIT:
+            raise ValidationError(f"An account cannot have more than {AccountAttachment.FILE_LIMIT} attachments.")
+        return value
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         attrs = super().validate(attrs)
         if not attrs.get("financial_institution"):
-            account_type = attrs["account_type"]
-            number = attrs["number"]
+            account_type = attrs["account_type"].key
+            number = attrs.get("number")
             attrs["financial_institution"] = FinancialInstitution.get_generic_one(
                 account_type, Account.is_valid_iban(number)
             )
@@ -207,7 +233,7 @@ class HandleFlexFieldsMixin:
 
     def _ensure_flex_fields_cache(self) -> None:
         if not hasattr(self, "registered_flex_fields_cache"):
-            self.registered_flex_fields_cache: dict[int, set[str] | None] = {
+            self.registered_flex_fields_cache: dict[int, dict[str, str] | None] = {
                 FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL: None,
                 FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD: None,
             }
@@ -219,16 +245,23 @@ class HandleFlexFieldsMixin:
                 FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD: None,
             }
 
-    def get_registered_flex_fields(self, associated_with: int) -> set[str] | None:
+    def get_registered_flex_fields(self, associated_with: int) -> dict[str, str] | None:
+        """Map every accepted key, the attribute name with or without its suffix, to the attribute name.
+
+        Covers global attributes and the ones of the programme the data is imported to.
+        """
         self._ensure_flex_fields_cache()
         if self.registered_flex_fields_cache[associated_with] is None:
-            flex_fields = FlexibleAttribute.objects.filter(
-                associated_with=associated_with,
-                is_removed=False,
-            ).values_list("name", flat=True)
-            self.registered_flex_fields_cache[associated_with] = {
-                name.removesuffix(self.suffix_mapping[associated_with]) for name in flex_fields
-            }
+            names = list(
+                FlexibleAttribute.objects.filter(
+                    Q(program__isnull=True) | Q(program=self._rdi_program),
+                    associated_with=associated_with,
+                    is_removed=False,
+                ).values_list("name", flat=True)
+            )
+            suffix = self.suffix_mapping[associated_with]
+            names_without_suffix = {name.removesuffix(suffix): name for name in names}
+            self.registered_flex_fields_cache[associated_with] = names_without_suffix | {name: name for name in names}
         return self.registered_flex_fields_cache[associated_with]
 
     def get_image_flex_fields(self, associated_with: int) -> set[str] | None:
@@ -239,27 +272,37 @@ class HandleFlexFieldsMixin:
                 type=FlexibleAttribute.IMAGE,
                 is_removed=False,
             ).values_list("name", flat=True)
-            self.image_flex_fields_cache[associated_with] = {
-                name.removesuffix(self.suffix_mapping[associated_with]) for name in flex_fields
-            }
+            self.image_flex_fields_cache[associated_with] = set(flex_fields)
         return self.image_flex_fields_cache[associated_with]
 
     def get_matching_flex_fields(self, flex_field_candidates: set[Any], associated_with: int) -> set[str]:
         registered_flex_fields = self.get_registered_flex_fields(associated_with=associated_with)
-        return flex_field_candidates & registered_flex_fields if registered_flex_fields is not None else set()
+        return flex_field_candidates & registered_flex_fields.keys() if registered_flex_fields is not None else set()
+
+    def _with_attribute_names(self, flex_fields: dict, associated_with: int) -> dict:
+        names = self.get_registered_flex_fields(associated_with) or {}
+        result = {}
+        for key, value in flex_fields.items():
+            attribute_name = names.get(key, key)
+            is_short_name = key != attribute_name
+            if is_short_name and attribute_name in flex_fields:
+                continue
+            result[attribute_name] = value
+        return result
 
     def handle_flex_fields(
         self, associated_with: int, model: type[Model], raw_data: dict, reserved_fields: set[Any] | None = None
     ) -> None:
-        if raw_data.get("flex_fields"):
-            return
+        flex_fields = raw_data.get("flex_fields")
+        if not flex_fields:
+            reserved_fields = reserved_fields or set()
+            model_fields = {f.name for f in model._meta.get_fields() if isinstance(f, Field)}
+            flex_field_candidates = raw_data.keys() - model_fields - reserved_fields
+            matching = self.get_matching_flex_fields(flex_field_candidates, associated_with)
+            flex_fields = {flex_field: raw_data.pop(flex_field) for flex_field in matching}
 
-        reserved_fields = reserved_fields or set()
-
-        model_fields = {f.name for f in model._meta.get_fields() if isinstance(f, Field)}
-        flex_field_candidates = raw_data.keys() - model_fields - reserved_fields
-        flex_fields = self.get_matching_flex_fields(flex_field_candidates, associated_with)
-        raw_data["flex_fields"] = {flex_field: raw_data.pop(flex_field) for flex_field in flex_fields}
+        if isinstance(flex_fields, dict):
+            raw_data["flex_fields"] = self._with_attribute_names(flex_fields, associated_with)
 
     def handle_individual_flex_fields(self, raw_data: dict, reserved_fields: set[Any] | None = None) -> None:
         self.handle_flex_fields(
@@ -298,8 +341,8 @@ class CreateLaxBaseView(HOPEAPIBusinessAreaView, HandleFlexFieldsMixin):
         return self.selected_rdi.program
 
     @cached_property
-    def _stored_image_directory(self) -> str:
-        return get_stored_image_directory(self.selected_business_area.slug, self._rdi_program.code)
+    def _stored_file_directory(self) -> str:
+        return get_stored_file_directory(self.selected_business_area.slug, self._rdi_program.code)
 
 
 class CreateLaxIndividuals(CreateLaxBaseView):
@@ -419,11 +462,19 @@ class CreateLaxIndividuals(CreateLaxBaseView):
 
     def _bulk_create_accounts(self, batch_size: int) -> None:
         account_instances: list[PendingAccount] = []
+        attachment_instances: list[AccountAttachment] = []
         for acc in self.staging.prepared_accounts:
             ind = acc.pop("individual")
-            account_instances.append(PendingAccount(individual_id=ind.id, **acc))
+            attachments = acc.pop("attachments", [])
+            account = PendingAccount(individual_id=ind.id, **acc)
+            account_instances.append(account)
+            attachment_instances.extend(
+                AccountAttachment(account=account, file=item["file"], title=item["title"]) for item in attachments
+            )
         if account_instances:
             PendingAccount.objects.bulk_create(account_instances, batch_size=batch_size)
+        if attachment_instances:
+            AccountAttachment.objects.bulk_create(attachment_instances, batch_size=batch_size)
 
     @extend_schema(request=IndividualSerializer(many=True))
     @atomic
@@ -462,7 +513,7 @@ class CreateLaxIndividuals(CreateLaxBaseView):
                         "get_image_flex_fields": partial(
                             self.get_image_flex_fields, FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL
                         ),
-                        STORED_IMAGE_DIRECTORY_CONTEXT_KEY: self._stored_image_directory,
+                        STORED_FILE_DIRECTORY_CONTEXT_KEY: self._stored_file_directory,
                     },
                 )
 
@@ -661,7 +712,7 @@ class CreateLaxHouseholds(CreateLaxBaseView, HouseholdUploadMixin):
                     "get_image_flex_fields": partial(
                         self.get_image_flex_fields, FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD
                     ),
-                    STORED_IMAGE_DIRECTORY_CONTEXT_KEY: self._stored_image_directory,
+                    STORED_FILE_DIRECTORY_CONTEXT_KEY: self._stored_file_directory,
                 },
             )
             if serializer.is_valid():

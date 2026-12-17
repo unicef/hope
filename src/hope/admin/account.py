@@ -27,7 +27,7 @@ from hope.models import (
 class AccountAttachmentInline(AutocompleteForeignKeyMixin, admin.TabularInline):
     model = AccountAttachment
     extra = 0
-    fields = ("title", "file", "uploaded_at", "created_by", "view_link")
+    fields = ("title", "file", "extra", "uploaded_at", "created_by", "view_link")
 
     readonly_fields = ("uploaded_at", "created_by", "view_link")
 
