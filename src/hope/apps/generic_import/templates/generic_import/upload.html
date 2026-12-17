@@ -8,7 +8,7 @@
 
 {% block main %}
 <div class="generic-import-container">
-    <h1 class="generic-import-title">{% translate "Generic Import - Upload File" %}</h1>
+    <h1 class="generic-import-title" data-cy="generic-import-title">{% translate "Generic Import - Upload File" %}</h1>
 
     {% if messages %}
     <div class="messages">
@@ -78,10 +78,10 @@
 
             <div class="file-upload-wrapper">
                 {{ form.file }}
-                <label for="{{ form.file.id_for_label }}" class="file-upload-label">
+                <label for="{{ form.file.id_for_label }}" class="file-upload-label" data-cy="file-upload-label">
                     <div class="file-upload-text">
-                        <div class="main-text">{% translate "Click to upload or drag and drop" %}</div>
-                        <div class="sub-text">{% translate "Excel files (.xlsx, .xls) - Max 50 MB" %}</div>
+                        <div class="main-text" data-cy="file-upload-main-text">{% translate "Click to upload or drag and drop" %}</div>
+                        <div class="sub-text" data-cy="file-upload-sub-text">{% translate "Excel files (.xlsx, .xls) - Max 50 MB" %}</div>
                     </div>
                 </label>
             </div>
@@ -99,7 +99,7 @@
         </div>
 
         <div class="form-group">
-            <button type="submit" class="submit-button">
+            <button type="submit" class="submit-button" data-cy="button-submit">
                 {% translate "Upload and Process" %}
             </button>
         </div>

@@ -72,7 +72,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 0+1 | docs, `tools/audit_new_selenium.py`; `auth`, `error_page`, `country_search`, `dashboard`, `activity_log`, `user_profile`, `navigation`, `managerial_console`, `accountability`, `filters` | 172 | 5 | 🟡 in review |
 | 2 | `people`, `programme_population` | 122 | 0 | 🟡 in review |
 | 3 | `program_details` | 149 | 0 | 🟡 in review |
-| 4 | `generic_import`, `registration_data_import` | 20 | | ⬜ |
+| 4 | `generic_import`, `registration_data_import` | 20 | 0 | 🟡 in review |
 | 5 | `payment_verification` | 55 | | ⬜ |
 | 6 | `payment_module` part A (all files except B) | 96 | | ⬜ |
 | 7 | `payment_module` part B: `test_payment_plan_group.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_plan.py`, `conftest.py` | 26 | | ⬜ |
@@ -121,9 +121,15 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 - Helpers checked and kept: `fill_programme_create_required_fields` branches on its `fill_dates` argument, not on
   test data; `add_time_series_field` loops over the given round names; `_programme` loops over cycles inside fixtures.
 
-### PR 4: `generic_import` + `registration_data_import`
-- `registration_data_import` has no `assert_exact_text` yet.
-- Mostly inlining constants in `generic_import`.
+### PR 4: `generic_import` + `registration_data_import` (done)
+- The generic import page is a Django template, not React. Added `data-cy` hooks in `generic_import/upload.html`
+  (`generic-import-title`, `file-upload-label`, `file-upload-main-text`, `file-upload-sub-text`, `button-submit`) in
+  place of the CSS-class selectors. The script doesn't flag non-`.Mui` classes, so these were found by hand.
+- The upload alert is compared exactly with `upload_alert(rdi)` (`generic_import/conftest.py`). It shows the status
+  at upload time, which is always "Import Scheduled", not the status the import ends in.
+- The 403 page is checked on `#content h1`, `#content pre` and the exact page title, not on `body`.
+- `"Missing required columns" in rdi.error_message` stays a substring check: it is long backend prose.
+- `registration_data_import`: all asserts are exact. "RDI refused" uses PR 3's `data-cy="snackbar"`.
 
 ### PR 5: `payment_verification`
 - `assert_text` → exact.

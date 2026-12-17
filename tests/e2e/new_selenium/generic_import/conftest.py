@@ -19,11 +19,17 @@ from hope.models import (
     DataCollectingType,
     FinancialInstitution,
     Program,
+    RegistrationDataImport,
 )
 
 GENERIC_IMPORT_URL = "/api/generic-import/upload/"
 AFGHANISTAN_PROGRAM_NAME = "Test Program"
 SOMALIA_PROGRAM_NAME = "Somalia Test Program"
+
+
+def upload_alert(rdi: RegistrationDataImport) -> str:
+    # The alert shown by upload.html when the upload request returns, before the import task runs.
+    return f"File uploaded successfully!\nImport: {rdi.name}\nStatus: Import Scheduled"
 
 
 @pytest.fixture
