@@ -1,8 +1,8 @@
-# Fill in who sent old Payment Plans and Follow-Up Instructions for closure, and who closed them, from the activity log.
+# Fill in who sent old Payment Plans and Follow-Up Instructions for closure, from the activity log.
 #
 # Payment migration 0096 adds the `sent_for_closure_*` columns to ApprovalProcess empty. The activity log holds the
 # user and the time of every "Set Ready for Closure" click, so the plans sent for closure before that deploy can be
-# completed from it. Plans closed before `closed_by` existed have no closer either; the log has that user as well.
+# completed from it.
 #
 # Name and job title are the ones Active Directory / the user record hold today, not those from the day of the action.
 #
@@ -10,14 +10,12 @@
 # whole file, then call:
 #   backfill_sent_for_closure()               prints what would change
 #   backfill_sent_for_closure(dry_run=False)  saves it
-#   backfill_closed_by()                      prints what would change
-#   backfill_closed_by(dry_run=False)         saves it
 # Only empty rows are touched, so calling it again is safe. Needs AZURE_CLIENT_ID / AZURE_CLIENT_SECRET for the titles.
 
 from functools import cache
 
 from hope.apps.account.actor_snapshot import build_actor_snapshot
-from hope.models import ApprovalProcess, FollowUpInstruction, LogEntry, PaymentList, PaymentPlan
+from hope.models import ApprovalProcess, FollowUpInstruction, LogEntry, PaymentPlan
 
 SENT_FOR_CLOSURE_STATUSES = ("READY_FOR_CLOSURE", "CLOSED")
 
@@ -60,29 +58,6 @@ def backfill_sent_for_closure(dry_run=True):
                 )
             filled.append(f"{owner_field} {owner.pk}: {entry.user.email} {entry.timestamp:%Y-%m-%d}")
     print_report("sent for closure", dry_run, filled, no_log_entry, no_user)
-
-
-def backfill_closed_by(dry_run=True):
-    filled, no_log_entry, no_user = [], [], []
-    for model in (PaymentList, PaymentPlan, FollowUpInstruction):
-        closed = {"payment_lists__status": "CLOSED"} if model is FollowUpInstruction else {"status": "CLOSED"}
-        for record in model.objects.filter(closed_by__isnull=True, **closed).distinct().iterator():
-            object_ids = [record.pk]
-            if model is not PaymentList:
-                object_ids += record.payment_lists.values_list("pk", flat=True)
-            entry = newest_status_change(object_ids, to="CLOSED")
-            if entry is None:
-                no_log_entry.append(f"{model.__name__} {record.pk}")
-                continue
-            if entry.user is None:
-                no_user.append(f"{model.__name__} {record.pk}")
-                continue
-            if not dry_run:
-                model.objects.filter(pk=record.pk).update(
-                    closed_by=entry.user, **snapshot_of(entry.user).as_model_fields("closed_by")
-                )
-            filled.append(f"{model.__name__} {record.pk}: {entry.user.email} {entry.timestamp:%Y-%m-%d}")
-    print_report("closed by", dry_run, filled, no_log_entry, no_user)
 
 
 def print_report(title, dry_run, filled, no_log_entry, no_user):
