@@ -156,6 +156,12 @@ browser.assert_exact_text(
 )
 ```
 
+Messages have value-only hooks too:
+- Formik field errors: `[data-cy="helper-text-<field name>"]` (text, date and select fields), e.g.
+  `assert_exact_text("Sector is required", '[data-cy="helper-text-sector"]')`.
+- Snackbar messages: `div[data-cy="snackbar"]`. API errors are shown as `"<Field>: <message>"`, e.g.
+  `"End Date: End date must be the same as or after the latest cycle."`.
+
 ---
 
 ## Selector Conventions

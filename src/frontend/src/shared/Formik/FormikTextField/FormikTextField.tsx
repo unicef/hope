@@ -86,6 +86,9 @@ export function FormikTextField({
           'data-cy': `input-${field.name}`,
           maxLength: maxLength || undefined,
         },
+        formHelperText: {
+          'data-cy': `helper-text-${field.name}`,
+        } as Record<string, string>,
       }}
     />
   );

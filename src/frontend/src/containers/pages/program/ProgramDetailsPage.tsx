@@ -143,7 +143,7 @@ function ProgramDetailsPage(): ReactElement {
         <ProgramDetails program={program} choices={choices} />
         {program?.status === ProgramStatusEnum.DRAFT ? (
           <NoCashPlansContainer>
-            <NoCashPlansTitle>
+            <NoCashPlansTitle data-cy="activate-programme-to-create-cycle">
               {t('Activate the Programme to create a Cycle')}
             </NoCashPlansTitle>
           </NoCashPlansContainer>
