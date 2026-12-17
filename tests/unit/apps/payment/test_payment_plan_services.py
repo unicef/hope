@@ -1,5 +1,5 @@
 from collections.abc import Generator
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
@@ -7,6 +7,7 @@ from unittest.mock import patch
 from django.contrib.contenttypes.models import ContentType
 from django.db.backends.postgresql.psycopg_any import NumericRange
 from flags.models import FlagState
+from freezegun import freeze_time
 import pytest
 import requests_mock as requests_mock_lib
 from rest_framework.exceptions import ValidationError
@@ -20,6 +21,7 @@ from extras.test_utils.factories import (
 )
 from extras.test_utils.factories.core import CurrencyFactory, FileTempFactory
 from extras.test_utils.factories.payment import (
+    ApprovalProcessFactory,
     DeliveryMechanismFactory,
     FinancialServiceProviderFactory,
     FspXlsxTemplatePerDeliveryMechanismFactory,
@@ -33,6 +35,7 @@ from hope.contrib.vision.choices import VisionStatus
 from hope.models import (
     AcceptanceProcessThreshold,
     Approval,
+    ApprovalProcess,
     DeliveryMechanism,
     FinancialServiceProvider,
     LogEntry,
@@ -91,6 +94,13 @@ def locked_payment_list(cycle, open_group, financial_service_provider, delivery_
         delivery_mechanism=delivery_mechanism,
         currency=currency,
     )
+
+
+@pytest.fixture
+def older_approval_process(finished_group: PaymentPlan) -> ApprovalProcess:
+    process = ApprovalProcessFactory(payment_plan=finished_group)
+    ApprovalProcess.objects.filter(pk=process.pk).update(created_at=datetime(2020, 1, 1, tzinfo=UTC))
+    return process
 
 
 def test_lock_sets_group_locked(open_group, locked_payment_list):
@@ -1764,6 +1774,80 @@ def test_send_for_approval_stores_the_sender_name_and_ad_job_title(
     assert approval_process.sent_for_approval_by_job_title == "Programme Officer"
     assert approval_process.sent_for_approval_by_job_title_source == "AD"
     assert ad_user_lookup.call_count == 1
+
+
+@patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
+def test_ready_for_closure_stores_the_sender_name_ad_job_title_and_date_with_one_lookup(
+    mock_notify, finished_group, locked_payment_list, approver, ad_user_lookup
+):
+    with freeze_time("2030-05-06 10:30:00"):
+        PaymentPlanService(finished_group).ready_for_closure(approver)
+
+    approval_process = finished_group.approval_process.get()
+    assert approval_process.sent_for_closure_by == approver
+    assert approval_process.sent_for_closure_by_name == "Jan Kowalski"
+    assert approval_process.sent_for_closure_by_job_title == "Programme Officer"
+    assert approval_process.sent_for_closure_by_job_title_source == "AD"
+    assert approval_process.sent_for_closure_date == datetime(2030, 5, 6, 10, 30, tzinfo=UTC)
+    assert ad_user_lookup.call_count == 1
+
+
+@patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
+def test_ready_for_closure_with_ad_unavailable_stores_the_job_title_from_the_user_record(
+    mock_notify, finished_group, locked_payment_list, approver, ad_token_failure
+):
+    PaymentPlanService(finished_group).ready_for_closure(approver)
+
+    finished_group.refresh_from_db()
+    approval_process = finished_group.approval_process.get()
+    assert finished_group.status == PaymentPlan.Status.READY_FOR_CLOSURE
+    assert approval_process.sent_for_closure_by_name == "Jan Kowalski"
+    assert approval_process.sent_for_closure_by_job_title == "Stored Title"
+    assert approval_process.sent_for_closure_by_job_title_source == "USER_RECORD"
+
+
+@patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
+def test_ready_for_closure_stores_the_sender_only_on_the_newest_approval_process(
+    mock_notify, finished_group, older_approval_process, locked_payment_list, approver
+):
+    PaymentPlanService(finished_group).ready_for_closure(approver)
+
+    older_approval_process.refresh_from_db()
+    assert finished_group.approval_process.first().sent_for_closure_by == approver
+    assert older_approval_process.sent_for_closure_by is None
+    assert older_approval_process.sent_for_closure_date is None
+
+
+@patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
+def test_send_back_to_finished_clears_the_closure_sender(mock_notify, ready_group, locked_payment_list, user):
+    PaymentPlanService(ready_group).send_back_to_finished(user)
+
+    approval_process = ready_group.approval_process.get()
+    assert approval_process.sent_for_closure_by is None
+    assert approval_process.sent_for_closure_by_name == ""
+    assert approval_process.sent_for_closure_by_job_title == ""
+    assert approval_process.sent_for_closure_by_job_title_source == ""
+    assert approval_process.sent_for_closure_date is None
+
+
+@patch("hope.apps.payment.services.payment_plan_services.send_payment_plan_notification_emails_async_task")
+def test_ready_for_closure_after_send_back_stores_the_new_sender(
+    mock_notify, ready_group, locked_payment_list, user, approver
+):
+    PaymentPlanService(ready_group).send_back_to_finished(user)
+    PaymentPlanService(ready_group).ready_for_closure(approver)
+
+    approval_process = ready_group.approval_process.get()
+    assert approval_process.sent_for_closure_by == approver
+    assert approval_process.sent_for_closure_by_name == "Jan Kowalski"
+
+
+def test_close_by_another_user_keeps_the_closure_sender(ready_group, locked_payment_list, user, approver):
+    PaymentPlanService(ready_group).close("all paid", approver)
+
+    ready_group.refresh_from_db()
+    assert ready_group.closed_by == approver
+    assert ready_group.approval_process.get().sent_for_closure_by == user
 
 
 def test_close_stores_the_closer_name_and_ad_job_title_on_the_plan_and_its_lists_with_one_lookup(

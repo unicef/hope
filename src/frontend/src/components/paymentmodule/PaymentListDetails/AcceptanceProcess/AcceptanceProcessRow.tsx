@@ -4,6 +4,7 @@ import styled from 'styled-components';
 import { DividerLine } from '@core/DividerLine';
 import { AcceptanceProcessStepper } from './AcceptanceProcessStepper/AcceptanceProcessStepper';
 import { GreyInfoCard } from './GreyInfoCard';
+import { GreyInfoCardTitle } from './GreyInfoCardTitle';
 import { UniversalMoment } from '@core/UniversalMoment';
 import type { ReactElement } from 'react';
 import type { ApprovalProcess } from '@restgenerated/models/ApprovalProcess';
@@ -42,6 +43,8 @@ export function AcceptanceProcessRow({
     sentForAuthorizationBy,
     sentForFinanceReleaseDate,
     sentForFinanceReleaseBy,
+    sentForClosureDate,
+    sentForClosureBy,
     rejectedOn,
   } = acceptanceProcess;
 
@@ -101,6 +104,14 @@ export function AcceptanceProcessRow({
           )}
         </ResponsiveGrid>
         <ResponsiveGrid size="quarter">
+          {sentForClosureDate && (
+            <div data-cy="sent-for-closure">
+              <GreyInfoCardTitle
+                message={`Sent for closure by ${sentForClosureBy}`}
+                date={sentForClosureDate}
+              />
+            </div>
+          )}
           {closure && (
             <Box
               sx={{

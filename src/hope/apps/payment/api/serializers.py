@@ -574,6 +574,7 @@ class ApprovalProcessSerializer(serializers.ModelSerializer):
     sent_for_approval_by = serializers.SerializerMethodField()
     sent_for_finance_release_by = serializers.SerializerMethodField()
     sent_for_authorization_by = serializers.SerializerMethodField()
+    sent_for_closure_by = serializers.SerializerMethodField()
     rejected_on = serializers.SerializerMethodField()
     actions = serializers.SerializerMethodField()
 
@@ -583,9 +584,11 @@ class ApprovalProcessSerializer(serializers.ModelSerializer):
             "sent_for_approval_by",
             "sent_for_authorization_by",
             "sent_for_finance_release_by",
+            "sent_for_closure_by",
             "sent_for_approval_date",
             "sent_for_authorization_date",
             "sent_for_finance_release_date",
+            "sent_for_closure_date",
             "approval_number_required",
             "authorization_number_required",
             "finance_release_number_required",
@@ -601,6 +604,9 @@ class ApprovalProcessSerializer(serializers.ModelSerializer):
 
     def get_sent_for_finance_release_by(self, obj: ApprovalProcess) -> str:
         return actor_display(obj, "sent_for_finance_release_by")
+
+    def get_sent_for_closure_by(self, obj: ApprovalProcess) -> str:
+        return actor_display(obj, "sent_for_closure_by")
 
     def get_rejected_on(self, obj: ApprovalProcess) -> str | None:
         if obj.approvals.filter(type=Approval.REJECT).exists():

@@ -263,6 +263,11 @@ def snapshot_approval_process_context(business_area: Any, user: Any) -> dict[str
         sent_for_authorization_by_job_title="",
         sent_for_authorization_by_job_title_source="USER_RECORD",
         sent_for_finance_release_by=user,
+        sent_for_closure_by=user,
+        sent_for_closure_by_name="Old Name",
+        sent_for_closure_by_job_title="Closure Title",
+        sent_for_closure_by_job_title_source="AD",
+        sent_for_closure_date=datetime(2030, 5, 6, 10, 30, tzinfo=UTC),
     )
     ApprovalFactory(
         approval_process=approval_process,
@@ -773,6 +778,8 @@ def test_approval_process_serializer_all_fields(approval_process_context: dict[s
     assert reject["info"] == f"Rejected by {user_name_str}"
     assert approval["type"] == Approval.APPROVAL
     assert approval["info"] == "Approved"
+    assert data["sent_for_closure_by"] == ""
+    assert data["sent_for_closure_date"] is None
 
     approval_process.sent_for_approval_by = user
     approval_process.sent_for_authorization_by = user
@@ -804,6 +811,8 @@ def test_approval_process_serializer_arrange_snapshot_rows_act_serialize_assert_
     assert data["sent_for_approval_by"] == "Old Name (Old Title)"
     assert data["sent_for_authorization_by"] == "Old Name"
     assert data["sent_for_finance_release_by"] == "Test User"
+    assert data["sent_for_closure_by"] == "Old Name (Closure Title)"
+    assert data["sent_for_closure_date"] == "2030-05-06T10:30:00Z"
     assert data["actions"]["approval"][0]["info"] == "Approved by Old Name (Old Title)"
     assert data["actions"]["authorization"][0]["info"] == "Authorized by Old Name"
 
@@ -826,6 +835,7 @@ def test_approval_process_serializer_arrange_user_renamed_after_snapshot_act_ser
     assert data["sent_for_approval_by"] == "Old Name (Old Title)"
     assert data["sent_for_authorization_by"] == "Old Name"
     assert data["sent_for_finance_release_by"] == "New Name (New Title)"
+    assert data["sent_for_closure_by"] == "Old Name (Closure Title)"
     assert data["actions"]["approval"][0]["info"] == "Approved by Old Name (Old Title)"
     assert data["actions"]["authorization"][0]["info"] == "Authorized by Old Name"
 

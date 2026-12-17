@@ -14,6 +14,8 @@ from hope.apps.payment.services.payment_list_services import (
     ACTION_TO_APPROVAL_TYPE,
     STAGE_REACHED_NOTIFICATION,
     PaymentListService,
+    clear_sent_for_closure,
+    record_sent_for_closure,
     record_stage_reached,
     required_number_for,
     validate_approval_count,
@@ -501,8 +503,12 @@ class PaymentPlanService:
         self.payment_plan = payment_plan
         return payment_plan
 
-    @transaction.atomic
     def ready_for_closure(self, user: "User") -> PaymentPlan:
+        # The AD lookup runs before the transaction takes the row lock, so a slow lookup never blocks other actions.
+        return self._ready_for_closure(user, build_actor_snapshot(user))
+
+    @transaction.atomic
+    def _ready_for_closure(self, user: "User", actor_snapshot: ActorSnapshot) -> PaymentPlan:
         payment_plan = self._locked_for_update()
         if payment_plan.status != PaymentPlan.Status.FINISHED:
             raise ValidationError(
@@ -513,6 +519,7 @@ class PaymentPlanService:
         flow = PaymentPlanFlow(payment_plan)
         flow.status_ready_for_closure()
         payment_plan.save(update_fields=("status", "status_date", "updated_at", "version"))
+        record_sent_for_closure(payment_plan.approval_process.first(), user, actor_snapshot)
         send_payment_plan_notification_emails_async_task(
             payment_plan,
             PaymentList.Action.MARK_READY_FOR_CLOSURE.value,
@@ -532,6 +539,7 @@ class PaymentPlanService:
         flow = PaymentPlanFlow(payment_plan)
         flow.status_finished()
         payment_plan.save(update_fields=("status", "status_date", "updated_at", "version"))
+        clear_sent_for_closure(payment_plan.approval_process.first())
         send_payment_plan_notification_emails_async_task(
             payment_plan,
             PaymentList.Action.SEND_BACK_TO_FINISHED.value,
