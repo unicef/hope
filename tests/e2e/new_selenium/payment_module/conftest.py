@@ -41,8 +41,6 @@ from hope.models import (
     User,
 )
 
-ENTITLEMENT_RULE_NAME = "Household Size Entitlement"
-ENTITLEMENT_RULE_DEFINITION = 'result.value = context["household"].size * 10'
 PM_VIEW_PERMISSIONS = (
     Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
     Permissions.PM_VIEW_LIST,
@@ -371,12 +369,13 @@ def entitled_open_payment_plan(business_area: BusinessArea) -> PaymentPlan:
 
 @pytest.fixture
 def household_size_entitlement_rule(business_area: BusinessArea) -> Rule:
+    definition = 'result.value = context["household"].size * 10'
     commit = RuleCommitFactory(
-        rule__name=ENTITLEMENT_RULE_NAME,
+        rule__name="Household Size Entitlement",
         rule__type=Rule.TYPE_PAYMENT_PLAN,
         rule__enabled=True,
-        rule__definition=ENTITLEMENT_RULE_DEFINITION,
-        definition=ENTITLEMENT_RULE_DEFINITION,
+        rule__definition=definition,
+        definition=definition,
         enabled=True,
         is_release=True,
     )
@@ -436,9 +435,6 @@ def active_cycle_with_payment_plans(active_cycle: ProgramCycle) -> ProgramCycle:
     return active_cycle
 
 
-LIFECYCLE_PAYMENT_PLAN_NAME = "Lifecycle E2E Payment Plan"
-
-
 def _lifecycle_payment_plan(
     business_area: BusinessArea,
     status: str,
@@ -457,7 +453,7 @@ def _lifecycle_payment_plan(
     fsp.delivery_mechanisms.add(delivery_mechanism)
     currency = CurrencyFactory(code="USD", name="United States Dollar")
     payment_plan = PaymentPlanFactory(
-        name=LIFECYCLE_PAYMENT_PLAN_NAME,
+        name="Lifecycle E2E Payment Plan",
         program_cycle=ProgramCycleFactory(program=program),
         business_area=business_area,
         status=status,

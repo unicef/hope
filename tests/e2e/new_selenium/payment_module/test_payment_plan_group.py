@@ -1,8 +1,10 @@
 from decimal import Decimal
+from typing import NamedTuple
 from unittest import mock
 
 from django.utils import timezone
 import openpyxl
+from openpyxl.utils import get_column_letter
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
@@ -35,6 +37,8 @@ from hope.models import (
     ProgramCycle,
     User,
 )
+
+from .conftest import payment_plan_url
 
 pytestmark = pytest.mark.django_db()
 
@@ -72,12 +76,8 @@ def _assert_linked_plans_modal_opens_and_closes(
     """Open the Linked Payment Plans modal via the eye icon, verify it lists the
     linked follow-up plan, and close it — asserting neither click bubbles to the
     ClickableTableRow and navigates to the plan details page (the stopPropagation fix)."""
-    browser.wait_for_text(source.unicef_id)
-    browser.wait_for_element_clickable('[data-cy="button-eye-linked-plans"]')
-    browser.click('[data-cy="button-eye-linked-plans"]')
-
-    browser.wait_for_element_visible('[data-cy="table-cell-linked-payment-plan-id"]')
-    browser.wait_for_text(follow_up.unicef_id, '[role="dialog"]')
+    browser.wait_for_element_clickable('[data-cy="button-eye-linked-plans"]').click()
+    browser.assert_exact_text(follow_up.unicef_id, '[role="dialog"] tbody td:nth-child(1)')
 
     # Regression guard: the eye click must not navigate to the plan details page,
     # so the source plan id never appears in the URL while the modal is open.
@@ -184,20 +184,11 @@ def reconciliation_file(tmp_path, exportable_group: tuple[PaymentPlanGroup, Paym
     return str(file_path)
 
 
-def _set_delivered_quantities(file_path: str, quantities: dict[str, int | None]) -> None:
+def _save_delivered_quantities(file_path: str, quantities: dict[str, int]) -> None:
+    """Write each quantity into the given cell, e.g. ``{"B3": 75}``."""
     workbook = openpyxl.load_workbook(file_path)
-    worksheet = workbook.active
-    headers = [cell.value for cell in worksheet[1]]
-    payment_id_column = headers.index("payment_id")
-    delivered_quantity_column = headers.index("delivered_quantity")
-    updated_payment_ids: set[str] = set()
-    for row in worksheet.iter_rows(min_row=2):
-        payment_id = str(row[payment_id_column].value)
-        if payment_id in quantities:
-            row[delivered_quantity_column].value = quantities[payment_id]
-            updated_payment_ids.add(payment_id)
-    missing_payment_ids = set(quantities) - updated_payment_ids
-    assert not missing_payment_ids, f"Payments not found in reconciliation XLSX: {sorted(missing_payment_ids)}"
+    for cell, quantity in quantities.items():
+        workbook.active[cell] = quantity
     workbook.save(file_path)
 
 
@@ -285,24 +276,40 @@ def mixed_reconciliation_group(
     return group, payment_plans[0], payment_plans[1], payments[0], payments[1]
 
 
+class ReconciliationFile(NamedTuple):
+    path: str
+    # Cells of each payment's row, keyed by the payment's unicef_id.
+    payment_id_cells: dict[str, str]
+    delivered_cells: dict[str, str]
+
+
 @pytest.fixture
 def mixed_reconciliation_file(
     tmp_path,
     mixed_reconciliation_group: tuple[PaymentPlanGroup, PaymentPlan, PaymentPlan, Payment, Payment],
-) -> str:
+) -> ReconciliationFile:
+    """The group's reconciliation XLSX with a delivered quantity for the first payment only."""
     group, _, _, first_payment, second_payment = mixed_reconciliation_group
     workbook = XlsxPaymentPlanGroupDeliveryExportService(
         group, plan_type=PaymentPlan.PlanType.REGULAR
     ).generate_workbook()
+    worksheet = workbook.active
+    headers = [cell.value for cell in worksheet[1]]
+    payment_id_index = headers.index("payment_id")
+    payment_id_column = get_column_letter(payment_id_index + 1)
+    delivered_column = get_column_letter(headers.index("delivered_quantity") + 1)
+    rows = {str(row[payment_id_index].value): row[0].row for row in worksheet.iter_rows(min_row=2)}
+    payment_id_cells = {payment_id: f"{payment_id_column}{row}" for payment_id, row in rows.items()}
+    delivered_cells = {payment_id: f"{delivered_column}{row}" for payment_id, row in rows.items()}
+    worksheet[delivered_cells[first_payment.unicef_id]] = 50
     file_path = tmp_path / "mixed_reconciliation.xlsx"
     workbook.save(file_path)
-    _set_delivered_quantities(str(file_path), {str(first_payment.unicef_id): 50})
 
     for payment in (first_payment, second_payment):
         payment.status = Payment.STATUS_SENT_TO_FSP
         payment.status_date = timezone.now()
         payment.save(update_fields=["status", "status_date"])
-    return str(file_path)
+    return ReconciliationFile(str(file_path), payment_id_cells, delivered_cells)
 
 
 @pytest.fixture
@@ -349,10 +356,13 @@ def group_with_unexported_batch(program_cycle: ProgramCycle) -> PaymentPlanGroup
 
 
 @pytest.fixture
-def busy_group(exportable_group: tuple[PaymentPlanGroup, Payment]) -> PaymentPlanGroup:
-    """Exportable group stuck mid-export, so the XLSX buttons render but disabled."""
+def busy_group(request: pytest.FixtureRequest, exportable_group: tuple[PaymentPlanGroup, Payment]) -> PaymentPlanGroup:
+    """Exportable group stuck mid-export (or mid the XLSX action given as the indirect param).
+
+    The XLSX buttons render but disabled.
+    """
     group, _ = exportable_group
-    group.background_action_status = PaymentPlanGroup.BackgroundActionStatus.XLSX_EXPORTING
+    group.background_action_status = getattr(request, "param", PaymentPlanGroup.BackgroundActionStatus.XLSX_EXPORTING)
     group.save(update_fields=["background_action_status"])
     return group
 
@@ -437,19 +447,20 @@ def test_create_payment_plan_group(
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/program-cycles")
 
         browser.click('[data-cy="program-cycle-title"] a')
-        browser.wait_for_element_clickable('[data-cy="button-create-payment-plan-group"]')
-        browser.click('[data-cy="button-create-payment-plan-group"]')
+        browser.wait_for_element_clickable('[data-cy="button-create-payment-plan-group"]').click()
 
-        browser.wait_for_element_visible('input[name="groupName"]')
         browser.type('input[name="groupName"]', "E2E Test Group")
         browser.click('[data-cy="button-create-group-submit"]')
-        browser.wait_for_text("Payment Plan Group created")
+        browser.assert_exact_text("Payment Plan Group created", 'div[data-cy="snackbar"]')
+        group = PaymentPlanGroup.objects.get(name="E2E Test Group")
 
         browser.open_nav_section("Payment Module")
-        browser.wait_for_element_clickable('a[data-cy="nav-Groups"]')
-        browser.click('a[data-cy="nav-Groups"]')
+        browser.wait_for_element_clickable('a[data-cy="nav-Groups"]').click()
 
-        browser.wait_for_text("E2E Test Group")
+        browser.assert_exact_text(
+            "E2E Test Group",
+            f'tr[data-cy="payment-plan-group-row-{group.unicef_id}"] td[data-cy="payment-plan-group-name"]',
+        )
 
 
 def test_edit_payment_plan_group(
@@ -472,16 +483,16 @@ def test_edit_payment_plan_group(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{payment_plan_group.id}")
 
-        browser.wait_for_element_clickable('[data-cy="button-edit-group-name"]')
-        browser.click('[data-cy="button-edit-group-name"]')
+        browser.wait_for_element_clickable('[data-cy="button-edit-group-name"]').click()
 
-        browser.wait_for_element_visible('input[name="name"]')
-        browser.clear('input[name="name"]')
         browser.type('input[name="name"]', "Updated Group Name")
         browser.click('[data-cy="button-submit"]')
 
-        browser.wait_for_text("Group name updated")
-        browser.assert_text("Updated Group Name")
+        browser.assert_exact_text("Group name updated", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("Updated Group Name", 'div[data-cy="label-Name"]')
+
+    payment_plan_group.refresh_from_db()
+    assert payment_plan_group.name == "Updated Group Name"
 
 
 def test_delete_payment_plan_group(
@@ -506,16 +517,19 @@ def test_delete_payment_plan_group(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{payment_plan_group.id}")
 
-        browser.wait_for_element_clickable('[data-cy="button-delete-group"]')
-        browser.click('[data-cy="button-delete-group"]')
+        browser.wait_for_element_clickable('[data-cy="button-delete-group"]').click()
 
-        browser.wait_for_text("Are you sure you want to remove this Group?")
-        browser.wait_for_element_clickable('[role="dialog"] [data-cy="button-submit"]')
-        browser.find_element('[role="dialog"] [data-cy="button-submit"]').click()
-        browser.wait_for_text("Group Deleted", timeout=20)
+        browser.assert_exact_text("Delete Group", 'div[role="dialog"] h2')
+        browser.assert_exact_text("Are you sure you want to remove this Group?", 'div[data-cy="delete-group-message"]')
+        browser.wait_for_element_clickable('[role="dialog"] [data-cy="button-submit"]').click()
+        browser.assert_exact_text("Group Deleted", 'div[data-cy="snackbar"]', timeout=20)
 
-        browser.wait_for_text(second_payment_plan_group.name)
-        browser.assert_text_not_visible(payment_plan_group.name)
+        browser.assert_exact_text(
+            second_payment_plan_group.name,
+            f'tr[data-cy="payment-plan-group-row-{second_payment_plan_group.unicef_id}"] '
+            'td[data-cy="payment-plan-group-name"]',
+        )
+        browser.assert_element_absent(f'tr[data-cy="payment-plan-group-row-{payment_plan_group.unicef_id}"]')
 
 
 def test_export_payment_plan_group(
@@ -538,18 +552,16 @@ def test_export_payment_plan_group(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        browser.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-group"]')
-        browser.click('[data-cy="button-delivery-export-xlsx-group"]')
+        browser.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-group"]').click()
 
         browser.wait_for_element_visible('[data-cy="dialog-delivery-export-xlsx-group"]')
-        browser.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-group-submit"]')
-        browser.click('[data-cy="button-delivery-export-xlsx-group-submit"]')
+        browser.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-group-submit"]').click()
 
-        browser.wait_for_text("Export started")
+        browser.assert_exact_text("Export started", 'div[data-cy="snackbar"]')
 
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
-        browser.wait_for_text("Batch #1")
-        browser.wait_for_element_visible('[data-cy="batch-download-link-1"]')
+        browser.assert_exact_text("Batch #1", 'a[data-cy="batch-link-1"]')
+        browser.assert_exact_text("Download", 'a[data-cy="batch-download-link-1"]')
 
 
 def test_export_payment_plan_group_with_auth_code(
@@ -575,8 +587,7 @@ def test_export_payment_plan_group_with_auth_code(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        browser.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-with-auth-code-group"]')
-        browser.click('[data-cy="button-delivery-export-xlsx-with-auth-code-group"]')
+        browser.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-with-auth-code-group"]').click()
 
         browser.wait_for_element_visible('[data-cy="dialog-delivery-export-xlsx-with-auth-code-group"]')
         # single exportable plan type -> shown as a locked field; the template picker
@@ -589,14 +600,15 @@ def test_export_payment_plan_group_with_auth_code(
         template_input.send_keys("Auth Code Template")
         browser.select_listbox_element("Auth Code Template")
 
-        browser.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-with-auth-code-group-submit"]')
-        browser.click('[data-cy="button-delivery-export-xlsx-with-auth-code-group-submit"]')
+        browser.wait_for_element_clickable(
+            '[data-cy="button-delivery-export-xlsx-with-auth-code-group-submit"]'
+        ).click()
 
-        browser.wait_for_text("Export started")
+        browser.assert_exact_text("Export started", 'div[data-cy="snackbar"]')
 
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
-        browser.wait_for_text("Batch #1")
-        browser.wait_for_element_visible('[data-cy="batch-download-link-1"]')
+        browser.assert_exact_text("Batch #1", 'a[data-cy="batch-link-1"]')
+        browser.assert_exact_text("Download", 'a[data-cy="batch-download-link-1"]')
 
 
 def test_import_payment_plan_group_reconciliation(
@@ -621,18 +633,16 @@ def test_import_payment_plan_group_reconciliation(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group"]')
-        browser.click('[data-cy="button-delivery-import-xlsx-group"]')
+        browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group"]').click()
 
         browser.wait_for_element_visible('[data-cy="dialog-delivery-import-xlsx-group"]')
         browser.assert_element_absent('[data-cy="dialog-delivery-import-xlsx-group"] input[type="checkbox"]')
         browser.assert_element_absent('[data-cy="dialog-delivery-import-xlsx-group"] [role="combobox"]')
         browser.choose_file('[data-cy="dialog-delivery-import-xlsx-group"] input[type="file"]', reconciliation_file)
 
-        browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group-submit"]')
-        browser.click('[data-cy="button-delivery-import-xlsx-group-submit"]')
+        browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group-submit"]').click()
 
-        browser.wait_for_text("Delivery reconciliation import started")
+        browser.assert_exact_text("Delivery reconciliation import started", 'div[data-cy="snackbar"]')
 
         payment.refresh_from_db()
         payment_plan.refresh_from_db()
@@ -642,23 +652,18 @@ def test_import_payment_plan_group_reconciliation(
 
 
 def _open_group_reconciliation_dialog(browser: HopeTestBrowser, file_path: str) -> None:
-    browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group"]')
-    browser.click('[data-cy="button-delivery-import-xlsx-group"]')
+    browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group"]').click()
     browser.wait_for_element_visible('[data-cy="dialog-delivery-import-xlsx-group"]')
     browser.choose_file('[data-cy="dialog-delivery-import-xlsx-group"] input[type="file"]', file_path)
 
 
 def _enable_reconciliation_override(browser: HopeTestBrowser) -> None:
-    dialog_selector = '[data-cy="dialog-delivery-import-xlsx-group"]'
-    browser.wait_for_element_clickable(f"{dialog_selector} label")
-    browser.click(f"{dialog_selector} label")
-    browser.wait_for_element_visible(f'{dialog_selector} [role="combobox"]')
+    browser.wait_for_element_clickable('[data-cy="dialog-delivery-import-xlsx-group"] label').click()
 
 
 def _submit_group_reconciliation(browser: HopeTestBrowser) -> None:
-    browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group-submit"]')
-    browser.click('[data-cy="button-delivery-import-xlsx-group-submit"]')
-    browser.wait_for_text("Delivery reconciliation import started")
+    browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group-submit"]').click()
+    browser.assert_exact_text("Delivery reconciliation import started", 'div[data-cy="snackbar"]')
 
 
 def test_override_reconciliation_resets_payment_for_empty_quantity(
@@ -685,7 +690,7 @@ def test_override_reconciliation_resets_payment_for_empty_quantity(
 
         _open_group_reconciliation_dialog(browser, reconciliation_file_path)
         _enable_reconciliation_override(browser)
-        browser.wait_for_text(
+        browser.assert_exact_text(
             "Reset rows with empty/null delivered_quantity",
             '[data-cy="dialog-delivery-import-xlsx-group"] [role="combobox"]',
         )
@@ -733,7 +738,7 @@ def test_override_reconciliation_ignores_payment_for_empty_quantity(
 
         _open_group_reconciliation_dialog(browser, reconciliation_file_path)
         _enable_reconciliation_override(browser)
-        browser.click('[data-cy="dialog-delivery-import-xlsx-group"] [role="combobox"]')
+        browser.wait_for_element_clickable('[data-cy="dialog-delivery-import-xlsx-group"] [role="combobox"]').click()
         browser.select_listbox_element("Ignore rows with empty/null delivered_quantity")
         _submit_group_reconciliation(browser)
 
@@ -758,9 +763,10 @@ def test_group_reconciliation_preserves_closed_plan_and_aborts_when_closed_quant
     user_with_no_permissions: User,
     business_area: BusinessArea,
     mixed_reconciliation_group: tuple[PaymentPlanGroup, PaymentPlan, PaymentPlan, Payment, Payment],
-    mixed_reconciliation_file: str,
+    mixed_reconciliation_file: ReconciliationFile,
 ) -> None:
     group, first_plan, second_plan, first_payment, second_payment = mixed_reconciliation_group
+    file_path, payment_id_cells, delivered_cells = mixed_reconciliation_file
     program = group.cycle.program
 
     with grant_permission(
@@ -771,11 +777,14 @@ def test_group_reconciliation_preserves_closed_plan_and_aborts_when_closed_quant
         Permissions.PM_PAYMENT_PLAN_GROUP_VIEW_DETAIL,
         Permissions.PM_PAYMENT_PLAN_GROUP_IMPORT_XLSX,
         Permissions.PM_IMPORT_XLSX_WITH_RECONCILIATION_OVERRIDE,
+        Permissions.PM_VIEW_DETAILS,
+        Permissions.PM_MARK_READY_FOR_CLOSURE,
+        Permissions.PM_CLOSE_FINISHED,
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        _open_group_reconciliation_dialog(browser, mixed_reconciliation_file)
+        _open_group_reconciliation_dialog(browser, file_path)
         _submit_group_reconciliation(browser)
 
         first_payment.refresh_from_db()
@@ -787,14 +796,19 @@ def test_group_reconciliation_preserves_closed_plan_and_aborts_when_closed_quant
         assert first_plan.status == PaymentPlan.Status.FINISHED
         assert second_plan.status == PaymentPlan.Status.ACCEPTED
 
-        first_plan_flow = PaymentPlanFlow(first_plan)
-        first_plan_flow.status_ready_for_closure()
-        first_plan_flow.status_close()
-        first_plan.save()
-        _set_delivered_quantities(mixed_reconciliation_file, {str(second_payment.unicef_id): 75})
+        browser.open(payment_plan_url(first_plan))
+        browser.wait_for_element_clickable('button[data-cy="button-set-ready-for-closure"]').click()
+        browser.assert_exact_text("READY FOR CLOSURE", 'div[data-cy="status-container"]')
+        browser.wait_for_element_clickable('button[data-cy="button-close"]').click()
+        # No payment verification was carried out, so a justification comment is mandatory.
+        browser.type('textarea[data-cy="input-comment"]', "Closed between reconciliation imports.")
+        browser.click('button[data-cy="button-close-payment-plan"]')
+        browser.assert_exact_text("CLOSED", 'div[data-cy="status-container"]')
+
+        _save_delivered_quantities(file_path, {delivered_cells[second_payment.unicef_id]: 75})
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        _open_group_reconciliation_dialog(browser, mixed_reconciliation_file)
+        _open_group_reconciliation_dialog(browser, file_path)
         _submit_group_reconciliation(browser)
 
         first_payment.refresh_from_db()
@@ -806,20 +820,25 @@ def test_group_reconciliation_preserves_closed_plan_and_aborts_when_closed_quant
         assert first_plan.status == PaymentPlan.Status.CLOSED
         assert second_plan.status == PaymentPlan.Status.FINISHED
 
-        _set_delivered_quantities(
-            mixed_reconciliation_file,
+        _save_delivered_quantities(
+            file_path,
             {
-                str(first_payment.unicef_id): 60,
-                str(second_payment.unicef_id): 80,
+                delivered_cells[first_payment.unicef_id]: 60,
+                delivered_cells[second_payment.unicef_id]: 80,
             },
         )
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        _open_group_reconciliation_dialog(browser, mixed_reconciliation_file)
+        _open_group_reconciliation_dialog(browser, file_path)
         _enable_reconciliation_override(browser)
-        browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group-submit"]')
-        browser.click('[data-cy="button-delivery-import-xlsx-group-submit"]')
-        browser.wait_for_text("The entire file cannot be imported.")
+        browser.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group-submit"]').click()
+        browser.assert_exact_text(
+            "Sheet: Payment Plan Group - Payment List  \n"
+            f"Coordinates: {payment_id_cells[first_payment.unicef_id]}  \n"
+            f"Message: Payment id {first_payment.unicef_id} belongs to CLOSED Payment Plan {first_plan.unicef_id} "
+            "and the XLSX delivered quantity does not match its stored result. The entire file cannot be imported.",
+            '[data-cy="dialog-delivery-import-xlsx-group"] [data-cy="xlsx-errors"]',
+        )
 
         first_payment.refresh_from_db()
         second_payment.refresh_from_db()
@@ -851,11 +870,9 @@ def test_send_payment_plan_group_to_payment_gateway(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        browser.wait_for_element_clickable('[data-cy="button-send-to-payment-gateway-group"]')
-
         with mock.patch("hope.apps.payment.services.payment_plan_services.send_to_payment_gateway_async_task"):
-            browser.click('[data-cy="button-send-to-payment-gateway-group"]')
-            browser.wait_for_text("Sending to Payment Gateway started")
+            browser.wait_for_element_clickable('[data-cy="button-send-to-payment-gateway-group"]').click()
+            browser.assert_exact_text("Sending to Payment Gateway started", 'div[data-cy="snackbar"]')
 
         plan.refresh_from_db()
         assert plan.background_action_status == PaymentPlan.BackgroundActionStatus.SEND_TO_PAYMENT_GATEWAY
@@ -880,8 +897,8 @@ def test_group_shows_batch_with_download_link(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        browser.wait_for_text("Batch #1")
-        browser.wait_for_element_visible('[data-cy="batch-download-link-1"]')
+        browser.assert_exact_text("Batch #1", 'a[data-cy="batch-link-1"]')
+        browser.assert_exact_text("Download", 'a[data-cy="batch-download-link-1"]')
 
 
 def test_group_payment_plan_list_export_tag_links_to_batch(
@@ -904,9 +921,7 @@ def test_group_payment_plan_list_export_tag_links_to_batch(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
 
-        browser.wait_for_text("Export Batch")
-        browser.wait_for_element_clickable(f'table a[href$="/groups/{group.id}/batches/1"]')
-        browser.click(f'table a[href$="/groups/{group.id}/batches/1"]')
+        browser.wait_for_element_clickable(f'table a[href$="/groups/{group.id}/batches/1"]').click()
 
         browser.wait_for_element_visible('[data-cy="button-download-batch"]')
 
@@ -1097,6 +1112,15 @@ def test_group_details_actions_are_pinned_to_their_permissions(
         browser.assert_element_absent('[data-cy="button-send-to-payment-gateway-group"]')
 
 
+@pytest.mark.parametrize(
+    "busy_group",
+    [
+        pytest.param(PaymentPlanGroup.BackgroundActionStatus.XLSX_EXPORTING, id="exporting"),
+        # A running reconciliation import blocks the same actions as a running export.
+        pytest.param(PaymentPlanGroup.BackgroundActionStatus.XLSX_IMPORTING_RECONCILIATION, id="importing"),
+    ],
+    indirect=True,
+)
 def test_group_details_xlsx_buttons_disabled_while_background_action_busy(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
@@ -1125,15 +1149,6 @@ def test_group_details_xlsx_buttons_disabled_while_background_action_busy(
         # Renaming does not touch the XLSX pipeline, so it stays available.
         browser.assert_element_present('[data-cy="button-edit-group-name"]:not(:disabled)')
 
-        # A running reconciliation import blocks the same actions as a running export.
-        busy_group.background_action_status = PaymentPlanGroup.BackgroundActionStatus.XLSX_IMPORTING_RECONCILIATION
-        busy_group.save(update_fields=["background_action_status"])
-        browser.open(group_url)
-
-        browser.wait_for_element_visible('[data-cy="button-delivery-export-xlsx-group"]:disabled')
-        browser.wait_for_element_visible('[data-cy="button-delivery-export-xlsx-with-auth-code-group"]:disabled')
-        browser.wait_for_element_visible('[data-cy="button-delivery-import-xlsx-group"]:disabled')
-
 
 def test_group_details_shows_background_action_status_while_busy(
     browser: HopeTestBrowser,
@@ -1153,8 +1168,7 @@ def test_group_details_shows_background_action_status_while_busy(
         browser.login(username="noperm_user")
         browser.open(group_url)
 
-        browser.wait_for_element_visible('[data-cy="group-background-action-status"]')
-        browser.assert_text("XLSX EXPORTING", '[data-cy="group-background-action-status"]')
+        browser.assert_exact_text("XLSX EXPORTING", 'div[data-cy="group-background-action-status"]')
 
 
 def test_group_details_overview_shows_totals_and_links_to_cycle(
@@ -1178,13 +1192,13 @@ def test_group_details_overview_shows_totals_and_links_to_cycle(
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group_with_totals.id}")
 
         # The serializer sums the plan totals and DRF encodes the Decimal as a float.
-        browser.wait_for_text(group_with_totals.name, 'div[data-cy="label-Name"]')
-        browser.wait_for_text("125.5", 'div[data-cy="label-Total Entitled (USD)"]')
-        browser.wait_for_text("25.5", 'div[data-cy="label-Total Delivered (USD)"]')
-        browser.wait_for_text("100", 'div[data-cy="label-Total Undelivered (USD)"]')
+        browser.assert_exact_text(group_with_totals.name, 'div[data-cy="label-Name"]')
+        browser.assert_exact_text("125.5", 'div[data-cy="label-Total Entitled (USD)"]')
+        browser.assert_exact_text("25.5", 'div[data-cy="label-Total Delivered (USD)"]')
+        browser.assert_exact_text("100", 'div[data-cy="label-Total Undelivered (USD)"]')
 
         browser.wait_for_element_clickable('div[data-cy="label-Cycle"] a').click()
-        browser.wait_for_text(cycle.title, 'h5[data-cy="page-header-title"]')
+        browser.assert_exact_text(cycle.title, 'h5[data-cy="page-header-title"]')
         browser.wait_for_element_visible('div[data-cy="label-Frequency of Payment"]')
 
 
@@ -1210,13 +1224,13 @@ def test_group_details_batches_section_reflects_export_state(
         browser.login(username="noperm_user")
 
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{payment_plan_group.id}")
-        browser.wait_for_text(payment_plan_group.name, 'h5[data-cy="page-header-title"]')
+        browser.assert_exact_text(payment_plan_group.name, 'div[data-cy="label-Name"]')
         browser.assert_element_absent('[data-cy="batches-section"]')
 
         browser.open(
             f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group_with_unexported_batch.id}"
         )
-        browser.wait_for_text("Batch #1")
+        browser.assert_exact_text("Batch #1", 'a[data-cy="batch-link-1"]')
         browser.assert_element_absent('[data-cy="batch-download-link-1"]')
 
 
@@ -1251,10 +1265,10 @@ def test_group_details_export_dialog_selects_plan_type_when_group_has_several(
         browser.select_listbox_element("Top Up")
 
         browser.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-group-submit"]').click()
-        browser.wait_for_text("Export started")
+        browser.assert_exact_text("Export started", 'div[data-cy="snackbar"]')
 
         browser.open(f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}")
-        browser.wait_for_text("Batch #1 Top Up")
+        browser.assert_exact_text("Batch #1 Top Up", 'a[data-cy="batch-link-1"]')
 
         # Only the picked plan type is batched; the regular plan stays unexported.
         top_up_plan.refresh_from_db()

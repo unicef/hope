@@ -18,7 +18,11 @@ export const PaymentPlanGroupTableRow = ({
   const groupPath = `/${baseUrl}/payment-module/groups/${group.id}`;
 
   return (
-    <ClickableTableRow key={group.id} onClick={() => navigate(groupPath)}>
+    <ClickableTableRow
+      key={group.id}
+      onClick={() => navigate(groupPath)}
+      data-cy={`payment-plan-group-row-${group.unicefId}`}
+    >
       <TableCell align="left">{group.cycle?.title || '-'}</TableCell>
       <TableCell align="left" data-cy="payment-plan-group-name">
         <BlackLink to={groupPath}>{group.name}</BlackLink>

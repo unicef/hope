@@ -251,6 +251,7 @@ export const PaymentPlanDetailsHeader = ({
               <StatusBox
                 status={paymentPlan.backgroundActionStatus}
                 statusToColor={paymentPlanBackgroundActionStatusToColor}
+                dataCy="background-action-status"
               />
             )}
           </Box>

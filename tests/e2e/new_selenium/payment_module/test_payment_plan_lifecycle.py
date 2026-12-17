@@ -15,22 +15,6 @@ from .conftest import PM_VIEW_PERMISSIONS, _lifecycle_payment_plan, payment_plan
 
 pytestmark = pytest.mark.django_db()
 
-STATUS = 'div[data-cy="status-container"]'
-COMMENT_INPUT = 'textarea[data-cy="input-comment"]'
-REJECT = 'button[data-cy="button-reject"]'
-REJECT_SUBMIT = 'button[data-cy="button-reject-submit"]'
-ABORT = 'button[data-cy="button-abort"]'
-ABORT_SUBMIT = 'button[data-cy="button-submit-abort"]'
-REACTIVATE = 'button[data-cy="button-reactivate-payment-plan"]'
-SPLIT = 'button[data-cy="button-split-payment-plan"]'
-SPLIT_TYPE = 'div[data-cy="select-splitType"]'
-SPLIT_PAYMENTS_NO = 'input[data-cy="input-paymentsNo"]'
-SPLIT_SUBMIT = 'button[data-cy="button-split"]'
-EDIT = 'a[data-cy="button-edit-payment-plan"]'
-EDIT_SAVE = 'button[data-cy="button-save"]'
-CURRENCY_INPUT = 'div[data-cy="input-currency"] input'
-DELETE = 'button[data-cy="button-delete-pp"]'
-DELETE_SUBMIT = 'button[data-cy="button-submit"]'
 REJECT_COMMENT = "Wrong entitlements, please recheck"
 ABORT_COMMENT = "Funds are no longer available"
 
@@ -42,7 +26,7 @@ def open_payment_plan_as(
 ) -> None:
     browser.login(username="noperm_user")
     browser.open(payment_plan_url(payment_plan))
-    browser.wait_for_text(status, STATUS)
+    browser.assert_exact_text(status, 'div[data-cy="status-container"]')
 
 
 @pytest.fixture
@@ -84,11 +68,11 @@ def test_reject_payment_plan(
     payment_plan = request.getfixturevalue(payment_plan_fixture)
     with grant_permission(user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, permission):
         open_payment_plan_as(browser, payment_plan, status)
-        browser.wait_for_element_clickable(REJECT).click()
-        browser.set_value(COMMENT_INPUT, REJECT_COMMENT)
-        browser.wait_for_element_clickable(REJECT_SUBMIT).click()
-        browser.wait_for_text("Payment Plan has been rejected.")
-        browser.wait_for_text("LOCKED FSP", STATUS)
+        browser.wait_for_element_clickable('button[data-cy="button-reject"]').click()
+        browser.set_value('textarea[data-cy="input-comment"]', REJECT_COMMENT)
+        browser.wait_for_element_clickable('button[data-cy="button-reject-submit"]').click()
+        browser.assert_exact_text("Payment Plan has been rejected.", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("LOCKED FSP", 'div[data-cy="status-container"]')
 
     payment_plan.refresh_from_db()
     assert payment_plan.status == PaymentPlan.Status.LOCKED_FSP
@@ -107,11 +91,11 @@ def test_abort_payment_plan(
     payment_plan = locked_fsp_payment_plan
     with grant_permission(user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, Permissions.PM_ABORT):
         open_payment_plan_as(browser, payment_plan, "LOCKED FSP")
-        browser.wait_for_element_clickable(ABORT).click()
-        browser.set_value(COMMENT_INPUT, ABORT_COMMENT)
-        browser.wait_for_element_clickable(ABORT_SUBMIT).click()
-        browser.wait_for_text("Payment Plan has been aborted.")
-        browser.wait_for_text("ABORTED", STATUS)
+        browser.wait_for_element_clickable('button[data-cy="button-abort"]').click()
+        browser.set_value('textarea[data-cy="input-comment"]', ABORT_COMMENT)
+        browser.wait_for_element_clickable('button[data-cy="button-submit-abort"]').click()
+        browser.assert_exact_text("Payment Plan has been aborted.", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("ABORTED", 'div[data-cy="status-container"]')
 
     payment_plan.refresh_from_db()
     assert payment_plan.status == PaymentPlan.Status.ABORTED
@@ -134,22 +118,25 @@ def test_abort_and_reactivate_payment_plan(
         Permissions.PM_REACTIVATE_ABORT,
     ):
         open_payment_plan_as(browser, payment_plan, "LOCKED FSP")
-        browser.wait_for_element_clickable(ABORT).click()
-        browser.set_value(COMMENT_INPUT, ABORT_COMMENT)
-        browser.wait_for_element_clickable(ABORT_SUBMIT).click()
-        browser.wait_for_text("Payment Plan has been aborted.")
-        browser.wait_for_text("ABORTED", STATUS)
+        browser.wait_for_element_clickable('button[data-cy="button-abort"]').click()
+        browser.set_value('textarea[data-cy="input-comment"]', ABORT_COMMENT)
+        browser.wait_for_element_clickable('button[data-cy="button-submit-abort"]').click()
+        browser.assert_exact_text("Payment Plan has been aborted.", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("ABORTED", 'div[data-cy="status-container"]')
         # Celery runs eagerly here, so the rebuild is held back to keep the plan in the rebuilding state.
         with mock.patch("hope.apps.payment.services.payment_plan_services.payment_plan_refresh_payees_async_task"):
-            browser.wait_for_element_clickable(REACTIVATE).click()
-            browser.wait_for_text("Payment Plan rebuild has started.")
-            browser.wait_for_text("REBUILDING")
-            browser.wait_for_element_present(f"{REACTIVATE}:disabled")
+            browser.wait_for_element_clickable('button[data-cy="button-reactivate-payment-plan"]').click()
+            browser.assert_exact_text(
+                "Payment Plan rebuild has started. It will be reactivated when the rebuild finishes.",
+                'div[data-cy="snackbar"]',
+            )
+            browser.assert_exact_text("REBUILDING", 'div[data-cy="background-action-status"]')
+            browser.wait_for_element_present('button[data-cy="button-reactivate-payment-plan"]:disabled')
         payment_plan.refresh_from_db()
         assert payment_plan.status == PaymentPlan.Status.ABORTED
         assert payment_plan.background_action_status == PaymentPlan.BackgroundActionStatus.REBUILDING
         payment_plan_refresh_payees_async_task(payment_plan)
-        browser.wait_for_text("OPEN", STATUS)
+        browser.assert_exact_text("OPEN", 'div[data-cy="status-container"]')
 
     payment_plan.refresh_from_db()
     assert payment_plan.status == PaymentPlan.Status.OPEN
@@ -170,12 +157,12 @@ def test_split_payment_plan_by_records(
     payment_plan = accepted_payment_plan
     with grant_permission(user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, Permissions.PM_SPLIT):
         open_payment_plan_as(browser, payment_plan, "ACCEPTED")
-        browser.wait_for_element_clickable(SPLIT).click()
-        browser.wait_for_element_clickable(SPLIT_TYPE).click()
+        browser.wait_for_element_clickable('button[data-cy="button-split-payment-plan"]').click()
+        browser.wait_for_element_clickable('div[data-cy="select-splitType"]').click()
         browser.select_listbox_element("By Records")
-        browser.set_value(SPLIT_PAYMENTS_NO, "10")
-        browser.wait_for_element_clickable(SPLIT_SUBMIT).click()
-        browser.wait_for_text("Split was successful!")
+        browser.set_value('input[data-cy="input-paymentsNo"]', "10")
+        browser.wait_for_element_clickable('button[data-cy="button-split"]').click()
+        browser.assert_exact_text("Split was successful!", 'div[data-cy="snackbar"]')
 
     splits = payment_plan.splits.order_by("order")
     assert [split.split_payment_items.count() for split in splits] == [10, 10, 5]
@@ -192,11 +179,11 @@ def test_split_payment_plan_by_collector(
     payment_plan = accepted_shared_collectors_payment_plan
     with grant_permission(user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, Permissions.PM_SPLIT):
         open_payment_plan_as(browser, payment_plan, "ACCEPTED")
-        browser.wait_for_element_clickable(SPLIT).click()
-        browser.wait_for_element_clickable(SPLIT_TYPE).click()
+        browser.wait_for_element_clickable('button[data-cy="button-split-payment-plan"]').click()
+        browser.wait_for_element_clickable('div[data-cy="select-splitType"]').click()
         browser.select_listbox_element("By Collector")
-        browser.wait_for_element_clickable(SPLIT_SUBMIT).click()
-        browser.wait_for_text("Split was successful!")
+        browser.wait_for_element_clickable('button[data-cy="button-split"]').click()
+        browser.assert_exact_text("Split was successful!", 'div[data-cy="snackbar"]')
 
     splits = [
         (
@@ -222,16 +209,16 @@ def test_edit_payment_plan(
     # No target population or cycle list permission: the edit page must not need them.
     with grant_permission(user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, Permissions.PM_CREATE):
         open_payment_plan_as(browser, payment_plan, "OPEN")
-        browser.wait_for_element_clickable(EDIT).click()
-        browser.wait_for_text(payment_plan.name, '[data-cy="select-paymentPlanId"]')
-        browser.wait_for_text(payment_plan.program_cycle.title, '[data-cy="select-programCycle"]')
+        browser.wait_for_element_clickable('a[data-cy="button-edit-payment-plan"]').click()
+        browser.assert_exact_text(payment_plan.name, '[data-cy="select-paymentPlanId"]')
+        browser.assert_exact_text(payment_plan.program_cycle.title, '[data-cy="select-programCycle"]')
         browser.fill_date('input[name="dispersionStartDate"]', start_date.isoformat())
         browser.fill_date('input[name="dispersionEndDate"]', end_date.isoformat())
-        browser.set_value(CURRENCY_INPUT, "Polish")
+        browser.set_value('div[data-cy="input-currency"] input', "Polish")
         browser.select_listbox_element("Polish złoty")
-        browser.wait_for_element_clickable(EDIT_SAVE).click()
-        browser.wait_for_text("Payment Plan Edited")
-        browser.wait_for_text("OPEN", STATUS)
+        browser.wait_for_element_clickable('button[data-cy="button-save"]').click()
+        browser.assert_exact_text("Payment Plan Edited", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("OPEN", 'div[data-cy="status-container"]')
 
     payment_plan.refresh_from_db()
     assert payment_plan.dispersion_start_date == start_date
@@ -248,10 +235,13 @@ def test_delete_payment_plan(
     payment_plan = open_payment_plan
     with grant_permission(user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, Permissions.PM_CREATE):
         open_payment_plan_as(browser, payment_plan, "OPEN")
-        browser.wait_for_element_clickable(DELETE).click()
-        browser.wait_for_element_clickable(DELETE_SUBMIT).click()
-        browser.wait_for_text("Payment Plan Deleted")
-        browser.wait_for_text("No results", 'tr[data-cy="table-row"]')
+        browser.wait_for_element_clickable('button[data-cy="button-delete-pp"]').click()
+        browser.wait_for_element_clickable('button[data-cy="button-submit"]').click()
+        browser.assert_exact_text("Payment Plan Deleted", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text(
+            "No results\nTry adjusting your search or your filters to find what you are looking for.",
+            'tr[data-cy="table-row"]',
+        )
 
     payment_plan.refresh_from_db()
     assert payment_plan.status == PaymentPlan.Status.DRAFT
@@ -265,21 +255,39 @@ def test_delete_payment_plan(
             "in_approval_payment_plan",
             "IN APPROVAL",
             Permissions.PM_ACCEPTANCE_PROCESS_APPROVE,
-            REJECT,
+            'button[data-cy="button-reject"]',
             id="reject-at-approval",
         ),
         pytest.param(
             "in_authorization_payment_plan",
             "IN AUTHORIZATION",
             Permissions.PM_ACCEPTANCE_PROCESS_AUTHORIZE,
-            REJECT,
+            'button[data-cy="button-reject"]',
             id="reject-at-authorization",
         ),
-        pytest.param("locked_fsp_payment_plan", "LOCKED FSP", Permissions.PM_ABORT, ABORT, id="abort"),
-        pytest.param("aborted_payment_plan", "ABORTED", Permissions.PM_REACTIVATE_ABORT, REACTIVATE, id="reactivate"),
-        pytest.param("accepted_payment_plan", "ACCEPTED", Permissions.PM_SPLIT, f"{SPLIT}:enabled", id="split"),
-        pytest.param("open_payment_plan", "OPEN", Permissions.PM_CREATE, EDIT, id="edit"),
-        pytest.param("open_payment_plan", "OPEN", Permissions.PM_CREATE, DELETE, id="delete"),
+        pytest.param(
+            "locked_fsp_payment_plan", "LOCKED FSP", Permissions.PM_ABORT, 'button[data-cy="button-abort"]', id="abort"
+        ),
+        pytest.param(
+            "aborted_payment_plan",
+            "ABORTED",
+            Permissions.PM_REACTIVATE_ABORT,
+            'button[data-cy="button-reactivate-payment-plan"]',
+            id="reactivate",
+        ),
+        pytest.param(
+            "accepted_payment_plan",
+            "ACCEPTED",
+            Permissions.PM_SPLIT,
+            'button[data-cy="button-split-payment-plan"]:enabled',
+            id="split",
+        ),
+        pytest.param(
+            "open_payment_plan", "OPEN", Permissions.PM_CREATE, 'a[data-cy="button-edit-payment-plan"]', id="edit"
+        ),
+        pytest.param(
+            "open_payment_plan", "OPEN", Permissions.PM_CREATE, 'button[data-cy="button-delete-pp"]', id="delete"
+        ),
     ],
 )
 def test_lifecycle_action_shown_with_permission(
@@ -301,12 +309,21 @@ def test_lifecycle_action_shown_with_permission(
 @pytest.mark.parametrize(
     ("payment_plan_fixture", "status", "button"),
     [
-        pytest.param("in_approval_payment_plan", "IN APPROVAL", REJECT, id="reject-at-approval"),
-        pytest.param("in_authorization_payment_plan", "IN AUTHORIZATION", REJECT, id="reject-at-authorization"),
-        pytest.param("locked_fsp_payment_plan", "LOCKED FSP", ABORT, id="abort"),
-        pytest.param("aborted_payment_plan", "ABORTED", REACTIVATE, id="reactivate"),
-        pytest.param("open_payment_plan", "OPEN", EDIT, id="edit"),
-        pytest.param("open_payment_plan", "OPEN", DELETE, id="delete"),
+        pytest.param(
+            "in_approval_payment_plan", "IN APPROVAL", 'button[data-cy="button-reject"]', id="reject-at-approval"
+        ),
+        pytest.param(
+            "in_authorization_payment_plan",
+            "IN AUTHORIZATION",
+            'button[data-cy="button-reject"]',
+            id="reject-at-authorization",
+        ),
+        pytest.param("locked_fsp_payment_plan", "LOCKED FSP", 'button[data-cy="button-abort"]', id="abort"),
+        pytest.param(
+            "aborted_payment_plan", "ABORTED", 'button[data-cy="button-reactivate-payment-plan"]', id="reactivate"
+        ),
+        pytest.param("open_payment_plan", "OPEN", 'a[data-cy="button-edit-payment-plan"]', id="edit"),
+        pytest.param("open_payment_plan", "OPEN", 'button[data-cy="button-delete-pp"]', id="delete"),
     ],
 )
 def test_lifecycle_action_hidden_without_permission(
@@ -332,4 +349,4 @@ def test_split_disabled_without_permission(
 ) -> None:
     with grant_permission(user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS):
         open_payment_plan_as(browser, accepted_payment_plan, "ACCEPTED")
-        browser.wait_for_element_present(f"{SPLIT}:disabled")
+        browser.wait_for_element_present('button[data-cy="button-split-payment-plan"]:disabled')

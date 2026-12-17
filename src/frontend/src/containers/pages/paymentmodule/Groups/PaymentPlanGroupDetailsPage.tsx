@@ -152,6 +152,7 @@ const PaymentPlanGroupDetailsPage = (): ReactElement => {
                 }}
               >
                 <BlackLink
+                  data-cy={`batch-link-${batch.exportTag}`}
                   to={`/${baseUrl}/payment-module/groups/${groupId}/batches/${encodeURIComponent(String(batch.exportTag))}`}
                 >
                   {t('Batch')} #{batch.exportTag}

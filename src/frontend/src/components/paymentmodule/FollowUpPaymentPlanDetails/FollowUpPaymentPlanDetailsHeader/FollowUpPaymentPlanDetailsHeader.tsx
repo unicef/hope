@@ -224,6 +224,7 @@ export function FollowUpPaymentPlanDetailsHeader({
               <StatusBox
                 status={paymentPlan.backgroundActionStatus}
                 statusToColor={paymentPlanBackgroundActionStatusToColor}
+                dataCy="background-action-status"
               />
             </StatusWrapper>
           )}

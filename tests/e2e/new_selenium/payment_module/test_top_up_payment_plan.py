@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from decimal import Decimal
-from tempfile import NamedTemporaryFile
+from pathlib import Path
 
 import pytest
 
@@ -33,7 +33,7 @@ def _fill_fixed_amount(browser: HopeTestBrowser, amount: str) -> None:
     field.send_keys(amount)
 
 
-def _amount_file_funding_first_beneficiary(source_plan: PaymentPlan) -> str:
+def _amount_file_funding_first_beneficiary(source_plan: PaymentPlan, tmp_path: Path) -> str:
     """Amount template funding only the first of three eligible beneficiaries. Returns its path.
 
     The second row carries an explicit zero and the third is left blank: both mean "not part of
@@ -46,13 +46,14 @@ def _amount_file_funding_first_beneficiary(source_plan: PaymentPlan) -> str:
     amount_column = headers.index(XlsxPaymentPlanBaseService.COLUMN_ENTITLEMENT_QUANTITY) + 1
     worksheet.cell(row=2, column=amount_column).value = 40
     worksheet.cell(row=3, column=amount_column).value = 0
-    with NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
-        workbook.save(tmp.name)
-        return tmp.name
+    file_path = tmp_path / "top_up_amounts.xlsx"
+    workbook.save(file_path)
+    return str(file_path)
 
 
 def _create_source_plan(
     program: Program,
+    delivery_mechanism: DeliveryMechanism,
     *,
     payment_statuses: Sequence[str],
     plan_status: str = PaymentPlan.Status.ACCEPTED,
@@ -66,10 +67,6 @@ def _create_source_plan(
     """
     ba = program.business_area
     currency = CurrencyFactory(code="USD")
-    # payment_gateway_id is unique, so a second plan in the same test has to reuse the mechanism.
-    delivery_mechanism = DeliveryMechanism.objects.filter(code="dm-topup-cash").first() or DeliveryMechanismFactory(
-        code="dm-topup-cash", name="TopUp Cash", payment_gateway_id="dm-topup-cash"
-    )
     fsp = FinancialServiceProviderFactory()
     fsp.delivery_mechanisms.add(delivery_mechanism)
     cycle = ProgramCycleFactory(program=program)
@@ -128,29 +125,40 @@ def topup_program(business_area: BusinessArea) -> Program:
 
 
 @pytest.fixture
-def topup_eligible_plan(topup_program: Program) -> PaymentPlan:
-    # Delivered payment → eligible_payments_for_top_up() non-empty → canCreateTopUp True.
-    return _create_source_plan(topup_program, payment_statuses=[Payment.STATUS_SUCCESS])
+def topup_delivery_mechanism() -> DeliveryMechanism:
+    # payment_gateway_id is unique, so every plan in a test shares this mechanism.
+    return DeliveryMechanismFactory(code="dm-topup-cash", name="TopUp Cash", payment_gateway_id="dm-topup-cash")
 
 
 @pytest.fixture
-def topup_finished_plan_with_mixed_payments(topup_program: Program) -> PaymentPlan:
+def topup_eligible_plan(topup_program: Program, topup_delivery_mechanism: DeliveryMechanism) -> PaymentPlan:
+    # Delivered payment → eligible_payments_for_top_up() non-empty → canCreateTopUp True.
+    return _create_source_plan(topup_program, topup_delivery_mechanism, payment_statuses=[Payment.STATUS_SUCCESS])
+
+
+@pytest.fixture
+def topup_finished_plan_with_mixed_payments(
+    topup_program: Program, topup_delivery_mechanism: DeliveryMechanism
+) -> PaymentPlan:
     # Neither the payment status nor the plan having moved past Accepted disqualifies anybody.
     return _create_source_plan(
         topup_program,
+        topup_delivery_mechanism,
         payment_statuses=[Payment.STATUS_SUCCESS, Payment.STATUS_PENDING, Payment.STATUS_ERROR],
         plan_status=PaymentPlan.Status.FINISHED,
     )
 
 
 @pytest.fixture
-def mixed_plan_amount_file(topup_finished_plan_with_mixed_payments: PaymentPlan) -> str:
-    return _amount_file_funding_first_beneficiary(topup_finished_plan_with_mixed_payments)
+def mixed_plan_amount_file(topup_finished_plan_with_mixed_payments: PaymentPlan, tmp_path: Path) -> str:
+    return _amount_file_funding_first_beneficiary(topup_finished_plan_with_mixed_payments, tmp_path)
 
 
 @pytest.fixture
-def topup_ineligible_plan(topup_program: Program) -> PaymentPlan:
-    return _create_source_plan(topup_program, payment_statuses=[Payment.STATUS_SUCCESS], excluded=True)
+def topup_ineligible_plan(topup_program: Program, topup_delivery_mechanism: DeliveryMechanism) -> PaymentPlan:
+    return _create_source_plan(
+        topup_program, topup_delivery_mechanism, payment_statuses=[Payment.STATUS_SUCCESS], excluded=True
+    )
 
 
 def test_create_top_up_payment_plan(
@@ -163,8 +171,8 @@ def test_create_top_up_payment_plan(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
-    login.wait_for_text("ACCEPTED")
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
+    login.assert_exact_text("ACCEPTED", 'div[data-cy="status-container"]')
 
     # Top-up creation is a Payment-Plan-level action, available only on an
     # Accepted/Finished Standard plan with eligible payments.
@@ -173,8 +181,8 @@ def test_create_top_up_payment_plan(
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
     # Both labels are asserted because a trailing colon inside t() is swallowed by i18next,
     # which silently renders an empty label.
-    login.assert_text("Fixed:")
-    login.assert_text("Custom / per Beneficiary:")
+    login.assert_exact_text("Fixed:", 'p[data-cy="top-up-fixed-label"]')
+    login.assert_exact_text("Custom / per Beneficiary:", 'p[data-cy="top-up-custom-label"]')
     _fill_date(login, "dispersionStartDate", "2027-01-01")
     # The end date is disabled until a start date is set.
     login.wait_for_element_clickable('input[name="dispersionEndDate"]')
@@ -182,15 +190,15 @@ def test_create_top_up_payment_plan(
     _fill_fixed_amount(login, "25")
     login.click('[data-cy="button-submit"]')
 
-    login.wait_for_text("Payment Plan Created")
+    login.assert_exact_text("Payment Plan Created", 'div[data-cy="snackbar"]')
 
     # A distinct Top-Up child plan is created and the UI navigates to its detail page.
     new_pp = PaymentPlan.objects.get(source_payment_plan=source, plan_type=PaymentPlan.PlanType.TOP_UP)
     assert new_pp.id != source.id
-    # Waiting on the new plan's unicef_id in the header guarantees the navigation +
-    # render to the child plan completed. It comes from the primary plan query, so
-    # unlike the plan-type label (a separate async choices request) it can't race.
-    login.wait_for_text(new_pp.unicef_id, '[data-cy="pp-unicef-id"]')
+    # The new plan's unicef_id in the header shows the UI navigated to the child plan. It comes
+    # from the primary plan query, so unlike the plan-type label (a separate async choices
+    # request) it can't race.
+    login.assert_exact_text(new_pp.unicef_id, 'span[data-cy="pp-unicef-id"]')
     assert str(new_pp.id) in login.get_current_url()
 
 
@@ -204,8 +212,8 @@ def test_top_up_button_hidden_when_no_eligible_payments(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
-    login.wait_for_text("ACCEPTED")
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
+    login.assert_exact_text("ACCEPTED", 'div[data-cy="status-container"]')
 
     # Accepted-state header renders, but the Top-Up action is gated by canCreateTopUp.
     login.assert_element_absent('[data-cy="button-create-topup"]')
@@ -222,7 +230,7 @@ def test_create_top_up_from_finished_plan_with_mixed_payment_statuses(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-topup"]').click()
 
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
@@ -232,7 +240,7 @@ def test_create_top_up_from_finished_plan_with_mixed_payment_statuses(
     _fill_fixed_amount(login, "25")
     login.click('[data-cy="button-submit"]')
 
-    login.wait_for_text("Payment Plan Created")
+    login.assert_exact_text("Payment Plan Created", 'div[data-cy="snackbar"]')
     top_up = PaymentPlan.objects.get(source_payment_plan=source, plan_type=PaymentPlan.PlanType.TOP_UP)
     assert top_up.payment_items.count() == 3
     assert set(top_up.payment_items.values_list("entitlement_quantity", flat=True)) == {Decimal("25.00")}
@@ -251,7 +259,7 @@ def test_create_top_up_with_amount_file_funds_only_listed_beneficiaries(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-topup"]').click()
 
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
@@ -262,14 +270,14 @@ def test_create_top_up_with_amount_file_funds_only_listed_beneficiaries(
     _fill_fixed_amount(login, "25")
     login.choose_file('input[type="file"]', amount_file)
     # The count is read from the workbook in the browser, before anything is sent.
-    login.wait_for_text("New Top-Up will be created for 1 payment", '[data-cy="top-up-funded-rows"]')
+    login.assert_exact_text("New Top-Up will be created for 1 payment", 'p[data-cy="top-up-funded-rows"]')
     login.assert_value('input[data-cy="input-fixedAmount"]', "")
     login.assert_attribute('input[data-cy="input-fixedAmount"]', "disabled")
     # Clearing the amount must not leave its error standing next to a file that satisfies it.
-    login.assert_text_not_visible("Enter a fixed amount or upload an amount file")
+    login.assert_element_absent('p[data-cy="helper-text-fixedAmount"]')
     login.click('[data-cy="button-submit"]')
 
-    login.wait_for_text("Payment Plan Created")
+    login.assert_exact_text("Payment Plan Created", 'div[data-cy="snackbar"]')
     top_up = PaymentPlan.objects.get(source_payment_plan=source, plan_type=PaymentPlan.PlanType.TOP_UP)
     assert top_up.payment_items.count() == 1
     assert top_up.payment_items.first().entitlement_quantity == Decimal("40.00")
@@ -287,14 +295,14 @@ def test_top_up_dialog_without_dispersion_dates_shows_validation_errors(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-topup"]').click()
 
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
     _fill_fixed_amount(login, "25")
     login.click('[data-cy="button-submit"]')
 
-    login.assert_text("Dispersion Start Date is required")
+    login.assert_exact_text("Dispersion Start Date is required", 'p[data-cy="helper-text-dispersionStartDate"]')
 
 
 def test_top_up_requires_a_fixed_amount_or_an_amount_file(
@@ -308,7 +316,7 @@ def test_top_up_requires_a_fixed_amount_or_an_amount_file(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-topup"]').click()
 
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
@@ -317,14 +325,16 @@ def test_top_up_requires_a_fixed_amount_or_an_amount_file(
     _fill_date(login, "dispersionEndDate", "2027-12-31")
     login.click('[data-cy="button-submit"]')
 
-    login.wait_for_text("Enter a fixed amount or upload an amount file")
+    login.assert_exact_text("Enter a fixed amount or upload an amount file", 'p[data-cy="helper-text-fixedAmount"]')
     assert not PaymentPlan.objects.filter(source_payment_plan=source, plan_type=PaymentPlan.PlanType.TOP_UP).exists()
 
 
 @pytest.fixture
-def topup_plan_with_pending_payments(topup_program: Program, topup_eligible_plan: PaymentPlan) -> PaymentPlan:
+def topup_plan_with_pending_payments(
+    topup_program: Program, topup_delivery_mechanism: DeliveryMechanism, topup_eligible_plan: PaymentPlan
+) -> PaymentPlan:
     """An Accepted Top-Up whose own payments are still pending — already amendable."""
-    top_up = _create_source_plan(topup_program, payment_statuses=[Payment.STATUS_PENDING] * 2)
+    top_up = _create_source_plan(topup_program, topup_delivery_mechanism, payment_statuses=[Payment.STATUS_PENDING] * 2)
     top_up.plan_type = PaymentPlan.PlanType.TOP_UP
     top_up.source_payment_plan = topup_eligible_plan
     top_up.save(update_fields=["plan_type", "source_payment_plan"])
@@ -332,8 +342,8 @@ def topup_plan_with_pending_payments(topup_program: Program, topup_eligible_plan
 
 
 @pytest.fixture
-def pending_top_up_amount_file(topup_plan_with_pending_payments: PaymentPlan) -> str:
-    return _amount_file_funding_first_beneficiary(topup_plan_with_pending_payments)
+def pending_top_up_amount_file(topup_plan_with_pending_payments: PaymentPlan, tmp_path: Path) -> str:
+    return _amount_file_funding_first_beneficiary(topup_plan_with_pending_payments, tmp_path)
 
 
 def test_create_top_up_amendment_from_pending_top_up(
@@ -347,20 +357,20 @@ def test_create_top_up_amendment_from_pending_top_up(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-amendment"]').click()
 
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
     # The amount section is the Top-Up one, reused verbatim.
-    login.assert_text("Fixed:")
-    login.assert_text("Custom / per Beneficiary:")
+    login.assert_exact_text("Fixed:", 'p[data-cy="top-up-fixed-label"]')
+    login.assert_exact_text("Custom / per Beneficiary:", 'p[data-cy="top-up-custom-label"]')
     _fill_date(login, "dispersionStartDate", "2027-01-01")
     login.wait_for_element_clickable('input[name="dispersionEndDate"]')
     _fill_date(login, "dispersionEndDate", "2027-12-31")
     _fill_fixed_amount(login, "30")
     login.click('[data-cy="button-submit"]')
 
-    login.wait_for_text("Payment Plan Created")
+    login.assert_exact_text("Payment Plan Created", 'div[data-cy="snackbar"]')
     amendment = PaymentPlan.objects.get(source_payment_plan=source, plan_type=PaymentPlan.PlanType.TOP_UP_AMENDMENT)
     assert amendment.payment_items.count() == 2
     assert set(amendment.payment_items.values_list("entitlement_quantity", flat=True)) == {Decimal("30.00")}
@@ -379,7 +389,7 @@ def test_create_second_top_up_for_the_beneficiaries_left_over(
     plan_url = f"/{business_area.slug}/programs/{topup_program.code}/payment-module/payment-plans/{source.id}"
 
     login.open(plan_url)
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-topup"]').click()
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
     _fill_date(login, "dispersionStartDate", "2027-01-01")
@@ -387,11 +397,11 @@ def test_create_second_top_up_for_the_beneficiaries_left_over(
     _fill_date(login, "dispersionEndDate", "2027-12-31")
     login.choose_file('input[type="file"]', amount_file)
     login.click('[data-cy="button-submit"]')
-    login.wait_for_text("Payment Plan Created")
+    login.assert_exact_text("Payment Plan Created", 'div[data-cy="snackbar"]')
 
     # Back on the source plan the action is still offered, because two beneficiaries are free.
     login.open(plan_url)
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-topup"]').click()
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
     _fill_date(login, "dispersionStartDate", "2027-01-01")
@@ -399,7 +409,7 @@ def test_create_second_top_up_for_the_beneficiaries_left_over(
     _fill_date(login, "dispersionEndDate", "2027-12-31")
     _fill_fixed_amount(login, "15")
     login.click('[data-cy="button-submit"]')
-    login.wait_for_text("Payment Plan Created")
+    login.assert_exact_text("Payment Plan Created", 'div[data-cy="snackbar"]')
 
     first, second = PaymentPlan.objects.filter(
         source_payment_plan=source, plan_type=PaymentPlan.PlanType.TOP_UP
@@ -413,10 +423,13 @@ def test_create_second_top_up_for_the_beneficiaries_left_over(
 
 
 @pytest.fixture
-def topup_plan_with_failed_payments(topup_program: Program, topup_eligible_plan: PaymentPlan) -> PaymentPlan:
+def topup_plan_with_failed_payments(
+    topup_program: Program, topup_delivery_mechanism: DeliveryMechanism, topup_eligible_plan: PaymentPlan
+) -> PaymentPlan:
     """A Finished Top-Up whose own payments failed — the raw material for a Follow-Up."""
     top_up = _create_source_plan(
         topup_program,
+        topup_delivery_mechanism,
         payment_statuses=[Payment.STATUS_ERROR] * 2,
         plan_status=PaymentPlan.Status.FINISHED,
     )
@@ -437,7 +450,7 @@ def test_create_follow_up_from_top_up_with_failed_payments(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-followup"]').click()
 
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
@@ -446,7 +459,7 @@ def test_create_follow_up_from_top_up_with_failed_payments(
     _fill_date(login, "dispersionEndDate", "2027-12-31")
     login.click('[data-cy="button-submit"]')
 
-    login.wait_for_text("Payment Plan Created")
+    login.assert_exact_text("Payment Plan Created", 'div[data-cy="snackbar"]')
     follow_up = PaymentPlan.objects.get(source_payment_plan=source, plan_type=PaymentPlan.PlanType.FOLLOW_UP)
     assert follow_up.payment_items.count() == 2
 
@@ -464,7 +477,7 @@ def test_create_top_up_amendment_with_amount_file(
     base_url = f"/{business_area.slug}/programs/{topup_program.code}"
 
     login.open(f"{base_url}/payment-module/payment-plans/{source.id}")
-    login.wait_for_text(source.unicef_id, '[data-cy="pp-unicef-id"]')
+    login.assert_exact_text(source.unicef_id, 'span[data-cy="pp-unicef-id"]')
     login.wait_for_element_clickable('[data-cy="button-create-amendment"]').click()
 
     login.wait_for_element_visible('input[name="dispersionStartDate"]')
@@ -472,10 +485,10 @@ def test_create_top_up_amendment_with_amount_file(
     login.wait_for_element_clickable('input[name="dispersionEndDate"]')
     _fill_date(login, "dispersionEndDate", "2027-12-31")
     login.choose_file('input[type="file"]', amount_file)
-    login.wait_for_text("New Top-Up Amendment will be created for 1 payment", '[data-cy="top-up-funded-rows"]')
+    login.assert_exact_text("New Top-Up Amendment will be created for 1 payment", 'p[data-cy="top-up-funded-rows"]')
     login.click('[data-cy="button-submit"]')
 
-    login.wait_for_text("Payment Plan Created")
+    login.assert_exact_text("Payment Plan Created", 'div[data-cy="snackbar"]')
     amendment = PaymentPlan.objects.get(source_payment_plan=source, plan_type=PaymentPlan.PlanType.TOP_UP_AMENDMENT)
     assert amendment.payment_items.count() == 1
     assert amendment.payment_items.first().entitlement_quantity == Decimal("40.00")
