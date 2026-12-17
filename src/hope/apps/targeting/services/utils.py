@@ -17,9 +17,11 @@ logger = logging.getLogger(__name__)
 def get_existing_unicef_ids(ids_string: str, model: type[Household] | type[Individual], program: Program) -> str:
     ids_list = [i.strip() for i in ids_string.split(",")]
     return ", ".join(
-        model.objects.filter(unicef_id__in=ids_list, program=program)
+        str(unicef_id)
+        for unicef_id in model.objects.filter(unicef_id__in=ids_list, program=program)
         .order_by("unicef_id")
         .values_list("unicef_id", flat=True)
+        if unicef_id is not None
     )
 
 

@@ -21,29 +21,38 @@ def extract(records_ids: Iterable[int], raise_exception: bool = False) -> Any:
     updated_records = []
     for record in records:
         try:
-            record.data = _filter(record.get_data())
+            data = _filter(record.get_data())
+            if not isinstance(data, dict):
+                data = {}
 
-            individuals = record.data.get("individuals", {})
-            collectors = [individual for individual in individuals if individual.get("role_i_c", "n") == "y"]
-            heads = [individual for individual in individuals if individual.get("relationship_i_c") == "head"]
+            individuals = data.get("individuals", {})
+            if isinstance(individuals, dict):
+                individuals_iter = list(individuals.values())
+            elif isinstance(individuals, list):
+                individuals_iter = individuals
+            else:
+                individuals_iter = []
 
-            record.data["w_counters"] = {
-                "individuals_num": len(individuals),
+            collectors = [individual for individual in individuals_iter if individual.get("role_i_c", "n") == "y"]
+            heads = [individual for individual in individuals_iter if individual.get("relationship_i_c") == "head"]
+
+            data["w_counters"] = {
+                "individuals_num": len(individuals_iter),
                 "collectors_num": len(collectors),
                 "head": len(heads),
-                "valid_phones": len([individual for individual in individuals if individual.get("phone_no_i_c")]),
+                "valid_phones": len([individual for individual in individuals_iter if individual.get("phone_no_i_c")]),
                 "valid_taxid": len([head for head in heads if head.get("tax_id_no_i_c") and head.get("bank_account")]),
                 "valid_payment": len(
                     [
                         individual
-                        for individual in individuals
+                        for individual in individuals_iter
                         if individual.get("tax_id_no_i_c") and individual.get("bank_account")
                     ]
                 ),
                 "birth_certificate": len(
                     [
                         individual
-                        for individual in individuals
+                        for individual in individuals_iter
                         if individual.get("birth_certificate_picture") == "::image::"
                     ]
                 ),
@@ -51,14 +60,15 @@ def extract(records_ids: Iterable[int], raise_exception: bool = False) -> Any:
                     len(
                         [
                             individual
-                            for individual in individuals
+                            for individual in individuals_iter
                             if individual.get("disability_certificate_picture") == "::image::"
                         ]
                     )
-                    == len([individual for individual in individuals if individual.get("disability_i_c") == "y"])
+                    == len([individual for individual in individuals_iter if individual.get("disability_i_c") == "y"])
                 ),
                 "collector_bank_account": len([individual.get("bank_account") for individual in collectors]) > 0,
             }
+            record.data = data
             updated_records.append(record)
         except Exception as e:
             if raise_exception:

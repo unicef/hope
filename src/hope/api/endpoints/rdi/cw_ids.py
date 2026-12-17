@@ -39,7 +39,7 @@ def existing_cw_ids(
     )
     if exclude_originating_ids:
         queryset = queryset.exclude(originating_id__in=exclude_originating_ids)
-    return set(queryset.values_list("country_workspace_id", flat=True))
+    return {cw_id for cw_id in queryset.values_list("country_workspace_id", flat=True) if cw_id is not None}
 
 
 def collect_cw_ids(request_data: Iterable[object]) -> list[str]:
