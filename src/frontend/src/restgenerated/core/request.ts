@@ -316,7 +316,7 @@ export const sendRequest = async (
   let content: any;
   if (response.status !== 204) {
     try {
-      content = await response.json();
+      content = await response.clone().json();
     } catch {
       content = undefined;
     }

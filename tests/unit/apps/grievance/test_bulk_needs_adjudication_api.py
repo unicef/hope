@@ -444,6 +444,9 @@ def test_bulk_needs_adjudication_rejects_individual_not_on_ticket(
     na_ticket.ticket.refresh_from_db()
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data == [
+        f"Ticket {na_ticket.ticket.unicef_id}: Individuals {unrelated.unicef_id} do not belong to this ticket."
+    ]
     assert na_ticket.ticket.status == GrievanceTicket.STATUS_NEW
 
 
@@ -1106,6 +1109,10 @@ def test_bulk_needs_adjudication_forbidden_for_an_individual_outside_the_partner
     golden.refresh_from_db()
 
     assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.data == {
+        "detail": f"Ticket {na_ticket_in_admin_area.ticket.unicef_id}: Permission Denied: User does not have access "
+        f"to select individual {golden.unicef_id}"
+    }
     assert na_ticket_in_admin_area.ticket.status == GrievanceTicket.STATUS_NEW
     assert golden.duplicate is False
 

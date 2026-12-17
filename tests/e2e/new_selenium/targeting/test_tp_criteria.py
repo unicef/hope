@@ -8,7 +8,7 @@ from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
 from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.household.const import HEARING, REFUGEE, SEEING
-from hope.models import BusinessArea, Household, Individual, PaymentPlan, PaymentPlanGroup, User
+from hope.models import BusinessArea, Household, Individual, PaymentList, PaymentPlan, User
 
 from .conftest import (
     CREATE_PERMISSIONS,
@@ -67,7 +67,7 @@ def test_household_size_rule_targets_only_matching_households(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     sized_households: list[Household],
 ) -> None:
     with grant_permission(user_with_no_permissions, business_area, *CREATE_PERMISSIONS):
@@ -96,7 +96,7 @@ def test_or_criteria_target_households_matching_either_rule(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     sized_households: list[Household],
 ) -> None:
     smallest, middle, largest = sized_households
@@ -119,7 +119,7 @@ def test_exclude_active_adjudication_ticket_flag_drops_household(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     sized_households: list[Household],
     smallest_household_in_adjudication: Household,
 ) -> None:
@@ -140,7 +140,7 @@ def test_exclude_household_id_in_standard_programme(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    built_tp: PaymentPlan,
+    built_tp: PaymentList,
     sized_households: list[Household],
 ) -> None:
     excluded = sized_households[2]
@@ -151,7 +151,8 @@ def test_exclude_household_id_in_standard_programme(
         Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
         Permissions.TARGETING_VIEW_DETAILS,
         Permissions.TARGETING_UPDATE,
-        Permissions.PM_PAYMENT_PLAN_GROUP_VIEW_LIST,
+        Permissions.PM_PAYMENT_PLAN_VIEW_LIST,
+        Permissions.PM_PAYMENT_PLAN_VIEW_DETAIL,
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/edit-tp/{built_tp.id}")
@@ -172,7 +173,7 @@ def test_disability_rule_targets_matching_people(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    social_targeting_group: PaymentPlanGroup,
+    social_targeting_group: PaymentPlan,
     disability_people: dict[str, Individual],
 ) -> None:
     expected_criteria = f"Does the Social Worker have disability?: {DISABILITY_VALUES}"
@@ -200,7 +201,7 @@ def test_residence_status_rule_targets_refugee_households(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     residence_households: dict[str, Household],
 ) -> None:
     expected_criteria = "Residence status: Displaced | Refugee / Asylum Seeker"
@@ -284,7 +285,7 @@ def test_criteria_combines_and_or_rules(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
 ) -> None:
     first_criteria = (
         "Females Age 0 - 5: 0 - 1",
@@ -342,7 +343,7 @@ def test_ticking_adjudication_flag_on_edit_saves_it_and_drops_household(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    built_tp: PaymentPlan,
+    built_tp: PaymentList,
     sized_households: list[Household],
     smallest_household_in_adjudication: Household,
 ) -> None:
@@ -353,7 +354,8 @@ def test_ticking_adjudication_flag_on_edit_saves_it_and_drops_household(
         Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
         Permissions.TARGETING_VIEW_DETAILS,
         Permissions.TARGETING_UPDATE,
-        Permissions.PM_PAYMENT_PLAN_GROUP_VIEW_LIST,
+        Permissions.PM_PAYMENT_PLAN_VIEW_LIST,
+        Permissions.PM_PAYMENT_PLAN_VIEW_DETAIL,
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/edit-tp/{built_tp.id}")
@@ -371,7 +373,7 @@ def test_ticking_sanction_flag_on_edit_saves_it_and_drops_household(
     browser: HopeTestBrowser,
     user_with_no_permissions: User,
     business_area: BusinessArea,
-    built_tp: PaymentPlan,
+    built_tp: PaymentList,
     sized_households: list[Household],
     sanctioned_household: Household,
 ) -> None:
@@ -382,7 +384,8 @@ def test_ticking_sanction_flag_on_edit_saves_it_and_drops_household(
         Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
         Permissions.TARGETING_VIEW_DETAILS,
         Permissions.TARGETING_UPDATE,
-        Permissions.PM_PAYMENT_PLAN_GROUP_VIEW_LIST,
+        Permissions.PM_PAYMENT_PLAN_VIEW_LIST,
+        Permissions.PM_PAYMENT_PLAN_VIEW_DETAIL,
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/edit-tp/{built_tp.id}")
