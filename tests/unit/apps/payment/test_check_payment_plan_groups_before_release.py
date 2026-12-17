@@ -62,6 +62,14 @@ def plans_before_fsp_lock(group: PaymentPlanGroup) -> list[PaymentPlan]:
 
 
 @pytest.fixture
+def plans_before_and_after_fsp_lock(group: PaymentPlanGroup) -> list[PaymentPlan]:
+    return [
+        PaymentPlanFactory(payment_plan_group=group, program_cycle=group.cycle, status=PaymentPlan.Status.LOCKED),
+        PaymentPlanFactory(payment_plan_group=group, program_cycle=group.cycle, status=PaymentPlan.Status.LOCKED_FSP),
+    ]
+
+
+@pytest.fixture
 def plans_with_different_fsps(
     group: PaymentPlanGroup, fsp: FinancialServiceProvider, other_fsp: FinancialServiceProvider
 ) -> list[PaymentPlan]:
@@ -227,6 +235,116 @@ def plans_with_different_exchange_rates(group: PaymentPlanGroup) -> list[Payment
 
 
 @pytest.fixture
+def instruction_children_with_different_exchange_rates(group: PaymentPlanGroup) -> list[PaymentPlan]:
+    instruction = FollowUpInstructionFactory(program=group.cycle.program)
+    return [
+        PaymentPlanFactory(
+            payment_plan_group=group,
+            program_cycle=group.cycle,
+            follow_up_instruction=instruction,
+            plan_type=PaymentPlan.PlanType.FOLLOW_UP,
+            status=PaymentPlan.Status.FINISHED,
+            exchange_rate=Decimal(700),
+            custom_exchange_rate=True,
+        ),
+        PaymentPlanFactory(
+            payment_plan_group=group,
+            program_cycle=group.cycle,
+            follow_up_instruction=instruction,
+            plan_type=PaymentPlan.PlanType.FOLLOW_UP,
+            status=PaymentPlan.Status.FINISHED,
+            exchange_rate=Decimal(800),
+            custom_exchange_rate=True,
+        ),
+    ]
+
+
+@pytest.fixture
+def instruction_children_one_without_rate(group: PaymentPlanGroup) -> list[PaymentPlan]:
+    instruction = FollowUpInstructionFactory(program=group.cycle.program)
+    return [
+        PaymentPlanFactory(
+            payment_plan_group=group,
+            program_cycle=group.cycle,
+            follow_up_instruction=instruction,
+            plan_type=PaymentPlan.PlanType.FOLLOW_UP,
+            exchange_rate=Decimal(700),
+        ),
+        PaymentPlanFactory(
+            payment_plan_group=group,
+            program_cycle=group.cycle,
+            follow_up_instruction=instruction,
+            plan_type=PaymentPlan.PlanType.FOLLOW_UP,
+            exchange_rate=None,
+        ),
+    ]
+
+
+@pytest.fixture
+def instruction_children_with_same_rate_one_custom(group: PaymentPlanGroup) -> list[PaymentPlan]:
+    instruction = FollowUpInstructionFactory(program=group.cycle.program)
+    return [
+        PaymentPlanFactory(
+            payment_plan_group=group,
+            program_cycle=group.cycle,
+            follow_up_instruction=instruction,
+            plan_type=PaymentPlan.PlanType.FOLLOW_UP,
+            exchange_rate=Decimal(700),
+            custom_exchange_rate=True,
+        ),
+        PaymentPlanFactory(
+            payment_plan_group=group,
+            program_cycle=group.cycle,
+            follow_up_instruction=instruction,
+            plan_type=PaymentPlan.PlanType.FOLLOW_UP,
+            exchange_rate=Decimal(700),
+        ),
+    ]
+
+
+@pytest.fixture
+def draft_plan_with_stale_rate(group: PaymentPlanGroup) -> PaymentPlan:
+    PaymentPlanFactory(payment_plan_group=group, program_cycle=group.cycle, exchange_rate=Decimal("4.1"))
+    return PaymentPlanFactory(
+        payment_plan_group=group,
+        program_cycle=group.cycle,
+        status=PaymentPlan.Status.DRAFT,
+        exchange_rate=Decimal("4.5"),
+    )
+
+
+@pytest.fixture
+def plans_where_the_one_with_fsp_has_no_rate(
+    group: PaymentPlanGroup, fsp: FinancialServiceProvider
+) -> list[PaymentPlan]:
+    return [
+        PaymentPlanFactory(
+            payment_plan_group=group, program_cycle=group.cycle, financial_service_provider=fsp, exchange_rate=None
+        ),
+        PaymentPlanFactory(payment_plan_group=group, program_cycle=group.cycle, exchange_rate=Decimal("4.1")),
+        PaymentPlanFactory(payment_plan_group=group, program_cycle=group.cycle, exchange_rate=Decimal("4.5")),
+    ]
+
+
+@pytest.fixture
+def plans_where_the_rated_one_has_no_fsp(
+    group: PaymentPlanGroup, fsp: FinancialServiceProvider, other_fsp: FinancialServiceProvider
+) -> list[PaymentPlan]:
+    currency = CurrencyFactory(code="PLN", name="Zloty")
+    return [
+        PaymentPlanFactory(
+            payment_plan_group=group, program_cycle=group.cycle, currency=currency, exchange_rate=Decimal("4.1")
+        ),
+        PaymentPlanFactory(
+            payment_plan_group=group, program_cycle=group.cycle, currency=currency, financial_service_provider=fsp
+        ),
+        PaymentPlanFactory(
+            payment_plan_group=group, program_cycle=group.cycle, currency=currency, financial_service_provider=other_fsp
+        ),
+    ]
+
+
+@pytest.fixture
 def plans_with_different_dispersion_dates(group: PaymentPlanGroup) -> list[PaymentPlan]:
     first = PaymentPlanFactory(payment_plan_group=group, program_cycle=group.cycle)
     return [
@@ -254,25 +372,22 @@ def instruction_child_with_other_exchange_rate_than_its_group(group: PaymentPlan
 
 
 @pytest.fixture
-def plans_with_different_vision_statuses(group: PaymentPlanGroup) -> list[PaymentPlan]:
-    return [
-        PaymentPlanFactory(
-            payment_plan_group=group,
-            program_cycle=group.cycle,
-            status=PaymentPlan.Status.ACCEPTED,
-            internal_data={"vision": {"status": "RELEASED"}},
-        ),
-        PaymentPlanFactory(payment_plan_group=group, program_cycle=group.cycle, status=PaymentPlan.Status.ACCEPTED),
-    ]
-
-
-@pytest.fixture
 def plan_mid_vision(group: PaymentPlanGroup) -> PaymentPlan:
     return PaymentPlanFactory(
         payment_plan_group=group,
         program_cycle=group.cycle,
         status=PaymentPlan.Status.IN_REVIEW,
         internal_data={"vision": {"status": "WAITING_FOR_CALLBACK"}},
+    )
+
+
+@pytest.fixture
+def plan_released_by_vision(group: PaymentPlanGroup) -> PaymentPlan:
+    return PaymentPlanFactory(
+        payment_plan_group=group,
+        program_cycle=group.cycle,
+        status=PaymentPlan.Status.ACCEPTED,
+        internal_data={"vision": {"status": "RELEASED", "sent": True}},
     )
 
 
@@ -300,16 +415,17 @@ def test_aligned_group_has_no_findings(aligned_plans: list[PaymentPlan], capsys:
     assert out.strip().endswith("Blocking findings: 0")
 
 
-def test_reports_group_with_plans_in_different_statuses(
+def test_reports_split_of_group_with_plans_in_different_statuses(
     plans_in_different_statuses: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
 ) -> None:
+    accepted, finished = plans_in_different_statuses
+
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
-    assert "--- Plans in different statuses: 1 ---" in out
-    assert "=ACCEPTED" in out
-    assert "=FINISHED" in out
-    assert out.strip().endswith("Blocking findings: 1")
+    assert "--- Groups the migration splits: 1 ---" in out
+    assert f"{finished.unicef_id} (status=FINISHED) / {accepted.unicef_id} (status=ACCEPTED)" in out
+    assert out.strip().endswith("Blocking findings: 0")
 
 
 def test_counts_statuses_before_fsp_lock_as_one(
@@ -318,27 +434,62 @@ def test_counts_statuses_before_fsp_lock_as_one(
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
-    assert "--- Plans in different statuses: 0 ---" in out
+    assert "--- Groups the migration splits: 0 ---" in out
 
 
-def test_reports_group_with_different_fsps(
-    plans_with_different_fsps: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
+def test_reports_split_of_group_with_plans_before_and_after_fsp_lock(
+    plans_before_and_after_fsp_lock: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
+) -> None:
+    before, after = plans_before_and_after_fsp_lock
+
+    call_command("check_payment_plan_groups_before_release")
+    out = capsys.readouterr().out
+
+    assert f"{after.unicef_id} (status=LOCKED) / {before.unicef_id} (status=OPEN)" in out
+
+
+def test_reports_split_of_group_with_different_fsps(
+    plans_with_different_fsps: list[PaymentPlan],
+    fsp: FinancialServiceProvider,
+    other_fsp: FinancialServiceProvider,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
-    assert "--- Plans with different FSP: 1 ---" in out
-    assert out.strip().endswith("Blocking findings: 1")
+    assert "--- Groups the migration splits: 1 ---" in out
+    assert f"(FSP={fsp.name})" in out
+    assert f"(FSP={other_fsp.name})" in out
+    assert out.strip().endswith("Blocking findings: 0")
 
 
-def test_reports_group_with_different_currencies(
+def test_reports_split_of_group_with_different_currencies(
     plans_with_different_currencies: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
 ) -> None:
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
-    assert "--- Plans with different currency: 1 ---" in out
-    assert out.strip().endswith("Blocking findings: 1")
+    assert "--- Groups the migration splits: 1 ---" in out
+    assert "(currency=PLN)" in out
+    assert "(currency=UAH)" in out
+    assert out.strip().endswith("Blocking findings: 0")
+
+
+def test_plan_without_fsp_does_not_keep_plans_with_different_fsps_together(
+    plans_where_the_rated_one_has_no_fsp: list[PaymentPlan],
+    fsp: FinancialServiceProvider,
+    other_fsp: FinancialServiceProvider,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with_rate, with_fsp, with_other_fsp = plans_where_the_rated_one_has_no_fsp
+
+    call_command("check_payment_plan_groups_before_release")
+    out = capsys.readouterr().out
+
+    assert "--- Groups the migration splits: 1 ---" in out
+    assert f"{with_rate.unicef_id}, {with_fsp.unicef_id} (FSP={fsp.name}, exchange rate=4.10000000)" in out
+    assert f" / {with_other_fsp.unicef_id} (FSP={other_fsp.name}, exchange rate=None)" in out
+    assert out.strip().endswith("Blocking findings: 0")
 
 
 def test_reports_several_plans_mid_approval_with_their_approvals(
@@ -358,27 +509,30 @@ def test_skips_status_of_legacy_follow_up_that_moves_to_a_linked_group(
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
-    assert "--- Plans in different statuses: 0 ---" in out
+    assert "--- Groups the migration splits: 0 ---" in out
     assert out.strip().endswith("Blocking findings: 0")
 
 
-def test_reports_instruction_whose_plans_sit_in_groups_with_different_fsps(
+def test_reports_instruction_whose_plans_have_different_fsps(
     instruction_children_in_groups_with_different_fsps: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
 ) -> None:
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
-    assert "--- Follow-Up Instructions whose plans sit in groups with different FSP or currency: 1 ---" in out
+    assert "--- Follow-Up Instructions whose plans have different FSP or currency: 1 ---" in out
+    assert out.strip().endswith("Blocking findings: 0")
 
 
-def test_reports_group_with_mixed_payment_gateway_flag(
+def test_reports_split_of_group_with_mixed_payment_gateway_flag(
     plans_with_mixed_payment_gateway_flag: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
 ) -> None:
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
-    assert "--- Plans with different use_payment_gateway flag: 1 ---" in out
-    assert out.strip().endswith("Blocking findings: 1")
+    assert "--- Groups the migration splits: 1 ---" in out
+    assert "(use_payment_gateway=True)" in out
+    assert "(use_payment_gateway=False)" in out
+    assert out.strip().endswith("Blocking findings: 0")
 
 
 def test_reports_instruction_whose_plans_have_different_flags(
@@ -412,16 +566,71 @@ def test_skips_flag_of_legacy_follow_up_that_moves_to_a_linked_group(
     assert out.strip().endswith("Blocking findings: 0")
 
 
-def test_reports_group_with_different_exchange_rates(
+def test_reports_split_of_group_with_different_exchange_rates(
     plans_with_different_exchange_rates: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
 ) -> None:
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
+    assert "--- Groups the migration splits: 1 ---" in out
+    assert "(exchange rate=4.10000000)" in out
+    assert "(exchange rate=4.50000000)" in out
+    assert out.strip().endswith("Blocking findings: 0")
+
+
+def test_reports_instruction_whose_plans_have_different_exchange_rates(
+    instruction_children_with_different_exchange_rates: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second = instruction_children_with_different_exchange_rates
+
+    call_command("check_payment_plan_groups_before_release")
+    out = capsys.readouterr().out
+
     assert "--- Plans with different exchange rates: 1 ---" in out
-    assert "=4.5" in out
-    assert " custom" in out
+    assert (
+        f"| instruction {first.follow_up_instruction.unicef_id}: "
+        f"{first.unicef_id}=700.00000000 (FINISHED), {second.unicef_id}=800.00000000 (FINISHED)"
+    ) in out
     assert out.strip().endswith("Blocking findings: 1")
+
+
+def test_missing_rate_in_instruction_is_not_a_difference(
+    instruction_children_one_without_rate: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
+) -> None:
+    call_command("check_payment_plan_groups_before_release")
+    out = capsys.readouterr().out
+
+    assert out.strip().endswith("Blocking findings: 0")
+
+
+def test_custom_flag_alone_in_instruction_is_not_a_difference(
+    instruction_children_with_same_rate_one_custom: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
+) -> None:
+    call_command("check_payment_plan_groups_before_release")
+    out = capsys.readouterr().out
+
+    assert out.strip().endswith("Blocking findings: 0")
+
+
+def test_ignores_rate_of_plan_before_open(
+    draft_plan_with_stale_rate: PaymentPlan, capsys: pytest.CaptureFixture[str]
+) -> None:
+    call_command("check_payment_plan_groups_before_release")
+    out = capsys.readouterr().out
+
+    assert "--- Groups the migration splits: 0 ---" in out
+    assert out.strip().endswith("Blocking findings: 0")
+
+
+def test_plan_without_rate_does_not_keep_plans_with_different_rates_together(
+    plans_where_the_one_with_fsp_has_no_rate: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
+) -> None:
+    call_command("check_payment_plan_groups_before_release")
+    out = capsys.readouterr().out
+
+    assert "--- Groups the migration splits: 1 ---" in out
+    assert "--- Plans with different exchange rates: 0 ---" in out
+    assert out.strip().endswith("Blocking findings: 0")
 
 
 def test_reports_group_with_different_dispersion_dates(
@@ -453,18 +662,6 @@ def test_skips_exchange_rate_of_instruction_child_that_leaves_the_group(
     assert "--- Plans with different exchange rates: 0 ---" in out
 
 
-def test_reports_group_with_different_vision_statuses(
-    plans_with_different_vision_statuses: list[PaymentPlan], capsys: pytest.CaptureFixture[str]
-) -> None:
-    call_command("check_payment_plan_groups_before_release")
-    out = capsys.readouterr().out
-
-    assert "--- Plans with different Vision status: 1 ---" in out
-    assert "=RELEASED" in out
-    assert "=NOT_SENT" in out
-    assert out.strip().endswith("Blocking findings: 1")
-
-
 def test_reports_plan_in_the_middle_of_the_vision_flow(
     plan_mid_vision: PaymentPlan, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -476,12 +673,22 @@ def test_reports_plan_in_the_middle_of_the_vision_flow(
     assert out.strip().endswith("Blocking findings: 1")
 
 
+def test_skips_plan_already_released_by_vision(
+    plan_released_by_vision: PaymentPlan, capsys: pytest.CaptureFixture[str]
+) -> None:
+    call_command("check_payment_plan_groups_before_release")
+    out = capsys.readouterr().out
+
+    assert "--- Plans in the middle of the Vision flow: 0 ---" in out
+    assert out.strip().endswith("Blocking findings: 0")
+
+
 def test_ignores_removed_plans(removed_plan_in_other_status: PaymentPlan, capsys: pytest.CaptureFixture[str]) -> None:
     call_command("check_payment_plan_groups_before_release")
     out = capsys.readouterr().out
 
     assert " groups, 2 plans." in out
-    assert "--- Plans in different statuses: 0 ---" in out
+    assert "--- Groups the migration splits: 0 ---" in out
 
 
 def test_business_area_option_checks_only_that_business_area(
@@ -494,4 +701,4 @@ def test_business_area_option_checks_only_that_business_area(
     out = capsys.readouterr().out
 
     assert " groups, 2 plans." in out
-    assert "--- Plans in different statuses: 0 ---" in out
+    assert "--- Groups the migration splits: 0 ---" in out
