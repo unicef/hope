@@ -15,8 +15,6 @@ from .conftest import (
     choose_partner,
     fill_programme_create_required_fields,
     navigate_to_programme_management,
-    select_chip_options,
-    type_slowly,
 )
 
 pytestmark = pytest.mark.django_db()
@@ -93,7 +91,7 @@ def test_create_programme_all_fields(
     browser.js_click('input[name="frequencyOfPayments"][value="ONE_OFF"]')
     browser.click('[data-cy="input-cashPlus"]')
     description_text = "Detailed description of the test case covering every field"
-    type_slowly(browser, 'textarea[name="description"]', description_text)
+    browser.type_slowly('textarea[name="description"]', description_text)
     browser.type('input[name="budget"]', "1500.50")
     browser.type('input[name="administrativeAreasOfImplementation"]', "Kabul Province")
     browser.type('input[name="populationGoal"]', "250")
@@ -304,8 +302,7 @@ def test_create_programme_purposes_scoped_to_ba(
 
         browser.click('a[data-cy="button-new-program"]')
 
-        browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]')
-        browser.click('[data-cy="input-payment-plan-purposes"]')
+        browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]').click()
         # Only the business area's own purpose is offered, not the other business area's one.
         browser.wait_for_text(BA_PURPOSE_NAME, 'ul[role="listbox"]')
         browser.assert_exact_text(BA_PURPOSE_NAME, 'ul[role="listbox"]')
@@ -332,7 +329,7 @@ def test_create_programme_max_ten_purposes_enforced(
         browser.click('a[data-cy="button-new-program"]')
 
         browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]')
-        select_chip_options(browser, TEN_PURPOSE_NAMES, '[data-cy="input-payment-plan-purposes"]')
+        browser.select_chip_options(TEN_PURPOSE_NAMES, '[data-cy="input-payment-plan-purposes"]')
 
         # With 10 purposes selected, the input is disabled — clicking it does not open the listbox
         browser.click('[data-cy="input-payment-plan-purposes"]')

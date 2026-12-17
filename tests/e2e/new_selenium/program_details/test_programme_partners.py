@@ -14,7 +14,7 @@ NO_PARTNERS = "None of the Partners should have access"
 
 
 def partner_names(browser: HopeTestBrowser) -> list[str]:
-    browser.wait_for_element_visible('h6[data-cy="label-partner-name"]')
+    """Partners come in the same response as the page header, so callers wait for that first."""
     return [element.text.strip() for element in browser.find_elements('h6[data-cy="label-partner-name"]')]
 
 
