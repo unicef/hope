@@ -58,8 +58,9 @@ def test_business_area_is_required(login: HopeTestBrowser, somalia_business_area
 
     login.assert_exact_text("Generic Import - Upload File", 'h1[data-cy="generic-import-title"]')
     login.assert_exact_text("Business Area *", 'label[for="id_business_area"]')
-    assert option_labels(login, "#id_business_area")[0] == "Select Business Area"
-    assert sorted(option_labels(login, "#id_business_area")[1:]) == ["Afghanistan", "Somalia"]
+    labels = option_labels(login, "#id_business_area")
+    assert labels[0] == "Select Business Area"
+    assert sorted(labels[1:]) == ["Afghanistan", "Somalia"]
     assert login.get_attribute("#id_business_area", "required") == "true"
 
 
