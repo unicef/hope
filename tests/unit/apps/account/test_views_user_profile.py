@@ -9,6 +9,7 @@ import pytest
 from pytest_django import DjangoCaptureOnCommitCallbacks
 from rest_framework import status
 from rest_framework.reverse import reverse
+from rest_framework.test import APIClient
 
 from extras.test_utils.factories import (
     BusinessAreaFactory,
@@ -716,3 +717,12 @@ def test_business_area_timezone_change_invalidates_cached_profile(
 
     updated_response = authenticated_client.get(user_profile_url)
     assert updated_response.data["effective_timezone"] == "Asia/Kabul"
+
+
+def test_user_profile_without_session_returns_401(user_profile_url: str) -> None:
+    # 401 (not 403) lets the frontend tell an expired session from a missing permission.
+    response = APIClient().get(user_profile_url)
+
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response["WWW-Authenticate"] == "Session"
+    assert response.data == {"detail": "Authentication credentials were not provided."}

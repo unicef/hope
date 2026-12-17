@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { RestService } from '@restgenerated/index';
+import { ApiError } from '@restgenerated/core/ApiError';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BaseHomeRouter } from './BaseHomeRouter';
 
@@ -49,6 +51,8 @@ const renderRouter = () =>
           <Route element={<BaseHomeRouter />}>
             <Route index element={<div>page content</div>} />
           </Route>
+          <Route path="/404" element={<div>not found page</div>} />
+          <Route path="/error" element={<div>error page</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -85,5 +89,41 @@ describe('BaseHomeRouter', () => {
     state.programId = 'all';
     renderRouter();
     expect(await screen.findByText('page content')).toBeTruthy();
+  });
+
+  const profileFailsWith = (status: number): void => {
+    vi.mocked(
+      RestService.restBusinessAreasUsersProfileRetrieve,
+    ).mockRejectedValueOnce(
+      new ApiError(
+        { method: 'GET', url: '/profile' },
+        { url: '/profile', ok: false, status, statusText: '', body: {} },
+        'failed',
+      ),
+    );
+  };
+
+  it('shows the 404 page when the profile is not found', async () => {
+    profileFailsWith(404);
+    renderRouter();
+    expect(await screen.findByText('not found page')).toBeTruthy();
+  });
+
+  it('shows the error page, not 404, when the profile fails otherwise', async () => {
+    profileFailsWith(500);
+    renderRouter();
+    expect(await screen.findByText('error page')).toBeTruthy();
+    expect(screen.queryByText('not found page')).toBeNull();
+  });
+
+  it('shows the 404 page for a business area the user has no access to', async () => {
+    vi.mocked(
+      RestService.restBusinessAreasUsersProfileRetrieve,
+    ).mockResolvedValueOnce({
+      businessAreas: [{ slug: 'ukraine' }],
+      effectiveTimezone: 'UTC',
+    } as never);
+    renderRouter();
+    expect(await screen.findByText('not found page')).toBeTruthy();
   });
 });

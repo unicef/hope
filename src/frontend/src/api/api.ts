@@ -1,3 +1,23 @@
+import {
+  isUnauthenticatedResponse,
+  pendingForever,
+  redirectToLogin,
+} from '@utils/auth';
+
+// Expired session: redirect to login. The caller then never settles instead of rendering an error.
+const isSessionExpired = async (response: Response): Promise<boolean> => {
+  if (response.status !== 401 && response.status !== 403) return false;
+  let content: unknown;
+  try {
+    content = await response.clone().json();
+  } catch {
+    content = undefined;
+  }
+  if (!isUnauthenticatedResponse(response.status, content)) return false;
+  redirectToLogin();
+  return true;
+};
+
 export const api = {
   baseURL: '/api/rest/',
   headers: {
@@ -46,6 +66,8 @@ export const api = {
       headers,
     });
 
+    if (await isSessionExpired(response)) return pendingForever<never>();
+
     if (response.status === 304) {
       return cached.data;
     }
@@ -89,6 +111,8 @@ export const api = {
 
     const response = await fetch(`${this.baseURL}${url}`, fetchOptions);
 
+    if (await isSessionExpired(response)) return pendingForever<never>();
+
     if (!response.ok) {
       const error = Error(`Error posting data to ${url}`) as Error & {
         data?: unknown;
@@ -119,6 +143,8 @@ export const api = {
       body: JSON.stringify(data),
     });
 
+    if (await isSessionExpired(response)) return pendingForever<never>();
+
     if (!response.ok) {
       const error = Error(`Error puting data to ${url}`) as Error & {
         data?: unknown;
@@ -146,6 +172,8 @@ export const api = {
         'Content-Type': 'application/json',
       },
     });
+
+    if (await isSessionExpired(response)) return pendingForever<void>();
 
     if (!response.ok) {
       throw new Error(`Error deleting data from ${url}`);

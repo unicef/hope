@@ -10,6 +10,7 @@ import { theme } from 'src/theme';
 import type { FC } from 'react';
 import { useEffect, useState } from 'react';
 import { RestService } from '@restgenerated/index';
+import { ApiError } from '@restgenerated/core/ApiError';
 import { useQuery } from '@tanstack/react-query';
 import { restQueryKey } from '@utils/queryKeys';
 import { TimezoneProvider } from 'src/timezoneContext';
@@ -63,7 +64,7 @@ export const BaseHomeRouter: FC = () => {
   const {
     data: profileData,
     isLoading: profileLoading,
-    isError: profileError,
+    error: profileError,
   } = useQuery({
     queryKey: restQueryKey(
       RestService.restBusinessAreasUsersProfileRetrieve,
@@ -78,8 +79,27 @@ export const BaseHomeRouter: FC = () => {
     refetchOnWindowFocus: false, // Don't refetch when window regains focus
   });
 
+  const isBusinessAreaValid =
+    !profileData ||
+    profileData.businessAreas.some((el) => el.slug === businessArea);
+
+  // Only a real 404 means "not found"; any other failure is an error, not a missing page.
+  // An expired session never gets here: the REST client redirects to login and leaves the query pending.
+  let redirectTo: string | null = null;
   if (profileError) {
-    navigate('/404');
+    redirectTo =
+      profileError instanceof ApiError && profileError.status === 404
+        ? '/404'
+        : '/error';
+  } else if (!isBusinessAreaValid) {
+    redirectTo = '/404';
+  }
+
+  useEffect(() => {
+    if (redirectTo) navigate(redirectTo);
+  }, [redirectTo, navigate]);
+
+  if (redirectTo) {
     return null;
   }
 
@@ -91,14 +111,6 @@ export const BaseHomeRouter: FC = () => {
   // matches, pages would render with a null or previous programme (e.g. "undefined Size" labels).
   const programContextReady =
     isAllPrograms || selectedProgram?.code === programCode;
-
-  const allBusinessAreasSlugs = profileData.businessAreas.map((el) => el.slug);
-  const isBusinessAreaValid = allBusinessAreasSlugs.includes(businessArea);
-
-  if (!isBusinessAreaValid) {
-    navigate('/404');
-    return null;
-  }
 
   return (
     <TimezoneProvider timezone={profileData.effectiveTimezone ?? 'UTC'}>
