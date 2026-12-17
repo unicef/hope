@@ -305,10 +305,12 @@ export const SupportingDocumentsSection = ({
                       }}
                     >
                       <StyledBox>
-                        <BlueText>{doc.title}</BlueText>
+                        <BlueText data-cy="document-title">
+                          {doc.title}
+                        </BlueText>
                       </StyledBox>
                       <StyledBox>
-                        <BlueText>{doc.file}</BlueText>
+                        <BlueText data-cy="document-file">{doc.file}</BlueText>
                       </StyledBox>
                     </Box>
                     <Box>

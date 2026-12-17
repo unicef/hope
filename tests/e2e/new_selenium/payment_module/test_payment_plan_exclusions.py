@@ -4,6 +4,7 @@ import datetime as dt
 from dateutil.relativedelta import relativedelta
 import pytest
 
+from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.factories import (
     CurrencyFactory,
     DataCollectingTypeFactory,
@@ -29,15 +30,6 @@ from hope.models import (
 from .conftest import payment_plan_url
 
 pytestmark = pytest.mark.django_db()
-
-CREATE_EXCLUSIONS = 'button[data-cy="button-create-exclusions"]'
-FEMALE_CHILDREN = 'div[data-cy="label-Female Children"]'
-FEMALE_ADULTS = 'div[data-cy="label-Female Adults"]'
-MALE_CHILDREN = 'div[data-cy="label-Male Children"]'
-MALE_ADULTS = 'div[data-cy="label-Male Adults"]'
-TOTAL_HOUSEHOLDS = 'div[data-cy="label-Total Number of Items Groups"]'
-TARGETED_INDIVIDUALS = 'div[data-cy="label-Targeted Items"]'
-TOTAL_PEOPLE = 'div[data-cy="label-Total Number of People"]'
 
 
 def _member(household: Household | None, program: Program, sex: str, age: int) -> Individual:
@@ -119,29 +111,49 @@ def adult_male_member_id(household: Household) -> str:
     return household.individuals.get(sex="MALE", birth_date__lte=dt.date.today() - relativedelta(years=18)).unicef_id
 
 
-def summary(browser: HopeTestBrowser, labels: list[str]) -> list[str]:
-    return [browser.get_text(label) for label in labels]
-
-
 @pytest.mark.parametrize(
-    ("payment_plan_fixture", "ids_input", "excluded_id", "labels", "before", "after"),
+    ("payment_plan_fixture", "ids_input", "excluded_id", "before", "after"),
     [
         pytest.param(
             "locked_household_payment_plan",
             '[data-cy="input-households-ids"] input',
             household_id,
-            [FEMALE_CHILDREN, FEMALE_ADULTS, MALE_CHILDREN, MALE_ADULTS, TOTAL_HOUSEHOLDS, TARGETED_INDIVIDUALS],
-            ["5", "2", "3", "1", "2", "11"],
-            ["4", "1", "1", "0", "1", "6"],
+            {
+                "Female Children": "5",
+                "Female Adults": "2",
+                "Male Children": "3",
+                "Male Adults": "1",
+                "Total Number of Items Groups": "2",
+                "Targeted Items": "11",
+            },
+            {
+                "Female Children": "4",
+                "Female Adults": "1",
+                "Male Children": "1",
+                "Male Adults": "0",
+                "Total Number of Items Groups": "1",
+                "Targeted Items": "6",
+            },
             id="households",
         ),
         pytest.param(
             "locked_people_payment_plan",
             '[data-cy="input-beneficiaries-ids"] input',
             adult_male_member_id,
-            [FEMALE_CHILDREN, FEMALE_ADULTS, MALE_CHILDREN, MALE_ADULTS, TOTAL_PEOPLE],
-            ["5", "2", "3", "1", "2"],
-            ["4", "1", "1", "0", "1"],
+            {
+                "Female Children": "5",
+                "Female Adults": "2",
+                "Male Children": "3",
+                "Male Adults": "1",
+                "Total Number of People": "2",
+            },
+            {
+                "Female Children": "4",
+                "Female Adults": "1",
+                "Male Children": "1",
+                "Male Adults": "0",
+                "Total Number of People": "1",
+            },
             id="people",
         ),
     ],
@@ -152,24 +164,22 @@ def test_save_exclusion_updates_payment_plan_summary(
     payment_plan_fixture: str,
     ids_input: str,
     excluded_id: Callable[[Household], str],
-    labels: list[str],
-    before: list[str],
-    after: list[str],
+    before: dict[str, str],
+    after: dict[str, str],
 ) -> None:
     payment_plan = request.getfixturevalue(payment_plan_fixture)
     household = excluded_household(payment_plan)
     login.open(payment_plan_url(payment_plan))
-    login.wait_for_text("LOCKED", 'div[data-cy="status-container"]')
-    assert summary(login, labels) == before
+    login.assert_exact_text("LOCKED", 'div[data-cy="status-container"]')
+    assert_labels(login, before)
 
-    login.wait_for_element_clickable(CREATE_EXCLUSIONS).click()
+    login.wait_for_element_clickable('button[data-cy="button-create-exclusions"]').click()
     login.type('textarea[data-cy="input-exclusionReason"]', "Reason e2e Test")
     login.type(ids_input, excluded_id(household))
     login.wait_for_element_clickable('button[data-cy="button-apply-exclusions"]').click()
     login.wait_for_element_clickable('button[data-cy="button-save-exclusions"]').click()
 
-    login.wait_for_text(after[-1], labels[-1])
-    assert summary(login, labels) == after
+    assert_labels(login, after)
     payment_plan.refresh_from_db()
     assert payment_plan.exclusion_reason == "Reason e2e Test"
     assert list(payment_plan.payment_items.filter(excluded=True).values_list("household", flat=True)) == [household.pk]
@@ -180,10 +190,10 @@ def test_exclusions_cannot_be_created_for_accepted_payment_plan(
     accepted_payment_plan_without_payments: PaymentPlan,
 ) -> None:
     login.open(payment_plan_url(accepted_payment_plan_without_payments))
-    login.wait_for_text("ACCEPTED", 'div[data-cy="status-container"]')
+    login.assert_exact_text("ACCEPTED", 'div[data-cy="status-container"]')
 
-    login.assert_element_present(f"{CREATE_EXCLUSIONS}:disabled")
-    login.hover_on_element(f"span:has(> {CREATE_EXCLUSIONS})")
-    login.wait_for_text(
+    login.assert_element_present('button[data-cy="button-create-exclusions"]:disabled')
+    login.hover_on_element('span:has(> button[data-cy="button-create-exclusions"])')
+    login.assert_exact_text(
         "Items Groups can only be excluded from a Payment Plan in status open or locked", '[role="tooltip"]'
     )

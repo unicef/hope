@@ -74,7 +74,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 3 | `program_details` | 149 | 0 | 🟡 in review |
 | 4 | `generic_import`, `registration_data_import` | 20 | 0 | 🟡 in review |
 | 5 | `payment_verification` | 55 | 0 | 🟡 in review |
-| 6 | `payment_module` part A (all files except B) | 96 | | ⬜ |
+| 6 | `payment_module` part A (all files except B) | 96 | 0 | 🟡 in review |
 | 7 | `payment_module` part B: `test_payment_plan_group.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_plan.py`, `conftest.py` | 26 | | ⬜ |
 | 8 | `targeting` | 66 | | ⬜ |
 | 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
@@ -143,12 +143,29 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   substring.
 - `wait_for_text` + `assert_exact_text` pairs collapsed into one `assert_exact_text`, which already waits.
 
-### PR 6: `payment_module` part A
-- XPath: `test_payment_plan_entitlement.py:36`.
-- `.MuiSelect-select` / `.Mui-disabled`: `test_payment_plan_entitlement.py:17-18`.
-- `.MuiTablePagination-select`: `test_payment_plan_list.py:73`.
-- Double lookups in `test_follow_up_instruction.py`.
-- There are 192 `wait_for_text` calls in the module: make sure none of them is the final check.
+### PR 6: `payment_module` part A (done)
+- Added `data-cy` hooks: `payment-row-<unicefId>`, `payment-id-cell` and `ineligibility-causes-cell` on the payee list
+  rows, `eligible-payments-filters` / `not-eligible-payments-filters` on its two filter bars, `payment-plan-row-<unicefId>`
+  on the payment plans list, `finance-closure-closed-by`, `document-title` / `document-file` on supporting documents,
+  `extra-fields-title` / `fsp-extra-fields-title` on the payment details page, `instruction-status` on the follow-up
+  instruction header (the child plans table renders more `status-container`s), `xlsx-errors` on the XLSX import error
+  text (its container also holds the "Errors:" heading), and `helper-text-currency` on the currency autocomplete
+  (same pattern as PR 3's Formik fields).
+- The entitlement XPath (`contains(., amount)`) → exact text of `entitlement-quantity-cell` in the payment's row:
+  `PLN 10.00 (USD 5.00)`. Both rows are checked now; the flat amount test used to check one.
+- `.MuiSelect-select(.Mui-disabled)` → `div[data-cy="input-entitlement-formula"] input:disabled` / `:enabled` (the
+  Select's native input carries the `disabled` attribute).
+- `assert "X" not in thead.text` in `test_payment_plan_not_eligible.py` → one exact header assert. The raw
+  `ActionChains` hover, `execute_script` scroll and `find_elements(...)[0]` → `hover_on_element`, `click` and a
+  selector scoped to `eligible-payments-filters`.
+- XLSX edits moved out of the test bodies into helpers with explicit cells instead of loops
+  (`save_with_entitlements`, `_save_xlsx_with_deliveries`). They can't be fixtures: the file is downloaded mid-test.
+  `_save_xlsx_with_deliveries` writes to `tmp_path` instead of leaking `NamedTemporaryFile(delete=False)` files.
+- Exact asserts exposed texts the substring checks hid: Target Population and Currency are required on the new payment
+  plan form (`…\u2009*`), the AFN total is `60 AFN (0.69 USD)` (rate from the committed `exchange_rates.json`), the
+  FX rate shows `4.00000000`, the export snackbar is `Exporting XLSX started. Please check your email.`, the not
+  eligible header renders `Status Ineligibility Cause` with a space.
+- The three copies of `_open_payment_plan` → `payment_plan_url` from `conftest.py`.
 
 ### PR 7: `payment_module` part B
 - `.save()` setup in test bodies: `test_payment_plan_group.py:793,1130`.

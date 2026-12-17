@@ -58,6 +58,7 @@ export function FollowUpInstructionDetailsHeader({
             <StatusBox
               status={instruction.status}
               statusToColor={paymentPlanStatusToColor}
+              dataCy="instruction-status"
             />
           </Box>
           {instruction.backgroundActionStatus && (

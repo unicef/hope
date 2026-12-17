@@ -4,6 +4,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 
+from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.factories import (
     CurrencyFactory,
     DeliveryMechanismFactory,
@@ -160,7 +161,7 @@ def test_payment_fsp_extra_fields_full_xlsx_flow(
     login.wait_for_element_visible('[data-cy="dialog-fsp-extra-fields-import"]')
     login.choose_file('[data-cy="dialog-fsp-extra-fields-import"] [data-cy="file-input"]', str(upload_path))
     login.wait_for_element_clickable('[data-cy="button-fsp-extra-fields-import-submit"]').click()
-    login.wait_for_text("FSP extra fields import started.")
+    login.assert_exact_text("FSP extra fields import started.", 'div[data-cy="snackbar"]')
 
     payment.refresh_from_db()
     assert payment.extra_fields == {}
@@ -171,13 +172,13 @@ def test_payment_fsp_extra_fields_full_xlsx_flow(
 
     login.open(payment_plan_path)
     login.wait_for_element_clickable('[data-cy="button-send-for-approval"]').click()
-    login.wait_for_text("IN APPROVAL")
+    login.assert_exact_text("IN APPROVAL", 'div[data-cy="status-container"]')
     _confirm_workflow_action(login, "button-approve")
-    login.wait_for_text("IN AUTHORIZATION")
+    login.assert_exact_text("IN AUTHORIZATION", 'div[data-cy="status-container"]')
     _confirm_workflow_action(login, "button-authorize")
-    login.wait_for_text("IN REVIEW")
+    login.assert_exact_text("IN REVIEW", 'div[data-cy="status-container"]')
     _confirm_workflow_action(login, "button-mark-as-released")
-    login.wait_for_text("ACCEPTED")
+    login.assert_exact_text("ACCEPTED", 'div[data-cy="status-container"]')
 
     group = payment_plan.payment_plan_group
     group_path = f"/{business_area.slug}/programs/{program.code}/payment-module/groups/{group.id}"
@@ -187,7 +188,7 @@ def test_payment_fsp_extra_fields_full_xlsx_flow(
     login.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-group"]').click()
     login.wait_for_element_visible('[data-cy="dialog-delivery-export-xlsx-group"]')
     login.wait_for_element_clickable('[data-cy="button-delivery-export-xlsx-group-submit"]').click()
-    login.wait_for_text("Export started")
+    login.assert_exact_text("Export started", 'div[data-cy="snackbar"]')
     login.open(group_path)
     login.wait_for_element_clickable('[data-cy="batch-download-link-1"]').click()
 
@@ -203,7 +204,7 @@ def test_payment_fsp_extra_fields_full_xlsx_flow(
         str(reconciliation_path),
     )
     login.wait_for_element_clickable('[data-cy="button-delivery-import-xlsx-group-submit"]').click()
-    login.wait_for_text("Delivery reconciliation import started")
+    login.assert_exact_text("Delivery reconciliation import started", 'div[data-cy="snackbar"]')
 
     payment.refresh_from_db()
     payment_plan.refresh_from_db()
@@ -216,20 +217,13 @@ def test_payment_fsp_extra_fields_full_xlsx_flow(
     }
 
     login.open(f"/{business_area.slug}/programs/{program.code}/payment-module/payments/{payment.id}")
-    login.wait_for_text(
-        RECONCILIATION_NOTE,
-        '[data-cy="label-Reconciliation Note"]',
-        timeout=30,
+    login.assert_exact_text("Reconciliation Information: Extra Info", 'h6[data-cy="extra-fields-title"]', timeout=30)
+    login.assert_exact_text("FSP extra fields", 'h6[data-cy="fsp-extra-fields-title"]')
+    assert_labels(
+        login,
+        {
+            "Reconciliation Note": RECONCILIATION_NOTE,
+            "Fsp Reference": FSP_REFERENCE,
+            "Fsp Routing Code": FSP_ROUTING_CODE,
+        },
     )
-    login.wait_for_text(
-        FSP_REFERENCE,
-        '[data-cy="label-Fsp Reference"]',
-        timeout=30,
-    )
-    login.wait_for_text(
-        FSP_ROUTING_CODE,
-        '[data-cy="label-Fsp Routing Code"]',
-        timeout=30,
-    )
-    login.assert_text("Reconciliation Information: Extra Info")
-    login.assert_text("FSP extra fields")

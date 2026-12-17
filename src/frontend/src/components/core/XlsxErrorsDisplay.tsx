@@ -32,7 +32,7 @@ export const XlsxErrorsDisplay = ({
   return (
     <ErrorWrapper {...rest}>
       <Typography sx={{ margin: 0, fontWeight: 600 }}>Errors:</Typography>
-      <ErrorContent>{errors}</ErrorContent>
+      <ErrorContent data-cy="xlsx-errors">{errors}</ErrorContent>
     </ErrorWrapper>
   );
 };
