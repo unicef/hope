@@ -127,7 +127,6 @@ def test_cancel_after_setting_end_date_keeps_the_end_date(
         browser.click('div[role="dialog"] button[data-cy="button-cancel"]')
 
         browser.wait_for_element_absent('div[role="dialog"]')
-        browser.wait_for_text(ui_date(today), row_cell(1, "end-date"))
         browser.assert_exact_text(ui_date(today), row_cell(1, "end-date"))
         browser.assert_element_absent('tr[data-cy="program-cycle-row"]:nth-of-type(2)')
         assert programme_with_open_ended_cycle.cycles.get().end_date == today
@@ -159,7 +158,6 @@ def test_add_programme_cycle_outside_programme_dates(
         browser.fill_date('div[data-cy="end-date-cycle"] input[name="endDate"]', days_from_today(end_days).isoformat())
         browser.click('button[data-cy="button-create-program-cycle"]')
 
-        browser.wait_for_text(message, f'[data-cy="helper-text-{field}"]')
         browser.assert_exact_text(message, f'[data-cy="helper-text-{field}"]')
         assert active_programme_with_finished_cycle.cycles.count() == 1
 
@@ -178,7 +176,6 @@ def test_add_programme_cycle_starting_before_latest_cycle_end_fails(
         browser.fill_date('div[data-cy="end-date-cycle"] input[name="endDate"]', days_from_today(1).isoformat())
         browser.click('button[data-cy="button-create-program-cycle"]')
 
-        browser.wait_for_element_visible('div[data-cy="snackbar"]')
         browser.assert_exact_text(
             "Start Date: Start date must be after the latest cycle end date.", 'div[data-cy="snackbar"]'
         )
@@ -202,7 +199,6 @@ def test_edit_programme_cycle(
         browser.fill_date('div[data-cy="end-date-cycle"] input[name="endDate"]', end.isoformat())
         browser.click('div[role="dialog"] button[data-cy="button-save"]')
 
-        browser.wait_for_text("Edited title check", row_cell(1, "title"))
         browser.assert_exact_text("Edited title check", row_cell(1, "title"))
         browser.assert_exact_text(ui_date(start), row_cell(1, "start-date"))
         browser.assert_exact_text(ui_date(end), row_cell(1, "end-date"))
@@ -238,7 +234,6 @@ def test_edit_programme_cycle_outside_programme_dates(
         browser.fill_date('div[data-cy="end-date-cycle"] input[name="endDate"]', days_from_today(end_days).isoformat())
         browser.click('div[role="dialog"] button[data-cy="button-save"]')
 
-        browser.wait_for_text(message, f'[data-cy="helper-text-{field}"]')
         browser.assert_exact_text(message, f'[data-cy="helper-text-{field}"]')
         cycle = programme_with_mixed_cycles.cycles.get(title="Active Cycle")
         assert (cycle.start_date, cycle.end_date) == (days_from_today(11), days_from_today(17))

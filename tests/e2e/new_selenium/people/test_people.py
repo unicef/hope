@@ -153,8 +153,7 @@ def test_person_data_updated_after_grievance_ticket_processed(
     login.wait_for_element_absent('button[data-cy="button-confirm"]')
     js_click(login, 'button[data-cy="button-close-ticket"]')
     js_click(login, 'button[data-cy="button-confirm"]')
-    login.wait_for_text("Closed", label("Status"), timeout=60)
-    login.assert_exact_text("Closed", label("Status"))
+    login.assert_exact_text("Closed", label("Status"), timeout=60)
     login.assert_exact_text(f"Ticket ID: {GrievanceTicket.objects.get().unicef_id}", 'h5[data-cy="page-header-title"]')
 
     open_from_menu(login, program, *PEOPLE_MENU)

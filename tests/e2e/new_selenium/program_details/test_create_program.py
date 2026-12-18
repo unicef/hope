@@ -48,7 +48,6 @@ def test_create_programme_mandatory_fields_only(
 
         browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
-        browser.wait_for_text("Test Programme", 'h5[data-cy="page-header-title"]')
         browser.assert_exact_text("Test Programme", 'h5[data-cy="page-header-title"]')
         browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
         assert_labels(
@@ -109,7 +108,6 @@ def test_create_programme_all_fields(
 
     browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
-    browser.wait_for_text("Full Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("Full Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
     assert_labels(
@@ -201,7 +199,6 @@ def test_create_programme_time_series_fields(
 
     browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
-    browser.wait_for_text("TSF Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("TSF Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
     assert_labels(
@@ -277,7 +274,6 @@ def test_create_programme_cancel(browser: HopeTestBrowser) -> None:
 
     browser.click('a[data-cy="button-cancel"]')
 
-    browser.wait_for_text("Programme Management", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("Programme Management", 'h5[data-cy="page-header-title"]')
 
 
@@ -304,7 +300,6 @@ def test_create_programme_purposes_scoped_to_ba(
 
         browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]').click()
         # Only the business area's own purpose is offered, not the other business area's one.
-        browser.wait_for_text(BA_PURPOSE_NAME, 'ul[role="listbox"]')
         browser.assert_exact_text(BA_PURPOSE_NAME, 'ul[role="listbox"]')
 
 
@@ -374,7 +369,6 @@ def test_create_programme_keeps_values_when_going_back(
     browser.assert_exact_text("UNHCR", 'div[data-cy="select-partners[0].id"]')
     browser.click('button[data-cy="button-save"]')
 
-    browser.wait_for_text("New Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("New Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
     assert_labels(

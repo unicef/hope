@@ -60,7 +60,6 @@ def test_duplicate_programme(login: HopeTestBrowser, program_to_duplicate: Progr
     login.wait_for_element_visible('button[data-cy="button-save"]').click()
 
     # We land on the freshly created programme's details page in DRAFT status.
-    login.wait_for_text("Copy of Programme", 'h5[data-cy="page-header-title"]')
     login.assert_exact_text("Copy of Programme: (Programme To Duplicate)", 'h5[data-cy="page-header-title"]')
     login.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
 

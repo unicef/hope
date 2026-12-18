@@ -109,7 +109,6 @@ def test_edit_partner_access(
     login.select_dropdown_option("partnerAccess", ALL_PARTNERS)
     login.click('button[data-cy="button-save"]')
 
-    login.wait_for_text(ALL_PARTNERS, label("Partner Access"))
     login.assert_exact_text(ALL_PARTNERS, label("Partner Access"))
     assert "/details/" in login.get_current_url()
     assert sorted(partner_names(login)) == ["TEST", "Test Partner 1", "UNHCR"]

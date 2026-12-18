@@ -42,8 +42,9 @@ finding must be fixed, or the PR description says why it stays.
 
 ## Checklist for every PR
 1. **Exact asserts:** for a displayed value, use `assert_exact_text` on a selector that holds only the value (see
-   "Assert values with an exact match" in `SELENIUM_E2E_PATTERNS.md`). Use `wait_for_text` only to wait for the page to
-   update. If it is the last check, follow it with an exact assert.
+   "Assert values with an exact match" in `SELENIUM_E2E_PATTERNS.md`). `assert_exact_text` already waits, so don't put
+   a `wait_for_text` or `wait_for_element_visible` on the same element before it (pass `timeout=` to the assert if it
+   needs a longer wait). Use `wait_for_text` only to wait for a different element than the one you assert.
 2. **Inline selector constants** into the tests. A selector built from data (e.g. a row for a given `unicef_id`)
    can stay as a small helper function.
 3. **No XPath:** use `data-cy` CSS selectors. If the frontend has no `data-cy` for the element, add one in the same PR.

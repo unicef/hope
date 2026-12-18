@@ -48,7 +48,6 @@ def test_edit_programme_updates_details(
         browser.wait_for_element_visible('button[data-cy="button-add-time-series-field"]')
         browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
-        browser.wait_for_text("Updated Programme Name", 'h5[data-cy="page-header-title"]')
         browser.assert_exact_text("Updated Programme Name", 'h5[data-cy="page-header-title"]')
         assert_labels(browser, {"START DATE": "1 Jan 2022", "END DATE": "1 Oct 2099"})
 
@@ -169,7 +168,6 @@ def test_edit_programme_end_date_before_latest_cycle_fails(
         browser.wait_for_element_visible('button[data-cy="button-add-time-series-field"]')
         browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
-        browser.wait_for_element_visible('div[data-cy="snackbar"]')
         browser.assert_exact_text(
             "End Date: End date must be the same as or after the latest cycle.", 'div[data-cy="snackbar"]'
         )
@@ -206,7 +204,6 @@ def test_edit_programme_with_rdi_locks_time_series_fields(
     browser.type('input[data-cy="input-pduFields.0.pdu_data.rounds_names.2"]', "Round 3")
     browser.click('button[data-cy="button-save"]')
 
-    browser.wait_for_text("New name after Edit", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("New name after Edit", 'h5[data-cy="page-header-title"]')
     pdu_data = program.pdu_fields.get().pdu_data
     assert pdu_data.number_of_rounds == 3
