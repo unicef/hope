@@ -61,6 +61,7 @@ from hope.apps.payment.flows import PaymentPlanFlow
 from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.models import (
     AccountType,
+    Approval,
     BusinessArea,
     DeliveryMechanism,
     DeliveryMechanismConfig,
@@ -278,6 +279,123 @@ def payment_plan_base(
         delivery_mechanism=dm_transfer_to_account,
         financial_service_provider=fsp,
     )
+
+
+@pytest.fixture
+def approver() -> User:
+    return UserFactory(
+        first_name="Jan", last_name="Kowalski", email="jan.kowalski@example.com", job_title="Stored Title"
+    )
+
+
+@pytest.fixture
+def ad_user_lookup(settings: Any) -> Generator[Any, None, None]:
+    settings.AZURE_CLIENT_ID = "client-id"
+    settings.AZURE_CLIENT_SECRET = "client-secret"
+    with requests_mock_lib.Mocker() as adapter:
+        adapter.post(settings.AZURE_TOKEN_URL, json={"access_token": "token"})
+        yield adapter.get(
+            "https://graph.microsoft.com/v1.0/users/", json={"value": [{"jobTitle": "Programme Officer"}]}
+        )
+
+
+@pytest.fixture
+def ad_token_failure(settings: Any) -> Generator[requests_mock_lib.Mocker, None, None]:
+    settings.AZURE_CLIENT_ID = "client-id"
+    settings.AZURE_CLIENT_SECRET = "client-secret"
+    with requests_mock_lib.Mocker() as adapter:
+        adapter.post(settings.AZURE_TOKEN_URL, status_code=500, text="fail")
+        yield adapter
+
+
+@pytest.fixture
+def locked_fsp_payment_plan(approver: User, business_area: Any, cycle: ProgramCycle) -> PaymentPlan:
+    return PaymentPlanFactory(
+        program_cycle=cycle,
+        created_by=approver,
+        business_area=business_area,
+        status=PaymentPlan.Status.LOCKED_FSP,
+    )
+
+
+@pytest.fixture
+def payment_plan_tp_open(
+    user: User,
+    business_area: Any,
+    cycle: ProgramCycle,
+    fsp: FinancialServiceProvider,
+    dm_transfer_to_account: Any,
+) -> PaymentPlan:
+    return PaymentPlanFactory(
+        program_cycle=cycle,
+        created_by=user,
+        business_area=business_area,
+        status=PaymentPlan.Status.TP_OPEN,
+        delivery_mechanism=dm_transfer_to_account,
+        financial_service_provider=fsp,
+    )
+
+
+@pytest.fixture
+def acceptance_payment_plan(
+    request: pytest.FixtureRequest, approver: User, business_area: Any, cycle: ProgramCycle
+) -> PaymentPlan:
+    payment_plan = PaymentPlanFactory(
+        program_cycle=cycle,
+        created_by=approver,
+        business_area=business_area,
+        status=request.param,
+    )
+    ApprovalProcessFactory(payment_plan=payment_plan)
+    return payment_plan
+
+
+@pytest.fixture
+def in_approval_payment_plan(approver: User, business_area: Any, cycle: ProgramCycle) -> PaymentPlan:
+    payment_plan = PaymentPlanFactory(
+        program_cycle=cycle,
+        created_by=approver,
+        business_area=business_area,
+        status=PaymentPlan.Status.IN_APPROVAL,
+    )
+    ApprovalProcessFactory(payment_plan=payment_plan)
+    return payment_plan
+
+
+@pytest.fixture
+def in_authorization_payment_plan(approver: User, business_area: Any, cycle: ProgramCycle) -> PaymentPlan:
+    payment_plan = PaymentPlanFactory(
+        program_cycle=cycle,
+        created_by=approver,
+        business_area=business_area,
+        status=PaymentPlan.Status.IN_AUTHORIZATION,
+    )
+    ApprovalProcessFactory(payment_plan=payment_plan)
+    return payment_plan
+
+
+@pytest.fixture
+def payment_plan_in_status(user: User, business_area: Any, cycle: ProgramCycle, pp_status: str) -> PaymentPlan:
+    return PaymentPlanFactory(
+        program_cycle=cycle,
+        created_by=user,
+        business_area=business_area,
+        status=pp_status,
+    )
+
+
+@pytest.fixture
+def ready_for_closure_payment_plan(business_area: Any, cycle: ProgramCycle) -> PaymentPlan:
+    return PaymentPlanFactory(
+        program_cycle=cycle,
+        business_area=business_area,
+        status=PaymentPlan.Status.READY_FOR_CLOSURE,
+    )
+
+
+@pytest.fixture
+def group_in_other_cycle(program: Program) -> Any:
+    return PaymentPlanGroupFactory(cycle=ProgramCycleFactory(program=program))
 
 
 def test_delete_tp_open(payment_plan_base: PaymentPlan) -> None:
@@ -1746,49 +1864,73 @@ def test_send_for_approval_allows_retryable_background_error(
     notification_task.assert_called_once()
 
 
-def test_update_pp_program_cycle(payment_plan_base: PaymentPlan, program: Program) -> None:
+def test_update_pp_program_cycle(payment_plan_tp_open: PaymentPlan, program: Program) -> None:
     new_cycle = ProgramCycleFactory(program=program, title="New Cycle ABC")
     new_group = PaymentPlanGroupFactory(cycle=new_cycle)
 
-    PaymentPlanService(payment_plan_base).update(
+    PaymentPlanService(payment_plan_tp_open).update(
         {"program_cycle_id": new_cycle.id, "payment_plan_group_id": new_group.id}
     )
 
-    payment_plan_base.refresh_from_db()
-    assert payment_plan_base.program_cycle.title == "New Cycle ABC"
-    assert payment_plan_base.payment_plan_group == new_group
+    payment_plan_tp_open.refresh_from_db()
+    assert payment_plan_tp_open.program_cycle.title == "New Cycle ABC"
+    assert payment_plan_tp_open.payment_plan_group == new_group
 
 
-def test_edit_cycle_requires_group_from_new_cycle(payment_plan_base: PaymentPlan, program: Program) -> None:
+def test_edit_cycle_requires_group_from_new_cycle(payment_plan_tp_open: PaymentPlan, program: Program) -> None:
     new_cycle = ProgramCycleFactory(program=program)
     new_group = PaymentPlanGroupFactory(cycle=new_cycle)
 
-    PaymentPlanService(payment_plan_base).update(
+    PaymentPlanService(payment_plan_tp_open).update(
         {"program_cycle_id": new_cycle.id, "payment_plan_group_id": new_group.id}
     )
 
-    payment_plan_base.refresh_from_db()
-    assert payment_plan_base.program_cycle == new_cycle
-    assert payment_plan_base.payment_plan_group == new_group
+    payment_plan_tp_open.refresh_from_db()
+    assert payment_plan_tp_open.program_cycle == new_cycle
+    assert payment_plan_tp_open.payment_plan_group == new_group
 
 
-def test_edit_cycle_rejects_group_from_old_cycle(payment_plan_base: PaymentPlan, program: Program) -> None:
-    old_group = payment_plan_base.payment_plan_group
+def test_edit_cycle_rejects_group_from_old_cycle(payment_plan_tp_open: PaymentPlan, program: Program) -> None:
+    old_group = payment_plan_tp_open.payment_plan_group
     new_cycle = ProgramCycleFactory(program=program)
 
     with pytest.raises(ValidationError) as error:
-        PaymentPlanService(payment_plan_base).update(
+        PaymentPlanService(payment_plan_tp_open).update(
             {"program_cycle_id": new_cycle.id, "payment_plan_group_id": old_group.id}
         )
     assert error.value.detail[0] == "Payment Plan Group does not exist in the given Programme Cycle."
 
 
-def test_edit_cycle_rejects_missing_group(payment_plan_base: PaymentPlan, program: Program) -> None:
+def test_edit_cycle_rejects_missing_group(payment_plan_tp_open: PaymentPlan, program: Program) -> None:
     new_cycle = ProgramCycleFactory(program=program)
 
     with pytest.raises(ValidationError) as error:
-        PaymentPlanService(payment_plan_base).update({"program_cycle_id": new_cycle.id})
+        PaymentPlanService(payment_plan_tp_open).update({"program_cycle_id": new_cycle.id})
     assert error.value.detail[0] == "Payment Plan Group is required when changing Programme Cycle."
+
+
+@pytest.mark.parametrize(
+    "pp_status",
+    [
+        pytest.param(PaymentPlan.Status.TP_LOCKED, id="tp-locked"),
+        pytest.param(PaymentPlan.Status.OPEN, id="open"),
+        pytest.param(PaymentPlan.Status.ACCEPTED, id="accepted"),
+    ],
+)
+def test_edit_cycle_outside_tp_open_raises_and_keeps_cycle(
+    pp_status: str,
+    payment_plan_in_status: PaymentPlan,
+    group_in_other_cycle: Any,
+    cycle: ProgramCycle,
+) -> None:
+    with pytest.raises(ValidationError) as error:
+        PaymentPlanService(payment_plan_in_status).update(
+            {"program_cycle_id": group_in_other_cycle.cycle_id, "payment_plan_group_id": group_in_other_cycle.id}
+        )
+
+    assert error.value.detail[0] == "Programme Cycle can be changed only within Open status"
+    payment_plan_in_status.refresh_from_db()
+    assert payment_plan_in_status.program_cycle == cycle
 
 
 def test_update_pp_vulnerability_score(payment_plan_base: PaymentPlan) -> None:
@@ -1999,6 +2141,16 @@ def test_create_payments_marks_invalid_wallet_not_eligible(
     assert payment.status == Payment.STATUS_NOT_ELIGIBLE
 
 
+def test_create_payments_sets_plan_currency(invalid_wallet_payment_plan: PaymentPlan) -> None:
+    invalid_wallet_payment_plan.currency = CurrencyFactory(code="AFN", name="Afghan afghani")
+    invalid_wallet_payment_plan.save(update_fields=["currency"])
+
+    PaymentPlanService.create_payments(invalid_wallet_payment_plan)
+
+    payment = invalid_wallet_payment_plan.payment_items.get()
+    assert payment.currency.code == "AFN"
+
+
 def test_acceptance_process_validation_error(payment_plan_base: PaymentPlan) -> None:
     payment_plan_base.status = PaymentPlan.Status.OPEN
     payment_plan_base.save()
@@ -2040,6 +2192,41 @@ def test_update_rules_tp_open(payment_plan_base: PaymentPlan) -> None:
     assert payment_plan_base.rules.count() == 1
     assert payment_plan_base.flag_exclude_if_on_sanction_list
     assert not payment_plan_base.flag_exclude_if_active_adjudication_ticket
+
+
+@pytest.fixture
+def tp_open_with_exclusion_flags(payment_plan_base: PaymentPlan) -> PaymentPlan:
+    payment_plan_base.status = PaymentPlan.Status.TP_OPEN
+    payment_plan_base.flag_exclude_if_on_sanction_list = True
+    payment_plan_base.flag_exclude_if_active_adjudication_ticket = True
+    payment_plan_base.save()
+    return payment_plan_base
+
+
+def test_update_rules_without_flags_keeps_exclusion_flags(tp_open_with_exclusion_flags: PaymentPlan) -> None:
+    input_data = {
+        "rules": [
+            {
+                "individual_ids": "",
+                "household_ids": "",
+                "households_filters_blocks": [
+                    {
+                        "comparison_method": "RANGE",
+                        "arguments": [1, 11],
+                        "field_name": "size",
+                        "flex_field_classification": "NOT_FLEX_FIELD",
+                    }
+                ],
+                "individuals_filters_blocks": [],
+            }
+        ],
+    }
+
+    PaymentPlanService(tp_open_with_exclusion_flags).update(input_data)
+
+    tp_open_with_exclusion_flags.refresh_from_db()
+    assert tp_open_with_exclusion_flags.flag_exclude_if_on_sanction_list is True
+    assert tp_open_with_exclusion_flags.flag_exclude_if_active_adjudication_ticket is True
 
 
 def test_send_reconciliation_overdue_emails() -> None:
@@ -2480,6 +2667,36 @@ def test_close_rejects_stale_status(user: User, business_area: Any, cycle: Progr
     assert "Close Payment Plan is possible only within Status READY_FOR_CLOSURE" in str(error.value)
 
 
+def test_close_arrange_ad_title_act_close_assert_closer_name_and_ad_title_stored(
+    ready_for_closure_payment_plan: PaymentPlan,
+    approver: User,
+    ad_user_lookup: Any,
+) -> None:
+    PaymentPlanService(ready_for_closure_payment_plan).close(closure_comment="Comment", user_id=str(approver.pk))
+
+    payment_plan = PaymentPlan.objects.get(pk=ready_for_closure_payment_plan.pk)
+    assert payment_plan.status == PaymentPlan.Status.CLOSED
+    assert payment_plan.closed_by == approver
+    assert payment_plan.closed_by_name == "Jan Kowalski"
+    assert payment_plan.closed_by_job_title == "Programme Officer"
+    assert payment_plan.closed_by_job_title_source == "AD"
+    assert ad_user_lookup.call_count == 1
+
+
+def test_close_arrange_ad_unavailable_act_close_assert_plan_closed_with_stored_title(
+    ready_for_closure_payment_plan: PaymentPlan,
+    approver: User,
+    ad_token_failure: requests_mock_lib.Mocker,
+) -> None:
+    PaymentPlanService(ready_for_closure_payment_plan).close(closure_comment="Comment", user_id=str(approver.pk))
+
+    payment_plan = PaymentPlan.objects.get(pk=ready_for_closure_payment_plan.pk)
+    assert payment_plan.status == PaymentPlan.Status.CLOSED
+    assert payment_plan.closed_by_name == "Jan Kowalski"
+    assert payment_plan.closed_by_job_title == "Stored Title"
+    assert payment_plan.closed_by_job_title_source == "USER_RECORD"
+
+
 def test_acceptance_process_rejects_stale_status(user: User, business_area: Any, cycle: ProgramCycle) -> None:
     payment_plan = PaymentPlanFactory(
         program_cycle=cycle,
@@ -2604,3 +2821,125 @@ def test_split_removes_existing_export_file_delivery(
 
     pp.refresh_from_db()
     assert pp.export_file_delivery is None
+
+
+def test_send_for_approval_arrange_ad_title_act_send_assert_sender_name_and_ad_title_stored(
+    locked_fsp_payment_plan: PaymentPlan,
+    approver: User,
+    ad_user_lookup: Any,
+    mocker: Any,
+) -> None:
+    mocker.patch("hope.apps.payment.services.payment_plan_services.send_payment_notification_emails_async_task")
+
+    PaymentPlanService(locked_fsp_payment_plan).execute_update_status_action(
+        {"action": PaymentPlan.Action.SEND_FOR_APPROVAL.value}, approver
+    )
+
+    approval_process = locked_fsp_payment_plan.approval_process.first()
+    assert approval_process.sent_for_approval_by == approver
+    assert approval_process.sent_for_approval_by_name == "Jan Kowalski"
+    assert approval_process.sent_for_approval_by_job_title == "Programme Officer"
+    assert approval_process.sent_for_approval_by_job_title_source == "AD"
+    assert ad_user_lookup.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("acceptance_payment_plan", "action", "approval_type"),
+    [
+        pytest.param(PaymentPlan.Status.IN_APPROVAL, PaymentPlan.Action.APPROVE.value, Approval.APPROVAL, id="approve"),
+        pytest.param(
+            PaymentPlan.Status.IN_AUTHORIZATION,
+            PaymentPlan.Action.AUTHORIZE.value,
+            Approval.AUTHORIZATION,
+            id="authorize",
+        ),
+        pytest.param(
+            PaymentPlan.Status.IN_REVIEW, PaymentPlan.Action.REVIEW.value, Approval.FINANCE_RELEASE, id="release"
+        ),
+        pytest.param(PaymentPlan.Status.IN_APPROVAL, PaymentPlan.Action.REJECT.value, Approval.REJECT, id="reject"),
+    ],
+    indirect=["acceptance_payment_plan"],
+)
+def test_acceptance_process_arrange_ad_title_act_decide_assert_approval_stores_name_and_ad_title(
+    acceptance_payment_plan: PaymentPlan,
+    approver: User,
+    ad_user_lookup: Any,
+    action: str,
+    approval_type: str,
+    mocker: Any,
+) -> None:
+    mocker.patch("hope.apps.payment.services.payment_plan_services.send_payment_notification_emails_async_task")
+
+    PaymentPlanService(acceptance_payment_plan).execute_update_status_action(
+        {"action": action, "comment": ""}, approver
+    )
+
+    approval = acceptance_payment_plan.approval_process.first().approvals.get(type=approval_type)
+    assert approval.created_by == approver
+    assert approval.created_by_name == "Jan Kowalski"
+    assert approval.created_by_job_title == "Programme Officer"
+    assert approval.created_by_job_title_source == "AD"
+
+
+def test_acceptance_process_arrange_last_approval_act_approve_assert_authorization_sender_stored_once(
+    in_approval_payment_plan: PaymentPlan,
+    approver: User,
+    ad_user_lookup: Any,
+    mocker: Any,
+) -> None:
+    mocker.patch("hope.apps.payment.services.payment_plan_services.send_payment_notification_emails_async_task")
+
+    payment_plan = PaymentPlanService(in_approval_payment_plan).execute_update_status_action(
+        {"action": PaymentPlan.Action.APPROVE.value, "comment": ""}, approver
+    )
+
+    approval_process = payment_plan.approval_process.first()
+    assert payment_plan.status == PaymentPlan.Status.IN_AUTHORIZATION
+    assert approval_process.sent_for_authorization_by == approver
+    assert approval_process.sent_for_authorization_by_name == "Jan Kowalski"
+    assert approval_process.sent_for_authorization_by_job_title == "Programme Officer"
+    assert approval_process.sent_for_authorization_by_job_title_source == "AD"
+    assert ad_user_lookup.call_count == 1
+
+
+def test_acceptance_process_arrange_last_authorization_act_authorize_assert_release_sender_stored_once(
+    in_authorization_payment_plan: PaymentPlan,
+    approver: User,
+    ad_user_lookup: Any,
+    mocker: Any,
+) -> None:
+    mocker.patch("hope.apps.payment.services.payment_plan_services.send_payment_notification_emails_async_task")
+
+    payment_plan = PaymentPlanService(in_authorization_payment_plan).execute_update_status_action(
+        {"action": PaymentPlan.Action.AUTHORIZE.value, "comment": ""}, approver
+    )
+
+    approval_process = payment_plan.approval_process.first()
+    assert payment_plan.status == PaymentPlan.Status.IN_REVIEW
+    assert approval_process.sent_for_finance_release_by == approver
+    assert approval_process.sent_for_finance_release_by_name == "Jan Kowalski"
+    assert approval_process.sent_for_finance_release_by_job_title == "Programme Officer"
+    assert approval_process.sent_for_finance_release_by_job_title_source == "AD"
+    assert ad_user_lookup.call_count == 1
+
+
+def test_acceptance_process_arrange_ad_unavailable_act_approve_assert_approval_succeeds_with_stored_title(
+    in_approval_payment_plan: PaymentPlan,
+    approver: User,
+    ad_token_failure: requests_mock_lib.Mocker,
+    mocker: Any,
+) -> None:
+    mocker.patch("hope.apps.payment.services.payment_plan_services.send_payment_notification_emails_async_task")
+
+    payment_plan = PaymentPlanService(in_approval_payment_plan).execute_update_status_action(
+        {"action": PaymentPlan.Action.APPROVE.value, "comment": ""}, approver
+    )
+
+    approval_process = payment_plan.approval_process.first()
+    approval = approval_process.approvals.get(type=Approval.APPROVAL)
+    assert payment_plan.status == PaymentPlan.Status.IN_AUTHORIZATION
+    assert approval.created_by_name == "Jan Kowalski"
+    assert approval.created_by_job_title == "Stored Title"
+    assert approval.created_by_job_title_source == "USER_RECORD"
+    assert approval_process.sent_for_authorization_by_job_title == "Stored Title"
+    assert approval_process.sent_for_authorization_by_job_title_source == "USER_RECORD"

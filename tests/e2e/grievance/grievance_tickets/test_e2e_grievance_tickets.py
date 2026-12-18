@@ -8,7 +8,6 @@ from selenium.common.exceptions import NoSuchElementException, TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
 
-from e2e.drawer.test_drawer import get_program_with_dct_type_and_name
 from e2e.filters.test_filters import create_grievance
 from e2e.helpers.date_time_format import FormatTime
 from e2e.page_object.admin_panel.admin_panel import AdminPanel
@@ -44,6 +43,27 @@ from hope.models import (
 )
 
 pytestmark = pytest.mark.django_db()
+
+
+def get_program_with_dct_type_and_name(
+    name: str,
+    code: str,
+    dct_type: str = DataCollectingType.Type.STANDARD,
+    status: str = Program.ACTIVE,
+    beneficiary_group_name: str = "Main Menu",
+) -> Program:
+    dct = DataCollectingTypeFactory(type=dct_type)
+    beneficiary_group = BeneficiaryGroup.objects.filter(name=beneficiary_group_name).first()
+    return ProgramFactory(
+        name=name,
+        code=code,
+        start_date=datetime.now() - relativedelta(months=1),
+        end_date=datetime.now() + relativedelta(months=1),
+        data_collecting_type=dct,
+        status=status,
+        beneficiary_group=beneficiary_group,
+        business_area=BusinessArea.objects.get(slug="afghanistan"),
+    )
 
 
 @pytest.fixture
@@ -581,7 +601,7 @@ class TestSmokeGrievanceTickets:
         page_grievance_details_page.get_ticket_status()
         assert "Ticket ID" in page_grievance_details_page.get_title().text
         assert "EDIT" in page_grievance_details_page.get_button_edit().text
-        assert "ASSIGN TO ME" in page_grievance_details_page.get_button_assign_to_me().text
+        assert "ASSIGN" in page_grievance_details_page.get_button_assign().text
         assert "New" in page_grievance_details_page.get_label_status().text
         assert "High" in page_grievance_details_page.get_label_priority().text
         assert "Very urgent" in page_grievance_details_page.get_label_urgency().text
@@ -806,7 +826,7 @@ class TestGrievanceTickets:
         page_grievance_new_ticket.get_select_individualdata_relationship().click()
         page_grievance_new_ticket.select_listbox_element("Wife / Husband")
         page_grievance_new_ticket.get_button_next().click()
-        assert "ASSIGN TO ME" in page_grievance_details_page.get_button_assign_to_me().text
+        assert "ASSIGN" in page_grievance_details_page.get_button_assign().text
         assert "New" in page_grievance_details_page.get_ticket_status().text
         assert "Not set" in page_grievance_details_page.get_ticket_priority().text
         assert "Not set" in page_grievance_details_page.get_ticket_urgency().text
@@ -1187,7 +1207,7 @@ class TestGrievanceTickets:
         page_grievance_new_ticket.get_input_value().send_keys("5")
         page_grievance_new_ticket.get_button_next().click()
         page_grievance_details_page.get_checkbox_household_data()
-        page_grievance_details_page.get_button_assign_to_me().click()
+        page_grievance_details_page.assign_to_me()
         page_grievance_details_page.get_button_set_in_progress().click()
         page_grievance_details_page.get_button_send_for_approval().click()
         page_grievance_details_page.check_checkbox(page_grievance_details_page.checkbox_household_data)
@@ -1229,7 +1249,7 @@ class TestGrievanceTickets:
         page_grievance_tickets.get_nav_grievance().click()
         assert "Grievance Tickets" in page_grievance_tickets.get_grievance_title().text
         page_grievance_tickets.get_ticket_list_row()[0].click()
-        page_grievance_details_page.get_button_assign_to_me().click()
+        page_grievance_details_page.assign_to_me()
         page_grievance_details_page.get_button_set_in_progress().click()
         page_grievance_details_page.driver.refresh()
         page_grievance_details_page.get_expand_collapse_button().click()
@@ -1442,7 +1462,7 @@ class TestGrievanceTickets:
 
         page_grievance_new_ticket.get_button_next().click()
         # Wait for details page to load and verify ticket was created successfully
-        assert "ASSIGN TO ME" in page_grievance_details_page.get_button_assign_to_me().text
+        assert "ASSIGN" in page_grievance_details_page.get_button_assign().text
         assert "Individual Data Update with Photo - TEST" in page_grievance_details_page.get_label_description().text
 
     def test_grievance_tickets_add_individual_with_photo(
@@ -1486,7 +1506,7 @@ class TestGrievanceTickets:
         page_grievance_new_ticket.upload_file(f"{pytest.SELENIUM_PATH}/helpers/document_example.png")
 
         page_grievance_new_ticket.get_button_next().click()
-        assert "ASSIGN TO ME" in page_grievance_details_page.get_button_assign_to_me().text
+        assert "ASSIGN" in page_grievance_details_page.get_button_assign().text
         assert "Add Individual with Photo - TEST" in page_grievance_details_page.get_label_description().text
         assert "Male" in page_grievance_details_page.get_label_gender().text
         assert "Test Photo Person" in page_grievance_details_page.get_label_full_name().text

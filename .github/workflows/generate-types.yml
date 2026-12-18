@@ -5,7 +5,7 @@ on:
   workflow_call:
 jobs:
   generate-types:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       DOCKER_DEFAULT_PLATFORM: linux/amd64
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/aurora
@@ -44,7 +44,7 @@ jobs:
             libcairo2 \
             libcairo2-dev \
             libffi-dev \
-            libgdk-pixbuf2.0-0 \
+            libgdk-pixbuf-2.0-0 \
             libpango-1.0-0 \
             libpangocairo-1.0-0 \
             shared-mime-info
@@ -69,7 +69,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/aurora.sql
-          key: pgdump-v1-${{ hashFiles('src/hope/apps/**/migrations/*.py', 'uv.lock') }}
+          key: pgdump-v2-${{ hashFiles('src/hope/apps/**/migrations/*.py', 'uv.lock') }}
 
       - name: Apply cached DB dump
         if: steps.db-cache.outputs.cache-hit == 'true'
@@ -85,10 +85,17 @@ jobs:
         if: steps.db-cache.outputs.cache-hit != 'true'
         env:
           PGPASSWORD: postgres
-        run: pg_dump -h localhost -U postgres -d aurora --no-owner --no-privileges > /tmp/aurora.sql
+        # Dump with the server's own client version: a newer runner pg_dump emits settings
+        # (e.g. transaction_timeout) that postgres:15 rejects on restore.
+        run: >-
+          docker run --rm --network host -e PGPASSWORD
+          postgres:15 pg_dump -h localhost -U postgres -d aurora --no-owner --no-privileges
+          > /tmp/aurora.sql
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: src/frontend/package.json
 
       - run: bun install --frozen-lockfile
         working-directory: src/frontend

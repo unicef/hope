@@ -9,6 +9,7 @@ import pytest
 from rest_framework.exceptions import ValidationError
 
 from extras.test_utils.factories import (
+    ApprovalProcessFactory,
     BusinessAreaFactory,
     CurrencyFactory,
     DeliveryMechanismFactory,
@@ -22,7 +23,7 @@ from extras.test_utils.factories import (
     UserFactory,
 )
 from hope.apps.payment.services.follow_up_instruction_service import FollowUpInstructionService
-from hope.models import FollowUpInstruction, LogEntry, Payment, PaymentPlan
+from hope.models import Approval, FollowUpInstruction, LogEntry, Payment, PaymentPlan
 
 pytestmark = pytest.mark.django_db
 
@@ -82,6 +83,115 @@ def fsp(delivery_mechanism):
     fsp = FinancialServiceProviderFactory()
     fsp.delivery_mechanisms.add(delivery_mechanism)
     return fsp
+
+
+@pytest.fixture
+def approver():
+    return UserFactory(
+        first_name="Jan", last_name="Kowalski", email="jan.kowalski@example.com", job_title="Stored Title"
+    )
+
+
+@pytest.fixture
+def in_approval_instruction(
+    approver, program, cycle, business_area, currency, delivery_mechanism, fsp
+) -> dict[str, Any]:
+    instruction = FollowUpInstructionFactory(business_area=business_area, program=program, created_by=approver)
+    first_plan = _create_instruction_child_payment_plan(
+        instruction=instruction,
+        cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        fsp=fsp,
+        status=PaymentPlan.Status.IN_APPROVAL,
+    )
+    second_plan = _create_instruction_child_payment_plan(
+        instruction=instruction,
+        cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        fsp=fsp,
+        status=PaymentPlan.Status.IN_APPROVAL,
+    )
+    ApprovalProcessFactory(payment_plan=first_plan)
+    ApprovalProcessFactory(payment_plan=second_plan)
+    return {"instruction": instruction, "first_plan": first_plan, "second_plan": second_plan}
+
+
+@pytest.fixture
+def locked_instruction(approver, program, cycle, business_area, currency, delivery_mechanism, fsp) -> dict[str, Any]:
+    instruction = FollowUpInstructionFactory(business_area=business_area, program=program, created_by=approver)
+    first_plan = _create_instruction_child_payment_plan(
+        instruction=instruction,
+        cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        fsp=fsp,
+        status=PaymentPlan.Status.LOCKED,
+    )
+    second_plan = _create_instruction_child_payment_plan(
+        instruction=instruction,
+        cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        fsp=fsp,
+        status=PaymentPlan.Status.LOCKED,
+    )
+    return {"instruction": instruction, "first_plan": first_plan, "second_plan": second_plan}
+
+
+@pytest.fixture
+def finished_instruction(approver, program, cycle, business_area, currency, delivery_mechanism, fsp) -> dict[str, Any]:
+    instruction = FollowUpInstructionFactory(business_area=business_area, program=program, created_by=approver)
+    first_plan = _create_instruction_child_payment_plan(
+        instruction=instruction,
+        cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        fsp=fsp,
+        status=PaymentPlan.Status.FINISHED,
+    )
+    second_plan = _create_instruction_child_payment_plan(
+        instruction=instruction,
+        cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        fsp=fsp,
+        status=PaymentPlan.Status.FINISHED,
+    )
+    return {"instruction": instruction, "first_plan": first_plan, "second_plan": second_plan}
+
+
+@pytest.fixture
+def aborted_follow_up_payment(user, cycle, business_area, currency, delivery_mechanism, fsp):
+    instruction = FollowUpInstructionFactory(program=cycle.program, business_area=business_area, created_by=user)
+    payment_plan = PaymentPlanFactory(
+        program_cycle=cycle,
+        business_area=business_area,
+        currency=currency,
+        delivery_mechanism=delivery_mechanism,
+        financial_service_provider=fsp,
+        follow_up_instruction=instruction,
+        plan_type=PaymentPlan.PlanType.FOLLOW_UP,
+        status=PaymentPlan.Status.ABORTED,
+        build_status=PaymentPlan.BuildStatus.BUILD_STATUS_OK,
+    )
+    return PaymentFactory(
+        parent=payment_plan,
+        program=payment_plan.program,
+        currency=currency,
+        delivery_type=delivery_mechanism,
+        financial_service_provider=fsp,
+        entitlement_quantity=Decimal("10.00"),
+        entitlement_quantity_usd=Decimal("10.00"),
+        status=Payment.STATUS_PENDING,
+    )
 
 
 def _create_source_payment_plan(
@@ -804,6 +914,24 @@ def test_reactivate_abort_transitions_child_payment_plans_to_open(
     assert child_plan.status == PaymentPlan.Status.OPEN
 
 
+def test_reactivate_abort_keeps_child_payment_plan_payments(
+    user: Any,
+    aborted_follow_up_payment: Any,
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    payment_plan = aborted_follow_up_payment.parent
+
+    with django_capture_on_commit_callbacks(execute=True):
+        FollowUpInstructionService(instruction=payment_plan.follow_up_instruction).reactivate_abort(user=user)
+
+    payment_plan.refresh_from_db()
+    assert payment_plan.status == PaymentPlan.Status.OPEN
+    assert payment_plan.build_status == PaymentPlan.BuildStatus.BUILD_STATUS_OK
+    assert list(Payment.all_objects.filter(parent=payment_plan).values_list("pk", "entitlement_quantity")) == [
+        (aborted_follow_up_payment.pk, Decimal("10.00"))
+    ]
+
+
 @patch("hope.apps.payment.services.payment_plan_services.send_payment_notification_emails_async_task")
 def test_close_transitions_child_payment_plans_to_closed_without_notification(
     mock_notify: Any,
@@ -870,3 +998,66 @@ def test_remove_export_file_does_nothing_when_no_export_file(user, program, busi
     instruction.remove_export_file()
 
     assert instruction.export_file is None
+
+
+@patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
+def test_execute_payment_plan_action_arrange_two_child_plans_act_approve_assert_one_ad_lookup_shared(
+    mock_graph, in_approval_instruction: dict[str, Any], approver: Any
+) -> None:
+    mock_graph.return_value.get_user_data.return_value = {"jobTitle": "Programme Officer"}
+
+    FollowUpInstructionService(instruction=in_approval_instruction["instruction"]).execute_payment_plan_action(
+        PaymentPlan.Action.APPROVE, approver, extra_input_data={"comment": ""}
+    )
+
+    first_approval = (
+        in_approval_instruction["first_plan"].approval_process.first().approvals.get(type=Approval.APPROVAL)
+    )
+    second_approval = (
+        in_approval_instruction["second_plan"].approval_process.first().approvals.get(type=Approval.APPROVAL)
+    )
+    assert mock_graph.call_count == 1
+    assert mock_graph.return_value.get_user_data.call_count == 1
+    assert first_approval.created_by_name == "Jan Kowalski"
+    assert first_approval.created_by_job_title == "Programme Officer"
+    assert first_approval.created_by_job_title_source == "AD"
+    assert second_approval.created_by_name == "Jan Kowalski"
+    assert second_approval.created_by_job_title == "Programme Officer"
+    assert second_approval.created_by_job_title_source == "AD"
+
+
+@patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
+def test_execute_payment_plan_action_arrange_two_locked_child_plans_act_unlock_assert_no_ad_lookup(
+    mock_graph, locked_instruction: dict[str, Any], approver: Any
+) -> None:
+    FollowUpInstructionService(instruction=locked_instruction["instruction"]).execute_payment_plan_action(
+        PaymentPlan.Action.UNLOCK, approver
+    )
+
+    locked_instruction["first_plan"].refresh_from_db()
+    locked_instruction["second_plan"].refresh_from_db()
+    assert locked_instruction["first_plan"].status == PaymentPlan.Status.OPEN
+    assert locked_instruction["second_plan"].status == PaymentPlan.Status.OPEN
+    mock_graph.assert_not_called()
+
+
+@patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
+def test_close_arrange_two_finished_child_plans_act_close_assert_one_ad_lookup_shared(
+    mock_graph, finished_instruction: dict[str, Any], approver: Any
+) -> None:
+    mock_graph.return_value.get_user_data.return_value = {"jobTitle": "Programme Officer"}
+
+    FollowUpInstructionService(instruction=finished_instruction["instruction"]).close(user=approver)
+
+    first_plan = PaymentPlan.objects.get(pk=finished_instruction["first_plan"].pk)
+    second_plan = PaymentPlan.objects.get(pk=finished_instruction["second_plan"].pk)
+    assert mock_graph.call_count == 1
+    assert mock_graph.return_value.get_user_data.call_count == 1
+    assert first_plan.status == PaymentPlan.Status.CLOSED
+    assert first_plan.closed_by_name == "Jan Kowalski"
+    assert first_plan.closed_by_job_title == "Programme Officer"
+    assert first_plan.closed_by_job_title_source == "AD"
+    assert second_plan.status == PaymentPlan.Status.CLOSED
+    assert second_plan.closed_by_name == "Jan Kowalski"
+    assert second_plan.closed_by_job_title == "Programme Officer"
+    assert second_plan.closed_by_job_title_source == "AD"

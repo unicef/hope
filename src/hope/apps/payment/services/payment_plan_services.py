@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from decimal import Decimal
 from itertools import groupby
 import logging
@@ -26,7 +26,9 @@ from django.utils import timezone
 from requests import RequestException
 from rest_framework.exceptions import ValidationError
 from rest_framework.status import is_client_error
+from viewflow.fsm import NoTransition
 
+from hope.apps.account.actor_snapshot import ActorSnapshot, build_actor_snapshot
 from hope.apps.account.permissions import Permissions
 from hope.apps.activity_log.utils import copy_model_object
 from hope.apps.core.exchange_rates import ExchangeRates
@@ -36,6 +38,7 @@ from hope.apps.payment.celery_tasks import (
     create_payment_plan_payment_list_xlsx_async_task,
     payment_plan_full_rebuild_async_task,
     payment_plan_rebuild_stats_async_task,
+    payment_plan_refresh_payees_async_task,
     prepare_child_payment_plan_async_task,
     prepare_payment_plan_async_task,
     send_payment_notification_emails_async_task,
@@ -58,10 +61,12 @@ from hope.models import (
     Currency,
     DeliveryMechanism,
     FinancialServiceProvider,
+    Household,
     Individual,
     IndividualRoleInHousehold,
     Payment,
     PaymentDataCollector,
+    PaymentHouseholdSnapshot,
     PaymentPlan,
     PaymentPlanGroup,
     PaymentPlanSplit,
@@ -92,6 +97,7 @@ class PaymentPlanService:
         self.action: str | None = None
         self.user: User | None = None
         self.input_data: dict | None = None
+        self.actor_snapshot: ActorSnapshot | None = None
 
     @property
     def actions_map(self) -> dict:
@@ -141,6 +147,7 @@ class PaymentPlanService:
         input_data: dict,
         user: "AbstractBaseUser | AnonymousUser",
         allow_instruction_managed: bool = False,
+        actor_snapshot: ActorSnapshot | None = None,
     ) -> PaymentPlan:
         """Get function from get_action_function and execute it return PaymentPlan object."""
         if self.payment_plan.is_instruction_managed and not allow_instruction_managed:
@@ -148,10 +155,18 @@ class PaymentPlanService:
         self.action = input_data.get("action")
         self.input_data = input_data
         self.user = cast("User", user)
+        self.actor_snapshot = actor_snapshot
         self.validate_action()
 
         function_action = self.get_action_function()
-        return function_action()
+        try:
+            return function_action()
+        except NoTransition:
+            action_label = PaymentPlan.Action(cast("str", self.action)).label
+            raise ValidationError(
+                f"{action_label} is not allowed when the Payment Plan status is "
+                f"{self.payment_plan.get_status_display()}."
+            )
 
     def validate_action(self) -> None:
         actions = list(self.actions_map.keys())
@@ -168,6 +183,7 @@ class PaymentPlanService:
             and background_action_status not in PaymentPlan.BACKGROUND_ACTION_ERROR_STATES
         ):
             raise ValidationError("Another background action is already in progress.")
+        actor_snapshot = self.actor_snapshot or build_actor_snapshot(self.user)
         flow = PaymentPlanFlow(self.payment_plan)
         if background_action_status in PaymentPlan.BACKGROUND_ACTION_ERROR_STATES:
             flow.background_action_status_none()
@@ -181,6 +197,7 @@ class PaymentPlanService:
             approval_number_required=self.payment_plan.approval_number_required,
             authorization_number_required=self.payment_plan.authorization_number_required,
             finance_release_number_required=self.payment_plan.finance_release_number_required,
+            **actor_snapshot.as_model_fields("sent_for_approval_by"),
         )
         send_payment_notification_emails_async_task(
             self.payment_plan,
@@ -208,7 +225,7 @@ class PaymentPlanService:
         self.payment_plan = payment_plan
         return self.payment_plan
 
-    def release_from_vision(self) -> PaymentPlan:
+    def release_from_vision(self, actor_snapshot: ActorSnapshot | None = None) -> PaymentPlan:
         if self.payment_plan.status != PaymentPlan.Status.IN_REVIEW:
             raise ValidationError("Only an in-review Payment Plan can be released by Vision")
 
@@ -219,11 +236,14 @@ class PaymentPlanService:
 
         # Automatic Vision release uses the required, protected Payment Plan creator as its finance-release actor.
         release_actor = self.payment_plan.created_by
+        if actor_snapshot is None:
+            actor_snapshot = build_actor_snapshot(release_actor)
         Approval.objects.create(
             approval_process=approval_process,
             created_by=release_actor,
             type=Approval.FINANCE_RELEASE,
             comment=None,
+            **actor_snapshot.as_model_fields("created_by"),
         )
         log_payment_plan_approval(self.payment_plan, release_actor, Approval.FINANCE_RELEASE, None)
 
@@ -363,7 +383,8 @@ class PaymentPlanService:
 
         return self.payment_plan
 
-    def unlock(self) -> PaymentPlan:
+    def clear_lock_conflicts(self) -> None:
+        """Undo what lock() did to hard-conflicted payments."""
         restorable_payments = self.payment_plan.payment_items.filter(
             status=Payment.STATUS_NOT_ELIGIBLE,
             excluded=False,
@@ -379,6 +400,9 @@ class PaymentPlanService:
             user_id,
         )
         self.payment_plan.payment_items.filter(conflicted=True).update_and_log({"conflicted": False}, user_id)
+
+    def unlock(self) -> PaymentPlan:
+        self.clear_lock_conflicts()
         flow = PaymentPlanFlow(self.payment_plan)
         flow.status_unlock()
         self.payment_plan.update_population_count_fields()
@@ -434,6 +458,9 @@ class PaymentPlanService:
         if self.action == PaymentPlan.Action.REVIEW.value and self.payment_plan.vision_managed:
             raise ValidationError("Vision-managed Payment Plans are released automatically after FC assignment")
 
+        # The AD call happens before the row lock below is taken, so a slow lookup never blocks other actions.
+        actor_snapshot = self.actor_snapshot or build_actor_snapshot(self.user)
+        self.actor_snapshot = actor_snapshot
         with transaction.atomic():
             self.payment_plan = (
                 PaymentPlan.objects.select_for_update(of=("self",))
@@ -459,6 +486,7 @@ class PaymentPlanService:
                 "created_by": self.user,
                 "type": approval_type,
                 "comment": approval_comment,
+                **actor_snapshot.as_model_fields("created_by"),
             }
             Approval.objects.create(**approval_data)
             log_payment_plan_approval(self.payment_plan, self.user, approval_type, approval_comment)
@@ -513,6 +541,10 @@ class PaymentPlanService:
             elif approvals_by_user.filter(type=approval_type).exists():
                 raise ValidationError(f"Can't create new {approval_type}. User have already created {approval_type}")
 
+    def _record_actor(self, approval_process: ApprovalProcess, field: str) -> None:
+        setattr(approval_process, field, self.user)
+        (self.actor_snapshot or build_actor_snapshot(self.user)).apply_to(approval_process, field)
+
     def check_payment_plan_and_update_status(self, approval_process: ApprovalProcess) -> None:
         approval_type = self.get_approval_type_by_action()
         required_number = self.get_required_number_by_approval_type(approval_process)
@@ -523,7 +555,7 @@ class PaymentPlanService:
             if approval_type == Approval.APPROVAL:
                 flow = PaymentPlanFlow(self.payment_plan)
                 flow.status_approve()
-                approval_process.sent_for_authorization_by = self.user
+                self._record_actor(approval_process, "sent_for_authorization_by")
                 approval_process.sent_for_authorization_date = timezone.now()
                 approval_process.save()
                 notification_action = PaymentPlan.Action.APPROVE
@@ -532,7 +564,7 @@ class PaymentPlanService:
             if approval_type == Approval.AUTHORIZATION:
                 flow = PaymentPlanFlow(self.payment_plan)
                 flow.status_authorize()
-                approval_process.sent_for_finance_release_by = self.user
+                self._record_actor(approval_process, "sent_for_finance_release_by")
                 approval_process.sent_for_finance_release_date = timezone.now()
                 approval_process.save()
                 notification_action = PaymentPlan.Action.AUTHORIZE
@@ -596,8 +628,50 @@ class PaymentPlanService:
             pp_split = PaymentPlanSplit.objects.create(payment_plan=payment_plan)
 
         payments_to_create = []
-        households = payment_plan.household_list
+        household_rows, collectors_by_id, wallet_validity_by_collector_id = PaymentPlanService._resolve_collectors(
+            payment_plan, payment_plan.household_list
+        )
+        delivery_mechanism = payment_plan.delivery_mechanism
+        financial_service_provider = payment_plan.financial_service_provider
 
+        for household in household_rows:
+            collector, collector_type = PaymentPlanService._get_collector(household, collectors_by_id)
+
+            payments_to_create.append(
+                Payment(
+                    parent=payment_plan,
+                    parent_split=pp_split,
+                    program_id=payment_plan.program_cycle.program_id,
+                    business_area_id=payment_plan.business_area_id,
+                    status=(
+                        Payment.STATUS_PENDING
+                        if wallet_validity_by_collector_id[collector.id]
+                        else Payment.STATUS_NOT_ELIGIBLE
+                    ),
+                    status_date=timezone.now(),
+                    household_id=household["pk"],
+                    head_of_household_id=household["head_of_household"],
+                    collector=collector,
+                    collector_type=collector_type,
+                    currency=payment_plan.currency,
+                    financial_service_provider=financial_service_provider,
+                    delivery_type=delivery_mechanism,
+                    has_valid_wallet=wallet_validity_by_collector_id[collector.id],
+                )
+            )
+        try:
+            Payment.objects.bulk_create(payments_to_create)
+        except IntegrityError as e:
+            raise ValidationError("Duplicated Households in provided Targeting List") from e
+        payment_plan.refresh_from_db()
+        create_payment_plan_snapshot_data(payment_plan)
+        PaymentPlanService.generate_signature(payment_plan)
+
+    @staticmethod
+    def _resolve_collectors(
+        payment_plan: PaymentPlan, households: "QuerySet"
+    ) -> tuple[list[dict[str, Any]], dict[UUID, Individual], dict[UUID, bool]]:
+        """Pick each household's collector and check its wallet against the plan's FSP and delivery mechanism."""
         use_alt_collector_set = {
             i.strip()
             for row in payment_plan.rules.all().values_list("alternative_collectors_ids", flat=True)
@@ -641,45 +715,12 @@ class PaymentPlanService:
             collector.id: collector
             for collector in Individual.objects.filter(id__in=collector_ids).select_related("household__country")
         }
-        delivery_mechanism = payment_plan.delivery_mechanism
-        financial_service_provider = payment_plan.financial_service_provider
         wallet_validity_by_collector_id = PaymentDataCollector.validate_accounts(
-            financial_service_provider,
-            delivery_mechanism,
+            payment_plan.financial_service_provider,
+            payment_plan.delivery_mechanism,
             collectors_by_id.values(),
         )
-
-        for household in household_rows:
-            collector, collector_type = PaymentPlanService._get_collector(household, collectors_by_id)
-
-            payments_to_create.append(
-                Payment(
-                    parent=payment_plan,
-                    parent_split=pp_split,
-                    program_id=payment_plan.program_cycle.program_id,
-                    business_area_id=payment_plan.business_area_id,
-                    status=(
-                        Payment.STATUS_PENDING
-                        if wallet_validity_by_collector_id[collector.id]
-                        else Payment.STATUS_NOT_ELIGIBLE
-                    ),
-                    status_date=timezone.now(),
-                    household_id=household["pk"],
-                    head_of_household_id=household["head_of_household"],
-                    collector=collector,
-                    collector_type=collector_type,
-                    financial_service_provider=financial_service_provider,
-                    delivery_type=delivery_mechanism,
-                    has_valid_wallet=wallet_validity_by_collector_id[collector.id],
-                )
-            )
-        try:
-            Payment.objects.bulk_create(payments_to_create)
-        except IntegrityError as e:
-            raise ValidationError("Duplicated Households in provided Targeting List") from e
-        payment_plan.refresh_from_db()
-        create_payment_plan_snapshot_data(payment_plan)
-        PaymentPlanService.generate_signature(payment_plan)
+        return household_rows, collectors_by_id, wallet_validity_by_collector_id
 
     @staticmethod
     def _get_collector(
@@ -721,10 +762,10 @@ class PaymentPlanService:
 
         # Update the payment plan with targeting criteria fields
         self.payment_plan.flag_exclude_if_active_adjudication_ticket = targeting_criteria_input.get(
-            "flag_exclude_if_active_adjudication_ticket", False
+            "flag_exclude_if_active_adjudication_ticket", self.payment_plan.flag_exclude_if_active_adjudication_ticket
         )
         self.payment_plan.flag_exclude_if_on_sanction_list = targeting_criteria_input.get(
-            "flag_exclude_if_on_sanction_list", False
+            "flag_exclude_if_on_sanction_list", self.payment_plan.flag_exclude_if_on_sanction_list
         )
         self.payment_plan.save()
 
@@ -936,6 +977,8 @@ class PaymentPlanService:
             )
             if program_cycle == self.payment_plan.program_cycle:
                 return
+            if self.payment_plan.status != PaymentPlan.Status.TP_OPEN:
+                raise ValidationError("Programme Cycle can be changed only within Open status")
             self._validate_pp_cycle(program_cycle)
             self.payment_plan.program_cycle = program_cycle
             if not (payment_plan_group_id := input_data.get("payment_plan_group_id")):
@@ -1022,7 +1065,7 @@ class PaymentPlanService:
                 "For delivery mechanism Transfer to Digital Wallet only currency USDC can be assigned."
             )
 
-    def _validate_dispersion_end_date(self, dispersion_end_date: datetime.date) -> None:
+    def _validate_dispersion_end_date(self, dispersion_end_date: dt.date) -> None:
         if dispersion_end_date <= timezone.now().date():
             raise ValidationError(f"Dispersion End Date [{dispersion_end_date}] cannot be a past date")
 
@@ -1130,8 +1173,8 @@ class PaymentPlanService:
     def _create_child_payment_plan(
         self,
         user: Union["User", "AbstractBaseUser", "AnonymousUser"],
-        dispersion_start_date: datetime.date,
-        dispersion_end_date: datetime.date,
+        dispersion_start_date: dt.date,
+        dispersion_end_date: dt.date,
         plan_type: str,
         name_suffix: str,
     ) -> PaymentPlan:
@@ -1297,8 +1340,8 @@ class PaymentPlanService:
     def create_follow_up(
         self,
         user: Union["User", "AbstractBaseUser", "AnonymousUser"],
-        dispersion_start_date: datetime.date,
-        dispersion_end_date: datetime.date,
+        dispersion_start_date: dt.date,
+        dispersion_end_date: dt.date,
         follow_up_instruction: "FollowUpInstruction | None" = None,
     ) -> PaymentPlan:
         source_pp = self.payment_plan
@@ -1322,8 +1365,8 @@ class PaymentPlanService:
     def create_top_up(
         self,
         user: Union["User", "AbstractBaseUser", "AnonymousUser"],
-        dispersion_start_date: datetime.date,
-        dispersion_end_date: datetime.date,
+        dispersion_start_date: dt.date,
+        dispersion_end_date: dt.date,
         fixed_amount: Decimal | None = None,
         amounts: dict[str, Decimal] | None = None,
     ) -> PaymentPlan:
@@ -1358,8 +1401,8 @@ class PaymentPlanService:
     def create_top_up_amendment(
         self,
         user: Union["User", "AbstractBaseUser", "AnonymousUser"],
-        dispersion_start_date: datetime.date,
-        dispersion_end_date: datetime.date,
+        dispersion_start_date: dt.date,
+        dispersion_end_date: dt.date,
         fixed_amount: Decimal | None = None,
         amounts: dict[str, Decimal] | None = None,
     ) -> PaymentPlan:
@@ -1412,8 +1455,8 @@ class PaymentPlanService:
         *,
         plan_type: "PaymentPlan.PlanType",
         user: Union["User", "AbstractBaseUser", "AnonymousUser"],
-        dispersion_start_date: datetime.date,
-        dispersion_end_date: datetime.date,
+        dispersion_start_date: dt.date,
+        dispersion_end_date: dt.date,
         top_up_amount: "Decimal | dict[str, Decimal] | None" = None,
     ) -> PaymentPlan:
         """Create a child plan of the requested type.
@@ -1656,7 +1699,14 @@ class PaymentPlanService:
         self.payment_plan = payment_plan
         return self.payment_plan
 
-    def close(self, closure_comment: str | None = None, user_id: str | None = None) -> PaymentPlan:
+    def close(
+        self,
+        closure_comment: str | None = None,
+        user_id: str | None = None,
+        actor_snapshot: ActorSnapshot | None = None,
+    ) -> PaymentPlan:
+        if actor_snapshot is None:
+            actor_snapshot = build_actor_snapshot(User.objects.filter(pk=user_id).first())
         with transaction.atomic():
             payment_plan = PaymentPlan.objects.select_for_update().get(pk=self.payment_plan.pk)
             if payment_plan.status != PaymentPlan.Status.READY_FOR_CLOSURE:
@@ -1670,10 +1720,17 @@ class PaymentPlanService:
             flow.status_close()
             payment_plan.closure_comment = closure_comment
             payment_plan.closed_by_id = user_id
-            payment_plan.save(update_fields=("status", "status_date", "closure_comment", "closed_by_id", "updated_at"))
-            payment_plan.refresh_from_db(
-                fields=["status", "status_date", "closure_comment", "closed_by_id", "updated_at"]
-            )
+            actor_snapshot.apply_to(payment_plan, "closed_by")
+            update_fields = [
+                "status",
+                "status_date",
+                "closure_comment",
+                "closed_by_id",
+                *actor_snapshot.as_model_fields("closed_by"),
+                "updated_at",
+            ]
+            payment_plan.save(update_fields=update_fields)
+            payment_plan.refresh_from_db(fields=update_fields)
 
         self.payment_plan = payment_plan
         return self.payment_plan
@@ -1716,29 +1773,99 @@ class PaymentPlanService:
             )
         return self.payment_plan
 
-    def reactivate_abort(self) -> PaymentPlan:
+    def reactivate_abort(self, user_id: str | None = None) -> PaymentPlan:
         if self.payment_plan.status != PaymentPlan.Status.ABORTED:
             raise ValidationError(
                 f"Reactivate Aborted Payment Plan is possible only within Status {PaymentPlan.Status.ABORTED}"
             )
+        # Child plans take their collectors and entitlements from the source plan, so only regular plans are refreshed.
+        if self.payment_plan.plan_type == PaymentPlan.PlanType.REGULAR:
+            return self._queue_reactivate_rebuild(user_id)
+
         flow = PaymentPlanFlow(self.payment_plan)
         flow.status_reactivate_abort()
-        self.payment_plan.save(update_fields=("status", "status_date", "updated_at", "build_status"))
-        self.payment_plan.refresh_from_db(fields=["status", "status_date", "updated_at", "build_status"])
-
-        transaction.on_commit(lambda: payment_plan_full_rebuild_async_task(self.payment_plan, True))
-
+        self.payment_plan.save(update_fields=("status", "status_date", "updated_at"))
+        self.payment_plan.refresh_from_db(fields=["status", "status_date", "updated_at"])
+        # An aborted plan was locked, so its payments still carry the lock's conflict flags.
+        self.clear_lock_conflicts()
+        self.payment_plan.update_population_count_fields()
+        self.payment_plan.update_money_fields()
         return self.payment_plan
+
+    def _queue_reactivate_rebuild(self, user_id: str | None) -> PaymentPlan:
+        """Queue the payees refresh; the plan stays ABORTED until the task has rebuilt it."""
+        background_action_status = self.payment_plan.background_action_status
+        if (
+            background_action_status is not None
+            and background_action_status not in PaymentPlan.BACKGROUND_ACTION_ERROR_STATES
+        ):
+            raise ValidationError("Another background action is already in progress.")
+        flow = PaymentPlanFlow(self.payment_plan)
+        flow.background_action_status_rebuilding()
+        flow.build_status_pending()
+        self.payment_plan.save(update_fields=("background_action_status", "build_status", "built_at", "updated_at"))
+        transaction.on_commit(lambda: payment_plan_refresh_payees_async_task(self.payment_plan, user_id))
+        return self.payment_plan
+
+    def refresh_payees(self) -> None:
+        """Bring the payments of a reactivated plan up to date without changing the targeted population.
+
+        Collectors, wallet validity and household snapshots are resolved again from the current household data.
+        Entitlements and conflicts are cleared because the plan goes through locking and entitlement setup again.
+        """
+        payment_plan = self.payment_plan
+        payments = list(payment_plan.payment_items(manager="all_objects").all())
+        payments_by_household_id = {payment.household_id: payment for payment in payments}
+        household_rows, collectors_by_id, wallet_validity_by_collector_id = self._resolve_collectors(
+            payment_plan, Household.objects.filter(id__in=payments_by_household_id.keys())
+        )
+        now = timezone.now()
+        for payment in payments:
+            payment.conflicted = False
+            payment.entitlement_quantity = None
+            payment.entitlement_quantity_usd = None
+            payment.entitlement_date = None
+        for household in household_rows:
+            payment = payments_by_household_id[household["pk"]]
+            collector, collector_type = self._get_collector(household, collectors_by_id)
+            has_valid_wallet = wallet_validity_by_collector_id[collector.id]
+            payment.collector = collector
+            payment.collector_type = collector_type
+            payment.head_of_household_id = household["head_of_household"]
+            payment.has_valid_wallet = has_valid_wallet
+            payment.status = (
+                Payment.STATUS_PENDING if has_valid_wallet and not payment.excluded else Payment.STATUS_NOT_ELIGIBLE
+            )
+            payment.status_date = now
+        Payment.all_objects.bulk_update(
+            payments,
+            [
+                "conflicted",
+                "entitlement_quantity",
+                "entitlement_quantity_usd",
+                "entitlement_date",
+                "collector",
+                "collector_type",
+                "head_of_household",
+                "has_valid_wallet",
+                "status",
+                "status_date",
+            ],
+            batch_size=500,
+        )
+        PaymentHouseholdSnapshot.objects.filter(payment__parent=payment_plan).delete()
+        create_payment_plan_snapshot_data(payment_plan)
+        payment_plan.update_money_fields()
 
     @classmethod
     def send_reconciliation_overdue_emails(cls) -> None:
-        today = datetime.date.today()
+        today = dt.date.today()
 
         overdue_payment_plans = (
             PaymentPlan.objects.annotate(
                 due_date=ExpressionWrapper(
                     F("dispersion_start_date")
-                    + F("program_cycle__program__reconciliation_window_in_days") * datetime.timedelta(days=1),
+                    + F("program_cycle__program__reconciliation_window_in_days") * dt.timedelta(days=1),
                     output_field=DateField(),
                 )
             )

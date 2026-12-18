@@ -451,7 +451,7 @@ class TestFeedback:
         page_new_feedback.select_area("Shakardara")
         page_new_feedback.get_button_next().click()
         # Check edited Feedback
-        assert "Draft Program" in page_feedback_details.get_programme().text
+        page_feedback_details.wait_for_text("Draft Program", page_feedback_details.label_programme)
         assert "New description" in page_feedback_details.get_description().text
         assert "New comment, new comment. New comment?" in page_feedback_details.get_comments().text
         assert "Abkamari" in page_feedback_details.get_area_village_pay_point().text
@@ -484,7 +484,7 @@ class TestFeedback:
         assert "Linked Ticket Referral" in page_grievance_details_page.get_ticket_description().text
         grievance_ticket = page_grievance_details_page.get_title().text.split(" ")[-1]
         page_feedback.get_nav_feedback().click()
-        assert grievance_ticket in page_feedback.wait_for_rows()[0].text
+        page_feedback.wait_for_row_with_text(0, grievance_ticket)
         page_feedback.wait_for_rows()[0].click()
         assert grievance_ticket in page_grievance_details_page.get_grievance_lined_ticket().text
         page_feedback.get_nav_feedback().click()

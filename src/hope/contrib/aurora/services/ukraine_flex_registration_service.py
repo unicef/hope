@@ -1,10 +1,7 @@
-from functools import cached_property
 from typing import Any
 import uuid
 
 from django.core.exceptions import ValidationError
-from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
 from django.forms import modelform_factory
 
 from hope.apps.core.utils import (
@@ -30,14 +27,11 @@ from hope.apps.household.forms import DocumentForm, IndividualForm
 from hope.contrib.aurora.services.base_flex_registration_service import (
     BaseRegistrationService,
 )
+from hope.contrib.aurora.services.digital_wallet_registration_mixin import DigitalWalletRegistrationMixin
 from hope.models import (
-    AccountAttachment,
-    AccountType,
     Area,
     Country,
-    DeliveryMechanism,
     DocumentType,
-    FinancialInstitution,
     PendingAccount,
     PendingDocument,
     PendingHousehold,
@@ -337,15 +331,11 @@ class Registration2024(UkraineBaseRegistrationService):
         return individual_data
 
 
-class UkraineUSDCRegistrationService(UkraineBaseRegistrationService):
+class UkraineUSDCRegistrationService(DigitalWalletRegistrationMixin, UkraineBaseRegistrationService):
     """USDC registration for Ukraine — regular (household-based) programme.
 
     Maps the finalized USDC form to Households + Individuals. The crypto wallet is stored on a ``PendingAccount``.
-    The account type is taken from the ``transfer_to_digital_wallet`` delivery mechanism so it always matches payout,
-    and its financial institution is the generic one for that account type.
     """
-
-    DIGITAL_WALLET_DELIVERY_MECHANISM_CODE = "transfer_to_digital_wallet"
 
     INDIVIDUAL_MAPPING_DICT = {
         "given_name": "given_name_i_c",
@@ -366,9 +356,10 @@ class UkraineUSDCRegistrationService(UkraineBaseRegistrationService):
         ),
     }
 
-    INDIVIDUAL_IMAGE_FLEX_FIELDS: list[str] = ["id_wallet_image_i_f"]
-    WALLET_NUMBER_IMAGE_FIELD = "wallet_num_image_i_f"
-    WALLET_NUMBER_IMAGE_TITLE = "Wallet number image"
+    WALLET_IMAGES = {
+        "wallet_num_image_i_f": ("Wallet number image", False),
+        "id_wallet_image_i_f": ("ID and wallet image", True),
+    }
 
     def create_household_for_rdi_household(self, record: Any, registration_data_import: RegistrationDataImport) -> None:
         record_data_dict = record.get_data()
@@ -379,27 +370,15 @@ class UkraineUSDCRegistrationService(UkraineBaseRegistrationService):
         individual_dict = individuals_array[0]
         # Decode every blob before anything is written, so a malformed image aborts the record
         # without leaving orphan files behind.
-        flex_images = self._decode_images(individual_dict, self.INDIVIDUAL_IMAGE_FLEX_FIELDS)
-        wallet_number_image = self._decode_images(individual_dict, [self.WALLET_NUMBER_IMAGE_FIELD]).get(
-            self.WALLET_NUMBER_IMAGE_FIELD
-        )
-        if wallet_number_image and wallet_number_image.size > AccountAttachment.FILE_SIZE_LIMIT:
-            raise ValidationError(
-                {
-                    self.WALLET_NUMBER_IMAGE_FIELD: [
-                        f"File size must be ≤ {AccountAttachment.FILE_SIZE_LIMIT // (1024 * 1024)}MB."
-                    ]
-                }
-            )
+        wallet_images = self._decode_wallet_images(individual_dict)
 
         household = self._build_household(record, registration_data_import)
-        individual = self._build_head_of_household(
-            individual_dict, household, record, registration_data_import, flex_images
-        )
+        individual = self._build_head_of_household(individual_dict, household, record, registration_data_import)
 
         PendingDocument.objects.bulk_create(self._prepare_documents(individual_dict, individual))
         accounts = PendingAccount.objects.bulk_create(self._prepare_accounts(individual_dict, individual))
-        self._store_wallet_number_image(wallet_number_image, accounts)
+        if accounts:
+            self._create_wallet_attachments(accounts[0], wallet_images)
 
     def _build_household(self, record: Any, registration_data_import: RegistrationDataImport) -> PendingHousehold:
         household_data = self._prepare_household_data({}, record, registration_data_import)
@@ -415,7 +394,6 @@ class UkraineUSDCRegistrationService(UkraineBaseRegistrationService):
         household: PendingHousehold,
         record: Any,
         registration_data_import: RegistrationDataImport,
-        flex_images: dict[str, ContentFile],
     ) -> PendingIndividual:
         try:
             individual_data = self._prepare_individual_data(individual_dict, household, registration_data_import)
@@ -427,10 +405,6 @@ class UkraineUSDCRegistrationService(UkraineBaseRegistrationService):
             )
             individual.phone_no = phone_no
             individual.detail_id = record.source_id
-            # Written only once the individual has validated, so a validation failure leaves no orphan files.
-            individual.flex_fields.update(
-                {field_name: default_storage.save(image.name, image) for field_name, image in flex_images.items()}
-            )
             individual.save()
         except ValidationError as e:
             raise ValidationError({"individual nr 1": [str(e)]}) from e
@@ -450,43 +424,6 @@ class UkraineUSDCRegistrationService(UkraineBaseRegistrationService):
         individual_data["estimated_birth_date"] = False
         return individual_data
 
-    def _decode_images(self, individual_dict: dict, field_names: list[str]) -> dict[str, ContentFile]:
-        return {
-            field_name: self._prepare_picture_from_base64(image_base64, str(uuid.uuid4()))
-            for field_name in field_names
-            if (image_base64 := individual_dict.get(field_name))
-        }
-
-    def _store_wallet_number_image(self, image: ContentFile | None, accounts: list[PendingAccount]) -> None:
-        if not image or not accounts:
-            return
-        AccountAttachment.objects.create(account=accounts[0], title=self.WALLET_NUMBER_IMAGE_TITLE, file=image)
-
     def _prepare_accounts(self, individual_dict: dict, individual: PendingIndividual) -> list[PendingAccount]:
-        wallet_address = (individual_dict.get("wallet_address_i_c") or "").strip()
-        if not wallet_address:
-            return []
-        wallet_name = (individual_dict.get("wallet_name_i_c") or "").strip()
-        return [
-            PendingAccount(
-                individual=individual,
-                account_type=self._digital_wallet_account_type,
-                number=wallet_address,
-                financial_institution=self._digital_wallet_financial_institution,
-                data={"wallet_address": wallet_address, "wallet_name": wallet_name},
-            )
-        ]
-
-    @cached_property
-    def _digital_wallet_account_type(self) -> AccountType:
-        delivery_mechanism = DeliveryMechanism.objects.filter(code=self.DIGITAL_WALLET_DELIVERY_MECHANISM_CODE).first()
-        if not delivery_mechanism or not delivery_mechanism.account_type:
-            raise ValidationError(
-                f"Delivery mechanism '{self.DIGITAL_WALLET_DELIVERY_MECHANISM_CODE}' has no account type "
-                "configured; sync it from the Payment Gateway before importing USDC wallets."
-            )
-        return delivery_mechanism.account_type
-
-    @cached_property
-    def _digital_wallet_financial_institution(self) -> FinancialInstitution:
-        return FinancialInstitution.get_generic_one(self._digital_wallet_account_type.key, is_valid_iban=False)
+        account = self._build_wallet_account(individual_dict, individual)
+        return [account] if account else []

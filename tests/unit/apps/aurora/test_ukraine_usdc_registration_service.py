@@ -1,5 +1,5 @@
 import base64
-import datetime
+import datetime as dt
 import json
 from typing import Any
 
@@ -9,11 +9,7 @@ import pytest
 
 from extras.test_utils.factories.account import UserFactory
 from extras.test_utils.factories.aurora import OrganizationFactory, ProjectFactory, RecordFactory, RegistrationFactory
-from extras.test_utils.factories.core import (
-    BusinessAreaFactory,
-    DataCollectingTypeFactory,
-    FlexibleAttributeFactory,
-)
+from extras.test_utils.factories.core import BusinessAreaFactory, DataCollectingTypeFactory
 from extras.test_utils.factories.geo import CountryFactory
 from extras.test_utils.factories.household import DocumentTypeFactory
 from extras.test_utils.factories.payment import (
@@ -22,7 +18,7 @@ from extras.test_utils.factories.payment import (
     FinancialInstitutionFactory,
 )
 from extras.test_utils.factories.program import ProgramFactory
-from hope.apps.core.utils import IDENTIFICATION_TYPE_TO_KEY_MAPPING, resolve_flex_fields_choices_to_string
+from hope.apps.core.utils import IDENTIFICATION_TYPE_TO_KEY_MAPPING
 from hope.apps.household.const import IDENTIFICATION_TYPE_TAX_ID, ROLE_PRIMARY
 from hope.contrib.aurora.models import Record
 from hope.contrib.aurora.services.ukraine_flex_registration_service import UkraineUSDCRegistrationService
@@ -31,7 +27,6 @@ from hope.models import (
     DataCollectingType,
     DeliveryMechanism,
     FinancialInstitution,
-    FlexibleAttribute,
     PendingAccount,
     PendingDocument,
     PendingHousehold,
@@ -117,12 +112,12 @@ def digital_wallet_delivery_mechanism(generic_crypto_fi: FinancialInstitution) -
 
 
 @pytest.fixture
-def submission_timestamp() -> datetime.datetime:
-    return timezone.make_aware(datetime.datetime(2026, 6, 15))
+def submission_timestamp() -> dt.datetime:
+    return timezone.make_aware(dt.datetime(2026, 6, 15))
 
 
 @pytest.fixture
-def usdc_record(registration: Any, submission_timestamp: datetime.datetime) -> Record:
+def usdc_record(registration: Any, submission_timestamp: dt.datetime) -> Record:
     return RecordFactory(
         registration=registration.source_id,
         timestamp=submission_timestamp,
@@ -150,7 +145,7 @@ def usdc_record(registration: Any, submission_timestamp: datetime.datetime) -> R
 
 
 @pytest.fixture
-def usdc_record_with_latin_names(registration: Any, submission_timestamp: datetime.datetime) -> Record:
+def usdc_record_with_latin_names(registration: Any, submission_timestamp: dt.datetime) -> Record:
     return RecordFactory(
         registration=registration.source_id,
         timestamp=submission_timestamp,
@@ -185,7 +180,7 @@ def test_creates_household_in_ukraine_for_regular_programme(
     tax_id_document_type: Any,
     digital_wallet_delivery_mechanism: DeliveryMechanism,
     usdc_record: Record,
-    submission_timestamp: datetime.datetime,
+    submission_timestamp: dt.datetime,
 ) -> None:
     service = UkraineUSDCRegistrationService(registration)
     rdi = service.create_rdi(user, "usdc rdi")
@@ -274,7 +269,7 @@ def test_wallet_stored_on_account(
     assert account.data == {"wallet_address": "0xABCDEF0123456789", "wallet_name": "MetaMask"}
 
 
-def test_wallet_images_stored_as_saved_files(
+def test_wallet_images_stored_as_account_attachments(
     registration: Any,
     user: Any,
     ukraine_country: Any,
@@ -289,34 +284,15 @@ def test_wallet_images_stored_as_saved_files(
 
     individual = PendingIndividual.objects.get(registration_data_import=rdi)
     account = PendingAccount.objects.get(individual=individual)
-    attachment = AccountAttachment.objects.get(account=account)
-    id_image_path = individual.flex_fields["id_wallet_image_i_f"]
-    assert "wallet_num_image_i_f" not in individual.flex_fields
-    assert attachment.title == "Wallet number image"
-    assert attachment.file.name.endswith(".jpg")
-    assert default_storage.exists(attachment.file.name)
-    assert default_storage.exists(id_image_path)
-
-
-def test_individual_detail_flex_image_resolves_to_url(
-    registration: Any,
-    user: Any,
-    ukraine_country: Any,
-    tax_id_document_type: Any,
-    digital_wallet_delivery_mechanism: DeliveryMechanism,
-    usdc_record: Record,
-) -> None:
-    FlexibleAttributeFactory(name="id_wallet_image_i_f", type=FlexibleAttribute.IMAGE)
-    service = UkraineUSDCRegistrationService(registration)
-    rdi = service.create_rdi(user, "usdc rdi")
-
-    service.process_records(rdi.id, [usdc_record.id])
-
-    individual = PendingIndividual.objects.get(registration_data_import=rdi)
-    resolved = resolve_flex_fields_choices_to_string(individual)
-
-    assert "wallet_num_image_i_f" not in resolved
-    assert resolved["id_wallet_image_i_f"].endswith(".jpg")
+    wallet_number_image = AccountAttachment.objects.get(account=account, title="Wallet number image")
+    id_wallet_image = AccountAttachment.objects.get(account=account, title="ID and wallet image")
+    assert AccountAttachment.objects.filter(account=account).count() == 2
+    assert wallet_number_image.extra is False
+    assert wallet_number_image.file.name.endswith(".jpg")
+    assert default_storage.exists(wallet_number_image.file.name)
+    assert id_wallet_image.extra is True
+    assert id_wallet_image.file.read() == b"id_wallet_image"
+    assert individual.flex_fields == {}
 
 
 def test_creates_only_tax_id_document(
@@ -388,7 +364,7 @@ def test_rejects_record_with_more_than_one_individual(
     ukraine_country: Any,
     tax_id_document_type: Any,
     digital_wallet_delivery_mechanism: DeliveryMechanism,
-    submission_timestamp: datetime.datetime,
+    submission_timestamp: dt.datetime,
 ) -> None:
     record = RecordFactory(
         registration=registration.source_id,
@@ -433,7 +409,7 @@ def test_invalid_individual_rejects_record(
     ukraine_country: Any,
     tax_id_document_type: Any,
     digital_wallet_delivery_mechanism: DeliveryMechanism,
-    submission_timestamp: datetime.datetime,
+    submission_timestamp: dt.datetime,
 ) -> None:
     record = RecordFactory(
         registration=registration.source_id,
@@ -490,7 +466,7 @@ def test_no_wallet_account_when_address_missing(
     tax_id_document_type: Any,
     digital_wallet_delivery_mechanism: DeliveryMechanism,
     generic_crypto_fi: FinancialInstitution,
-    submission_timestamp: datetime.datetime,
+    submission_timestamp: dt.datetime,
 ) -> None:
     record = RecordFactory(
         registration=registration.source_id,
@@ -526,7 +502,7 @@ def test_no_attachment_when_wallet_address_missing(
     tax_id_document_type: Any,
     digital_wallet_delivery_mechanism: DeliveryMechanism,
     generic_crypto_fi: FinancialInstitution,
-    submission_timestamp: datetime.datetime,
+    submission_timestamp: dt.datetime,
     settings: Any,
     tmp_path: Any,
 ) -> None:
@@ -632,7 +608,7 @@ def test_only_present_wallet_image_stored(
 
     individual = PendingIndividual.objects.get(registration_data_import=rdi)
     attachment = AccountAttachment.objects.get(account__individual=individual)
-    assert individual.flex_fields == {}
+    assert attachment.title == "Wallet number image"
     assert attachment.file.name.endswith(".jpg")
     assert default_storage.exists(attachment.file.name)
 
@@ -643,7 +619,7 @@ def test_rejects_record_with_no_individuals(
     ukraine_country: Any,
     tax_id_document_type: Any,
     digital_wallet_delivery_mechanism: DeliveryMechanism,
-    submission_timestamp: datetime.datetime,
+    submission_timestamp: dt.datetime,
 ) -> None:
     record = RecordFactory(
         registration=registration.source_id,

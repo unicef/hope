@@ -1,11 +1,11 @@
 import { Box, Grid } from '@mui/material';
+import { responsiveValue } from 'src/responsive';
 import { GRIEVANCE_CATEGORIES, GRIEVANCE_ISSUE_TYPES } from '@utils/constants';
 import AddIndividualGrievanceDetails from '../AddIndividualGrievanceDetails';
 import { DeleteHouseholdGrievanceDetails } from '../DeleteHouseholdGrievanceDetails';
 import { DeleteIndividualGrievanceDetails } from '../DeleteIndividualGrievanceDetails';
 import { FlagDetails } from '../FlagDetails';
-import { NeedsAdjudicationDetailsNew } from '../NeedsAdjudication/NeedsAdjudicationDetailsNew';
-import { NeedsAdjudicationDetailsOld } from '../NeedsAdjudication/NeedsAdjudicationDetailsOld';
+import { NeedsAdjudicationDetails } from '../NeedsAdjudication/NeedsAdjudicationDetails';
 import { PaymentGrievanceDetails } from '../PaymentGrievance/PaymentGrievanceDetails/PaymentGrievanceDetails';
 import { RequestedHouseholdDataChange } from '../RequestedHouseholdDataChange';
 import { RequestedIndividualDataChange } from '../RequestedIndividualDataChange';
@@ -40,16 +40,9 @@ function GrievancesApproveSection({
     if (
       ticket?.category?.toString() === GRIEVANCE_CATEGORIES.NEEDS_ADJUDICATION
     ) {
-      if (ticket.ticketDetails?.isMultipleDuplicatesVersion) {
-        return (
-          <NeedsAdjudicationDetailsNew
-            ticket={ticket}
-            canApprove={canApproveFlagAndAdjudication}
-          />
-        );
-      }
+      if (!ticket.ticketDetails) return null;
       return (
-        <NeedsAdjudicationDetailsOld
+        <NeedsAdjudicationDetails
           ticket={ticket}
           canApprove={canApproveFlagAndAdjudication}
         />
@@ -136,7 +129,7 @@ function GrievancesApproveSection({
     <Grid container size={12}>
       <Box
         sx={{
-          p: 3,
+          p: responsiveValue(2, 3),
           width: '100%',
         }}
       >

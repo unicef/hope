@@ -1,6 +1,7 @@
 from decimal import Decimal
 import json
 import logging
+import os
 from typing import Any, cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -16,6 +17,7 @@ from rest_framework import serializers
 from rest_framework.settings import api_settings
 
 from hope.api.utils import CurrencySlugRelatedField, OnUnchangedCode
+from hope.apps.account.actor_snapshot import actor_display
 from hope.apps.account.permissions import Permissions
 from hope.apps.activity_log.utils import copy_model_object
 from hope.apps.core.api.fields import ScopedRelatedField, UTCDateField
@@ -78,6 +80,7 @@ from hope.models import (
     ProgramCycle,
     log_create,
 )
+from hope.models.approval import COMMENT_MAX_LENGTH
 from hope.models.payment_plan_purpose import PaymentPlanPurpose
 
 logger = logging.getLogger(__name__)
@@ -130,6 +133,12 @@ class PaymentPlanSupportingDocumentSerializer(serializers.ModelSerializer):
         model = PaymentPlanSupportingDocument
         fields = ["id", "title", "file", "uploaded_at", "created_by"]
 
+    def to_representation(self, instance: PaymentPlanSupportingDocument) -> dict:
+        data = super().to_representation(instance)
+        if data.get("file"):
+            data["file"] = os.path.basename(data["file"])
+        return data
+
     def validate_file(self, file: UploadedFile) -> UploadedFile:
         if file.size is None:
             raise serializers.ValidationError("File size is not available.")
@@ -181,7 +190,7 @@ class XlsxErrorSerializer(serializers.Serializer):
 
 
 class AcceptanceProcessSerializer(serializers.Serializer):
-    comment = serializers.CharField(required=False)
+    comment = serializers.CharField(max_length=COMMENT_MAX_LENGTH, required=False, allow_blank=True)
 
 
 class PaymentPlanGroupDeliveryExportSerializer(serializers.Serializer):
@@ -417,6 +426,9 @@ class PaymentPlanSerializer(AdminUrlSerializerMixin, serializers.ModelSerializer
     screen_beneficiary = serializers.BooleanField(source="program_cycle.program.screen_beneficiary", read_only=True)
     program_id = serializers.UUIDField(source="program_cycle.program.id", read_only=True)
     program_code = serializers.CharField(source="program_cycle.program.code", read_only=True)
+    reconciliation_window_in_days = serializers.IntegerField(
+        source="program_cycle.program.reconciliation_window_in_days", read_only=True
+    )
     program_cycle_id = serializers.UUIDField(read_only=True)
     last_approval_process_date = serializers.DateTimeField(read_only=True)
     last_approval_process_by = serializers.SerializerMethodField()
@@ -452,6 +464,7 @@ class PaymentPlanSerializer(AdminUrlSerializerMixin, serializers.ModelSerializer
             "admin_url",
             "screen_beneficiary",
             "has_payments_reconciliation_overdue",
+            "reconciliation_window_in_days",
         )
 
     @staticmethod
@@ -579,25 +592,13 @@ class ApprovalProcessSerializer(serializers.ModelSerializer):
         )
 
     def get_sent_for_approval_by(self, obj: ApprovalProcess) -> str:
-        return (
-            f"{user.first_name} {user.last_name}" + (f" ({user.job_title})" if user.job_title else "")
-            if (user := obj.sent_for_approval_by)
-            else ""
-        )
+        return actor_display(obj, "sent_for_approval_by")
 
     def get_sent_for_authorization_by(self, obj: ApprovalProcess) -> str:
-        return (
-            f"{user.first_name} {user.last_name}" + (f" ({user.job_title})" if user.job_title else "")
-            if (user := obj.sent_for_authorization_by)
-            else ""
-        )
+        return actor_display(obj, "sent_for_authorization_by")
 
     def get_sent_for_finance_release_by(self, obj: ApprovalProcess) -> str:
-        return (
-            f"{user.first_name} {user.last_name}" + (f" ({user.job_title})" if user.job_title else "")
-            if (user := obj.sent_for_finance_release_by)
-            else ""
-        )
+        return actor_display(obj, "sent_for_finance_release_by")
 
     def get_rejected_on(self, obj: ApprovalProcess) -> str | None:
         if obj.approvals.filter(type=Approval.REJECT).exists():
@@ -1075,7 +1076,7 @@ class PaymentPlanDetailSerializer(AdminUrlSerializerMixin, PaymentPlanListSerial
     def get_closed_by(obj: PaymentPlan) -> str | None:
         if not obj.closed_by_id:
             return None
-        return f"{obj.closed_by.first_name} {obj.closed_by.last_name}"
+        return actor_display(obj, "closed_by")
 
     def _resolve_unore_exchange_rate(self, obj: PaymentPlan) -> tuple[float | None, bool]:
         """Fetch the UNORE rate once, returning (rate, unavailable)."""
@@ -1304,7 +1305,7 @@ class PaymentPlanBulkActionSerializer(serializers.Serializer):
             (PaymentPlan.Action.REVIEW.value, PaymentPlan.Action.REVIEW.label),
         ]
     )
-    comment = serializers.CharField(required=False, allow_blank=True)
+    comment = serializers.CharField(max_length=COMMENT_MAX_LENGTH, required=False, allow_blank=True)
 
 
 class TargetPopulationDetailSerializer(AdminUrlSerializerMixin, PaymentPlanListSerializer):
@@ -1998,7 +1999,7 @@ class AssignFundsCommitmentsSerializer(serializers.Serializer):
 
 
 class PaymentPlanAbortSerializer(serializers.Serializer):
-    abort_comment = serializers.CharField(max_length=255, required=False)
+    abort_comment = serializers.CharField(max_length=COMMENT_MAX_LENGTH, required=False)
 
 
 class PaymentPlanCloseSerializer(serializers.Serializer):

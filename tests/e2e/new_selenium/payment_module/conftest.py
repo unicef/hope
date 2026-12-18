@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from decimal import Decimal
 from typing import Any
 
@@ -20,9 +20,8 @@ from extras.test_utils.factories import (
     RuleCommitFactory,
 )
 from extras.test_utils.factories.program import ProgramCycleFactory, ProgramFactory
-from extras.test_utils.factories.targeting import TargetingCriteriaRuleFactory, TargetingCriteriaRuleFilterFactory
+from hope.apps.account.permissions import Permissions
 from hope.apps.payment.services.follow_up_instruction_service import FollowUpInstructionService
-from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.models import (
     BusinessArea,
     Currency,
@@ -41,6 +40,18 @@ from hope.models import (
 
 ENTITLEMENT_RULE_NAME = "Household Size Entitlement"
 ENTITLEMENT_RULE_DEFINITION = 'result.value = context["household"].size * 10'
+PM_VIEW_PERMISSIONS = (
+    Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
+    Permissions.PM_VIEW_LIST,
+    Permissions.PM_VIEW_DETAILS,
+)
+
+
+def payment_plan_url(payment_plan: PaymentPlan) -> str:
+    return (
+        f"/{payment_plan.business_area.slug}/programs/{payment_plan.program.code}"
+        f"/payment-module/payment-plans/{payment_plan.id}"
+    )
 
 
 @pytest.fixture
@@ -106,7 +117,7 @@ def payment_plan_for_pagination(business_area: BusinessArea) -> tuple[PaymentPla
     base = timezone.now()
     for index, payment in enumerate(payments):
         # index 0 = newest (page 1), index 11 = oldest (page 2, last row).
-        Payment.objects.filter(pk=payment.pk).update(created_at=base - datetime.timedelta(minutes=index))
+        Payment.objects.filter(pk=payment.pk).update(created_at=base - dt.timedelta(minutes=index))
     return plan, payments[0].unicef_id, payments[11].unicef_id
 
 
@@ -277,8 +288,8 @@ def fi_instruction(
     return service.create(
         user=user,
         payment_plan_group_ids=[str(group_one.pk), str(group_two.pk)],
-        dispersion_start_date=datetime.date(2027, 1, 1),
-        dispersion_end_date=datetime.date(2027, 12, 31),
+        dispersion_start_date=dt.date(2027, 1, 1),
+        dispersion_end_date=dt.date(2027, 12, 31),
     )
 
 
@@ -376,16 +387,16 @@ def cycles_program(business_area: BusinessArea) -> Program:
     program = ProgramFactory(
         business_area=business_area,
         status=Program.ACTIVE,
-        start_date=today - datetime.timedelta(days=30),
-        end_date=today + datetime.timedelta(days=30),
+        start_date=today - dt.timedelta(days=30),
+        end_date=today + dt.timedelta(days=30),
         cycle=False,
     )
     ProgramCycleFactory(
         program=program,
         title="Default Programme Cycle",
         status=ProgramCycle.FINISHED,
-        start_date=today - datetime.timedelta(days=25),
-        end_date=today - datetime.timedelta(days=20),
+        start_date=today - dt.timedelta(days=25),
+        end_date=today - dt.timedelta(days=20),
     )
     return program
 
@@ -398,14 +409,14 @@ def active_cycle(cycles_program: Program) -> ProgramCycle:
         title="Test Programme Cycle 001",
         status=ProgramCycle.ACTIVE,
         start_date=today,
-        end_date=today + datetime.timedelta(days=5),
+        end_date=today + dt.timedelta(days=5),
     )
     ProgramCycleFactory(
         program=cycles_program,
         title="Programme Cycle in Draft",
         status=ProgramCycle.DRAFT,
-        start_date=today + datetime.timedelta(days=6),
-        end_date=today + datetime.timedelta(days=16),
+        start_date=today + dt.timedelta(days=6),
+        end_date=today + dt.timedelta(days=16),
     )
     return cycle
 
@@ -505,19 +516,3 @@ def accepted_shared_collectors_payment_plan(business_area: BusinessArea) -> Paym
 @pytest.fixture
 def open_payment_plan(business_area: BusinessArea) -> PaymentPlan:
     return _lifecycle_payment_plan(business_area, PaymentPlan.Status.OPEN)
-
-
-@pytest.fixture
-def aborted_targeted_payment_plan(business_area: BusinessArea) -> PaymentPlan:
-    """ABORTED plan whose targeting matches the programme's 3 households, so Reactivate can rebuild it."""
-    payment_plan = _lifecycle_payment_plan(business_area, PaymentPlan.Status.TP_OPEN, payments_count=0)
-    rule = TargetingCriteriaRuleFactory(payment_plan=payment_plan)
-    TargetingCriteriaRuleFilterFactory(targeting_criteria_rule=rule, comparison_method="RANGE", arguments=[1, 10])
-    for size in (1, 3, 5):
-        HouseholdFactory(size=size, business_area=business_area, program=payment_plan.program)
-    PaymentPlanService(payment_plan).full_rebuild()
-    payment_plan.status = PaymentPlan.Status.ABORTED
-    payment_plan.build_status = PaymentPlan.BuildStatus.BUILD_STATUS_OK
-    payment_plan.abort_comment = "Aborted before the e2e run"
-    payment_plan.save(update_fields=["status", "build_status", "abort_comment"])
-    return payment_plan
