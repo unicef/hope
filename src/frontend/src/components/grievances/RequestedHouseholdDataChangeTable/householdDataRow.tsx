@@ -75,15 +75,15 @@ export const householdDataRow = (
           )
         )}
       </TableCell>
-      <TableCell id={labelId} scope="row" align="left">
+      <TableCell id={labelId} scope="row" align="left" data-cy="field-name">
         <Capitalize>
           {snakeCase(row[0]).replaceAll('_h_f', '').replaceAll('_', ' ')}
         </Capitalize>
       </TableCell>
-      <TableCell align="left">
+      <TableCell align="left" data-cy="current-value">
         <CurrentValue field={field} value={currentValue} />
       </TableCell>
-      <TableCell align="left">
+      <TableCell align="left" data-cy="new-value">
         <NewValue field={field} value={valueDetails.value} />
       </TableCell>
     </TableRow>

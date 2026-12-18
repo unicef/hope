@@ -10,13 +10,13 @@ from extras.test_utils.factories import (
     FlexibleAttributeForPDUFactory,
     HouseholdFactory,
     IndividualFactory,
-    PaymentPlanGroupFactory,
+    PaymentPlanFactory,
     PaymentPlanPurposeFactory,
 )
 from extras.test_utils.factories.payment import (
     DeliveryMechanismFactory,
     FinancialServiceProviderFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
 )
 from extras.test_utils.factories.program import ProgramCycleFactory, ProgramFactory
 from extras.test_utils.factories.steficon import RuleCommitFactory
@@ -24,7 +24,7 @@ from extras.test_utils.factories.targeting import TargetingCriteriaRuleFactory, 
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
 from hope.apps.household.const import FEMALE, HEARING, MALE, REFUGEE, SEEING
-from hope.apps.payment.services.payment_plan_services import PaymentPlanService
+from hope.apps.payment.services.payment_list_services import PaymentListService
 from hope.models import (
     BeneficiaryGroup,
     BusinessArea,
@@ -32,8 +32,8 @@ from hope.models import (
     FlexibleAttribute,
     Household,
     Individual,
+    PaymentList,
     PaymentPlan,
-    PaymentPlanGroup,
     PaymentPlanPurpose,
     PeriodicFieldData,
     Program,
@@ -59,22 +59,23 @@ CREATE_PERMISSIONS = (
     Permissions.TARGETING_VIEW_LIST,
     Permissions.TARGETING_VIEW_DETAILS,
     Permissions.TARGETING_CREATE,
-    Permissions.PM_PAYMENT_PLAN_GROUP_VIEW_LIST,
+    Permissions.PM_PAYMENT_PLAN_VIEW_LIST,
+    Permissions.PM_PAYMENT_PLAN_VIEW_DETAIL,
     Permissions.PM_PROGRAMME_CYCLE_VIEW_LIST,
 )
 
 
-def tp_url(tp: PaymentPlan) -> str:
+def tp_url(tp: PaymentList) -> str:
     return f"/{tp.business_area.slug}/programs/{tp.program_cycle.program.code}/target-population/{tp.id}"
 
 
-def open_new_tp_form(browser: HopeTestBrowser, group: PaymentPlanGroup, name: str) -> None:
+def open_new_tp_form(browser: HopeTestBrowser, group: PaymentPlan, name: str) -> None:
     program = group.cycle.program
     browser.open(f"/{program.business_area.slug}/programs/{program.code}/target-population/create")
     browser.click('[data-cy="filters-program-cycle-autocomplete"]')
     browser.select_listbox_element(CYCLE_TITLE)
-    browser.wait_for_element_clickable('[data-cy="filters-payment-plan-group-autocomplete"] input')
-    browser.click('[data-cy="filters-payment-plan-group-autocomplete"]')
+    browser.wait_for_element_clickable('[data-cy="filters-payment-plan-autocomplete"] input')
+    browser.click('[data-cy="filters-payment-plan-autocomplete"]')
     browser.select_listbox_element(GROUP_NAME)
     browser.type('input[data-cy="input-name"]', name)
     browser.select_chip_option(PURPOSE_NAME, '[data-cy="input-payment-plan-purposes"]')
@@ -109,13 +110,13 @@ def accept_missing_fsp_warning(browser: HopeTestBrowser) -> None:
     browser.wait_for_element_absent('[role="dialog"]')
 
 
-def save_new_tp(browser: HopeTestBrowser, name: str) -> PaymentPlan:
+def save_new_tp(browser: HopeTestBrowser, name: str) -> PaymentList:
     browser.click('button[data-cy="button-target-population-create"]')
     browser.wait_for_text(name, 'h5[data-cy="page-header-title"]', timeout=20)
-    return PaymentPlan.objects.get(name=name)
+    return PaymentList.objects.get(name=name)
 
 
-def targeted_household_ids(tp: PaymentPlan) -> set[str]:
+def targeted_household_ids(tp: PaymentList) -> set[str]:
     return set(tp.payment_items.values_list("household__unicef_id", flat=True))
 
 
@@ -154,8 +155,8 @@ def targeting_cycle(targeting_program: Program) -> ProgramCycle:
 
 
 @pytest.fixture
-def targeting_group(targeting_cycle: ProgramCycle) -> PaymentPlanGroup:
-    return PaymentPlanGroupFactory(cycle=targeting_cycle, name=GROUP_NAME)
+def targeting_group(targeting_cycle: ProgramCycle) -> PaymentPlan:
+    return PaymentPlanFactory(cycle=targeting_cycle, name=GROUP_NAME)
 
 
 @pytest.fixture
@@ -164,24 +165,24 @@ def second_targeting_cycle(targeting_program: Program) -> ProgramCycle:
 
 
 @pytest.fixture
-def second_targeting_group(second_targeting_cycle: ProgramCycle) -> PaymentPlanGroup:
-    return PaymentPlanGroupFactory(cycle=second_targeting_cycle, name=SECOND_GROUP_NAME)
+def second_targeting_group(second_targeting_cycle: ProgramCycle) -> PaymentPlan:
+    return PaymentPlanFactory(cycle=second_targeting_cycle, name=SECOND_GROUP_NAME)
 
 
 @pytest.fixture
-def targeting_tp(targeting_group: PaymentPlanGroup, tp_purpose: PaymentPlanPurpose) -> PaymentPlan:
-    tp = PaymentPlanFactory(
+def targeting_tp(targeting_group: PaymentPlan, tp_purpose: PaymentPlanPurpose) -> PaymentList:
+    tp = PaymentListFactory(
         name="Test TP",
         program_cycle=targeting_group.cycle,
-        payment_plan_group=targeting_group,
-        status=PaymentPlan.Status.TP_OPEN,
+        payment_plan=targeting_group,
+        status=PaymentList.Status.TP_OPEN,
         business_area=targeting_group.cycle.program.business_area,
     )
     tp.payment_plan_purposes.add(tp_purpose)
-    rule = TargetingCriteriaRuleFactory(payment_plan=tp)
+    rule = TargetingCriteriaRuleFactory(payment_list=tp)
     TargetingCriteriaRuleFilterFactory(targeting_criteria_rule=rule, comparison_method="RANGE", arguments=[1, 10])
     # Remove any stale PPs in this cycle that could make targeting_tp appear non-latest
-    PaymentPlan.objects.filter(program_cycle=targeting_group.cycle).exclude(id=tp.id).delete()
+    PaymentList.objects.filter(program_cycle=targeting_group.cycle).exclude(id=tp.id).delete()
     return tp
 
 
@@ -191,11 +192,11 @@ def other_purpose() -> PaymentPlanPurpose:
 
 
 @pytest.fixture
-def later_tp(targeting_tp: PaymentPlan, targeting_group: PaymentPlanGroup) -> PaymentPlan:
-    return PaymentPlanFactory(
+def later_tp(targeting_tp: PaymentList, targeting_group: PaymentPlan) -> PaymentList:
+    return PaymentListFactory(
         program_cycle=targeting_tp.program_cycle,
-        payment_plan_group=targeting_group,
-        status=PaymentPlan.Status.TP_OPEN,
+        payment_plan=targeting_group,
+        status=PaymentList.Status.TP_OPEN,
         business_area=targeting_tp.business_area,
     )
 
@@ -215,34 +216,36 @@ def sized_households(targeting_program: Program) -> list[Household]:
 
 @pytest.fixture
 def built_tp(
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     tp_purpose: PaymentPlanPurpose,
     sized_households: list[Household],
-) -> PaymentPlan:
-    tp = PaymentPlanFactory(
+) -> PaymentList:
+    tp = PaymentListFactory(
         name=BUILT_TP_NAME,
         program_cycle=targeting_group.cycle,
-        payment_plan_group=targeting_group,
-        status=PaymentPlan.Status.TP_OPEN,
+        payment_plan=targeting_group,
+        status=PaymentList.Status.TP_OPEN,
         business_area=targeting_group.cycle.program.business_area,
     )
     tp.payment_plan_purposes.add(tp_purpose)
-    rule = TargetingCriteriaRuleFactory(payment_plan=tp)
+    rule = TargetingCriteriaRuleFactory(payment_list=tp)
     TargetingCriteriaRuleFilterFactory(targeting_criteria_rule=rule, comparison_method="RANGE", arguments=[1, 10])
-    PaymentPlanService(tp).full_rebuild()
-    tp.build_status = PaymentPlan.BuildStatus.BUILD_STATUS_OK
+    PaymentListService(tp).full_rebuild()
+    tp.build_status = PaymentList.BuildStatus.BUILD_STATUS_OK
     tp.save(update_fields=["build_status"])
     tp.refresh_from_db()
     return tp
 
 
 @pytest.fixture
-def locked_tp(built_tp: PaymentPlan) -> PaymentPlan:
-    # Mark Ready needs an FSP and delivery mechanism on the target population.
-    built_tp.status = PaymentPlan.Status.TP_LOCKED
-    built_tp.financial_service_provider = FinancialServiceProviderFactory()
+def locked_tp(built_tp: PaymentList) -> PaymentList:
+    # Mark Ready needs an FSP on the group and a delivery mechanism on the target population.
+    group = built_tp.payment_plan
+    group.financial_service_provider = FinancialServiceProviderFactory()
+    group.save(update_fields=["financial_service_provider"])
+    built_tp.status = PaymentList.Status.TP_LOCKED
     built_tp.delivery_mechanism = DeliveryMechanismFactory()
-    built_tp.save(update_fields=["status", "financial_service_provider", "delivery_mechanism"])
+    built_tp.save(update_fields=["status", "delivery_mechanism"])
     return built_tp
 
 
@@ -280,9 +283,9 @@ def social_targeting_program(business_area: BusinessArea, tp_purpose: PaymentPla
 
 
 @pytest.fixture
-def social_targeting_group(social_targeting_program: Program) -> PaymentPlanGroup:
+def social_targeting_group(social_targeting_program: Program) -> PaymentPlan:
     cycle = ProgramCycleFactory(program=social_targeting_program, title=CYCLE_TITLE)
-    return PaymentPlanGroupFactory(cycle=cycle, name=GROUP_NAME)
+    return PaymentPlanFactory(cycle=cycle, name=GROUP_NAME)
 
 
 def years_ago(years: int) -> date:
@@ -321,25 +324,25 @@ def composed_households(targeting_program: Program) -> list[Household]:
 
 @pytest.fixture
 def composed_tp(
-    targeting_group: PaymentPlanGroup,
+    targeting_group: PaymentPlan,
     tp_purpose: PaymentPlanPurpose,
     composed_households: list[Household],
-) -> PaymentPlan:
-    tp = PaymentPlanFactory(
+) -> PaymentList:
+    tp = PaymentListFactory(
         name="Composed TP",
         created_by__first_name="Anna",
         created_by__last_name="Creator",
         program_cycle=targeting_group.cycle,
-        payment_plan_group=targeting_group,
-        status=PaymentPlan.Status.TP_OPEN,
+        payment_plan=targeting_group,
+        status=PaymentList.Status.TP_OPEN,
         business_area=targeting_group.cycle.program.business_area,
     )
     tp.payment_plan_purposes.add(tp_purpose)
     TargetingCriteriaRuleFactory(
-        payment_plan=tp, household_ids=", ".join(household.unicef_id for household in composed_households)
+        payment_list=tp, household_ids=", ".join(household.unicef_id for household in composed_households)
     )
-    PaymentPlanService(tp).full_rebuild()
-    tp.build_status = PaymentPlan.BuildStatus.BUILD_STATUS_OK
+    PaymentListService(tp).full_rebuild()
+    tp.build_status = PaymentList.BuildStatus.BUILD_STATUS_OK
     tp.save(update_fields=["build_status"])
     tp.refresh_from_db()
     return tp

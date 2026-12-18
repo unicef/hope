@@ -1,9 +1,9 @@
 import pytest
 
 from extras.test_utils.selenium import HopeTestBrowser
-from hope.models import PaymentPlan
+from hope.models import PaymentList
 
-from .conftest import payment_plan_url
+from .conftest import payment_list_url
 
 pytestmark = pytest.mark.django_db()
 
@@ -13,10 +13,10 @@ pytestmark = pytest.mark.django_db()
 
 def test_payee_list_second_page_is_not_blank(
     login: HopeTestBrowser,
-    payment_plan_for_pagination: tuple[PaymentPlan, str, str],
+    payment_list_for_pagination: tuple[PaymentList, str, str],
 ) -> None:
-    payment_plan, page_one_unicef_id, page_two_unicef_id = payment_plan_for_pagination
-    login.open(payment_plan_url(payment_plan))
+    payment_list, page_one_unicef_id, page_two_unicef_id = payment_list_for_pagination
+    login.open(payment_list_url(payment_list))
 
     # Payee List loaded; the newest payment is shown first on page 1.
     login.assert_exact_text("Payee List", 'div[data-cy="eligible-payments-table"] h6[data-cy="table-title"]')

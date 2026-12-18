@@ -181,7 +181,6 @@ def test_edit_authorized_users(
     login.wait_for_element_clickable('button[data-cy="button-save-authorized-users"]').click()
 
     # Saving redirects back to the template details page.
-    login.wait_for_text("Online Edits Template Details", 'h5[data-cy="page-header-title"]')
     login.assert_exact_text(f"Online Edits Template Details: {online_edit.name}", 'h5[data-cy="page-header-title"]')
     assert online_edit.authorized_users.filter(pk=create_super_user.pk).exists()
 
@@ -252,7 +251,6 @@ def test_merge_writes_value_to_individual(
 
     login.wait_for_element_clickable('button[data-cy="merge"]').click()
 
-    login.wait_for_text("Merged", '[data-cy="status-container"]')
     login.assert_exact_text("Merged", '[data-cy="status-container"]')
     approved_online_edit.refresh_from_db()
     assert approved_online_edit.status == PDUOnlineEdit.Status.MERGED
@@ -277,7 +275,6 @@ def test_full_flow_from_edit_to_individual_page(
     login.click('button[data-cy="send-for-approval"]')
     login.wait_for_element_clickable('button[data-cy="approve"]').click()
     login.wait_for_element_clickable('button[data-cy="merge"]').click()
-    login.wait_for_text("Merged", '[data-cy="status-container"]')
     login.assert_exact_text("Merged", '[data-cy="status-container"]')
 
     login.open(f"{individuals_url(new_online_edit.program)}/{individual.id}")

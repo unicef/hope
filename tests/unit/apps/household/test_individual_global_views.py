@@ -19,10 +19,11 @@ from extras.test_utils.factories import (
     IndividualFactory,
     PartnerFactory,
     PaymentFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
     PaymentVerificationFactory,
     PaymentVerificationPlanFactory,
     PaymentVerificationSummaryFactory,
+    PendingIndividualFactory,
     ProgramFactory,
     SanctionListIndividualFactory,
     TicketDeleteIndividualDetailsFactory,
@@ -387,16 +388,16 @@ def office_search_context(client: Any, user: Any, afghanistan: BusinessArea) -> 
     hh4, individuals4 = _create_household_with_individuals(program, afghanistan, count=1)
 
     program_cycle = program.cycles.first()
-    payment_plan = PaymentPlanFactory(business_area=afghanistan, program_cycle=program_cycle)
+    payment_list = PaymentListFactory(business_area=afghanistan, program_cycle=program_cycle)
     payment1 = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=hh1,
         head_of_household=individuals1[0],
         collector=individuals1[0],
         program=program,
     )
     payment2 = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=hh2,
         head_of_household=individuals2[0],
         collector=individuals2[0],
@@ -451,14 +452,14 @@ def office_search_context(client: Any, user: Any, afghanistan: BusinessArea) -> 
 
     hh5, individuals5 = _create_household_with_individuals(program, afghanistan, count=1)
     payment3 = PaymentFactory(
-        parent=payment_plan,
+        parent=payment_list,
         household=hh5,
         head_of_household=individuals5[0],
         collector=individuals5[0],
         program=program,
     )
-    PaymentVerificationSummaryFactory(payment_plan=payment_plan)
-    payment_verification_plan = PaymentVerificationPlanFactory(payment_plan=payment_plan)
+    PaymentVerificationSummaryFactory(payment_list=payment_list)
+    payment_verification_plan = PaymentVerificationPlanFactory(payment_list=payment_list)
     payment_verification = PaymentVerificationFactory(
         payment=payment3, payment_verification_plan=payment_verification_plan
     )
@@ -485,7 +486,7 @@ def office_search_context(client: Any, user: Any, afghanistan: BusinessArea) -> 
         "individuals3": individuals3,
         "individuals4": individuals4,
         "individuals5": individuals5,
-        "payment_plan": payment_plan,
+        "payment_list": payment_list,
         "payment1": payment1,
         "payment2": payment2,
         "payment3": payment3,
@@ -571,7 +572,7 @@ def test_search_by_payment_unicef_id(office_search_context: dict, create_user_ro
     assert response.data["results"][0]["id"] == str(ctx["individuals1"][0].id)
 
 
-def test_search_by_payment_plan_unicef_id(
+def test_search_by_payment_list_unicef_id(
     office_search_context: dict, create_user_role_with_permissions: Callable
 ) -> None:
     ctx = office_search_context
@@ -581,8 +582,8 @@ def test_search_by_payment_plan_unicef_id(
         business_area=ctx["afghanistan"],
         program=ctx["program"],
     )
-    ctx["payment_plan"].refresh_from_db()
-    response = ctx["client"].get(_global_url(ctx["afghanistan"]), {"office_search": ctx["payment_plan"].unicef_id})
+    ctx["payment_list"].refresh_from_db()
+    response = ctx["client"].get(_global_url(ctx["afghanistan"]), {"office_search": ctx["payment_list"].unicef_id})
     assert response.status_code == status.HTTP_200_OK
     assert len(response.data["results"]) == 3
     result_ids = [r["id"] for r in response.data["results"]]
@@ -854,3 +855,282 @@ def test_search_with_active_programs_filter(
     assert response.status_code == status.HTTP_200_OK
     assert len(response.data["results"]) == 1
     assert response.data["results"][0]["id"] == str(ctx["individuals1"][0].id)
+
+
+@pytest.fixture
+def id_search_program(afghanistan: BusinessArea) -> Program:
+    return ProgramFactory(business_area=afghanistan, status=Program.ACTIVE)
+
+
+@pytest.fixture
+def searched_individual(afghanistan: BusinessArea, id_search_program: Program) -> Individual:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    return IndividualFactory(household=household, unicef_id="IND-99-0000.0001")
+
+
+@pytest.fixture
+def individual_with_searched_id_in_text_field(request: Any, searched_individual: Individual) -> Individual:
+    # IND- narrows the search to unicef_id, so a name or phone containing the ID must not match.
+    household = HouseholdFactory(program=searched_individual.program, business_area=searched_individual.business_area)
+    return IndividualFactory(household=household, **{request.param: f"x {searched_individual.unicef_id} x"})
+
+
+@pytest.fixture
+def individual_with_searched_id_in_name(searched_individual: Individual) -> Individual:
+    household = HouseholdFactory(program=searched_individual.program, business_area=searched_individual.business_area)
+    return IndividualFactory(household=household, full_name=f"x {searched_individual.unicef_id} x")
+
+
+@pytest.fixture
+def individual_named_like_id_prefix(afghanistan: BusinessArea, id_search_program: Program) -> Individual:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    return IndividualFactory(household=household, full_name="Jan IND-Kowalski")
+
+
+@pytest.fixture
+def searched_individual_copy_in_finished_program(
+    afghanistan: BusinessArea, searched_individual: Individual
+) -> Individual:
+    program = ProgramFactory(business_area=afghanistan, status=Program.FINISHED)
+    household = HouseholdFactory(program=program, business_area=afghanistan)
+    return IndividualFactory(household=household, unicef_id=searched_individual.unicef_id)
+
+
+@pytest.fixture
+def removed_individual(afghanistan: BusinessArea, id_search_program: Program) -> Individual:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    return IndividualFactory(household=household, unicef_id="IND-99-0000.0002", is_removed=True)
+
+
+@pytest.fixture
+def pending_individual(afghanistan: BusinessArea, id_search_program: Program) -> Individual:
+    household = HouseholdFactory(program=id_search_program, business_area=afghanistan)
+    return PendingIndividualFactory(household=household, unicef_id="IND-99-0000.0003")
+
+
+@pytest.mark.parametrize(
+    ("permissions", "expected_status"),
+    [
+        ([], status.HTTP_403_FORBIDDEN),
+        ([Permissions.POPULATION_VIEW_INDIVIDUALS_LIST], status.HTTP_200_OK),
+    ],
+)
+def test_search_by_individual_unicef_id_permissions(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    searched_individual: Individual,
+    permissions: list,
+    expected_status: int,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user, permissions=permissions, business_area=afghanistan, whole_business_area_access=True
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": searched_individual.unicef_id})
+
+    assert response.status_code == expected_status
+
+
+@pytest.mark.parametrize(
+    "individual_with_searched_id_in_text_field",
+    ["full_name", "given_name", "family_name_latin", "phone_no"],
+    indirect=True,
+)
+def test_search_by_individual_unicef_id_ignores_id_in_name_or_phone(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    searched_individual: Individual,
+    individual_with_searched_id_in_text_field: Individual,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": searched_individual.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(searched_individual.id)]
+
+
+@pytest.mark.parametrize("truncated_id", ["IND-9", "IND-99-0000", "IND-99-0000.00"])
+def test_search_by_truncated_individual_unicef_id_returns_nothing(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    individual_with_searched_id_in_name: Individual,
+    truncated_id: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    # the name contains every truncated id: equality on unicef_id must not fall back to the text search
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": truncated_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+
+
+@pytest.mark.parametrize("value", ["ind-99-0000.0001", "Ind-99-0000.0001"])
+def test_search_by_lowercase_individual_unicef_id_returns_individual(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    searched_individual: Individual,
+    value: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": value})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(searched_individual.id)]
+
+
+@pytest.mark.parametrize("value", ["IND-", "IND-Kowal", "ind-Kowal"])
+def test_search_by_id_prefix_without_digit_searches_names(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    individual_named_like_id_prefix: Individual,
+    value: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": value})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(individual_named_like_id_prefix.id)]
+
+
+def test_search_by_individual_unicef_id_returns_copies_in_all_programs(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    searched_individual: Individual,
+    searched_individual_copy_in_finished_program: Individual,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": searched_individual.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert {r["id"] for r in response.data["results"]} == {
+        str(searched_individual.id),
+        str(searched_individual_copy_in_finished_program.id),
+    }
+
+
+def test_search_by_individual_unicef_id_with_active_programs_only_returns_active_copy(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    searched_individual: Individual,
+    searched_individual_copy_in_finished_program: Individual,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(
+        _global_url(afghanistan),
+        {"office_search": searched_individual.unicef_id, "active_programs_only": "true"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(searched_individual.id)]
+
+
+def test_search_by_removed_individual_unicef_id_returns_nothing(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    removed_individual: Individual,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": removed_individual.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["results"] == []
+
+
+def test_search_by_pending_individual_unicef_id_returns_it(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    pending_individual: Individual,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = client.get(_global_url(afghanistan), {"office_search": pending_individual.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [str(pending_individual.id)]
+
+
+def test_search_by_individual_unicef_id_query_count_and_no_like(
+    client: Any,
+    user: Any,
+    afghanistan: BusinessArea,
+    searched_individual: Individual,
+    create_user_role_with_permissions: Callable,
+    django_assert_num_queries: Any,
+) -> None:
+    create_user_role_with_permissions(
+        user=user,
+        permissions=[Permissions.POPULATION_VIEW_INDIVIDUALS_LIST],
+        business_area=afghanistan,
+        whole_business_area_access=True,
+    )
+
+    with django_assert_num_queries(15) as captured:
+        response = client.get(_global_url(afghanistan), {"office_search": searched_individual.unicef_id})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "LIKE" not in " ".join(q["sql"] for q in captured.captured_queries)

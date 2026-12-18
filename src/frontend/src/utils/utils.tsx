@@ -1,8 +1,8 @@
 import type { HeadCell } from '@core/Table/EnhancedTableHead';
 import { Box, Typography } from '@mui/material';
-import { PaymentPlanBackgroundActionStatusEnum } from '@restgenerated/models/PaymentPlanBackgroundActionStatusEnum';
+import { PaymentListBackgroundActionStatusEnum } from '@restgenerated/models/PaymentListBackgroundActionStatusEnum';
 import { BuildStatusEnum } from '@restgenerated/models/BuildStatusEnum';
-import { PaymentPlanStatusEnum as PaymentPlanStatus } from '@restgenerated/models/PaymentPlanStatusEnum';
+import { PaymentListStatusEnum as PaymentListStatus } from '@restgenerated/models/PaymentListStatusEnum';
 import { PaymentStatusEnum } from '@restgenerated/models/PaymentStatusEnum';
 import { PaymentVerificationStatusEnum } from '@restgenerated/models/PaymentVerificationStatusEnum';
 import { PaymentVerificationSummaryStatusEnum } from '@restgenerated/models/PaymentVerificationSummaryStatusEnum';
@@ -14,7 +14,7 @@ import moment from 'moment';
 import type { ReactElement } from 'react';
 import type { useLocation, useNavigate } from 'react-router-dom';
 import type { theme as themeObj } from '../theme';
-import { GRIEVANCE_CATEGORIES, PAYMENT_PLAN_STATES } from './constants';
+import { GRIEVANCE_CATEGORIES, PAYMENT_LIST_STATES } from './constants';
 
 export function displayNameWithLatin(
   obj: Record<string, any> | null | undefined,
@@ -215,23 +215,23 @@ export function paymentStatusDisplayMap(status: string): string {
 
 export function targetPopulationStatusDisplayMap(status: string): string {
   switch (status) {
-    case PaymentPlanStatus.OPEN:
+    case PaymentListStatus.OPEN:
       return 'OPEN';
-    case PaymentPlanStatus.LOCKED:
+    case PaymentListStatus.LOCKED:
       return 'LOCKED';
-    case PaymentPlanStatus.TP_OPEN:
+    case PaymentListStatus.TP_OPEN:
       return 'OPEN';
-    case PaymentPlanStatus.DRAFT:
+    case PaymentListStatus.DRAFT:
       return 'READY FOR PAYMENT MODULE';
-    case PaymentPlanStatus.TP_LOCKED:
+    case PaymentListStatus.TP_LOCKED:
       return 'LOCKED';
-    case PaymentPlanStatus.STEFICON_WAIT:
+    case PaymentListStatus.STEFICON_WAIT:
       return 'STEFICON WAIT';
-    case PaymentPlanStatus.STEFICON_RUN:
+    case PaymentListStatus.STEFICON_RUN:
       return 'STEFICON RUN';
-    case PaymentPlanStatus.STEFICON_ERROR:
+    case PaymentListStatus.STEFICON_ERROR:
       return 'STEFICON ERROR';
-    case PaymentPlanStatus.STEFICON_COMPLETED:
+    case PaymentListStatus.STEFICON_COMPLETED:
       return 'STEFICON COMPLETED';
 
     //   if other PP statuses ==> ASSIGNED
@@ -290,30 +290,30 @@ export function registrationDataImportStatusToColor(
   }
 }
 
-export function paymentPlanStatusToColor(
+export function paymentListStatusToColor(
   theme: typeof themeObj,
   status: string,
 ): string {
   const colorsMap = {
     ['ASSIGNED']: theme.hctPalette.gray,
-    [PaymentPlanStatus.ACCEPTED]: theme.hctPalette.green,
-    [PaymentPlanStatus.DRAFT]: theme.hctPalette.lighterGray,
-    [PaymentPlanStatus.FINISHED]: theme.hctPalette.green,
-    [PaymentPlanStatus.IN_APPROVAL]: theme.hctPalette.blue,
-    [PaymentPlanStatus.IN_AUTHORIZATION]: theme.hctPalette.blue,
-    [PaymentPlanStatus.IN_REVIEW]: theme.hctPalette.blue,
-    [PaymentPlanStatus.LOCKED]: theme.hctPalette.gray,
-    [PaymentPlanStatus.LOCKED_FSP]: theme.hctPalette.gray,
-    [PaymentPlanStatus.OPEN]: theme.hctPalette.lighterGray,
-    [PaymentPlanStatus.STEFICON_COMPLETED]: theme.hctPalette.green,
-    [PaymentPlanStatus.STEFICON_ERROR]: theme.palette.error.main,
-    [PaymentPlanStatus.STEFICON_RUN]: theme.hctPalette.blue,
-    [PaymentPlanStatus.STEFICON_WAIT]: theme.hctPalette.orange,
-    [PaymentPlanStatus.TP_LOCKED]: theme.hctPalette.gray,
-    [PaymentPlanStatus.TP_OPEN]: theme.hctPalette.lighterGray,
-    [PaymentPlanStatus.ABORTED]: theme.hctPalette.red,
-    [PaymentPlanStatus.READY_FOR_CLOSURE]: theme.hctPalette.teal,
-    [PaymentPlanStatus.CLOSED]: theme.hctPalette.blue,
+    [PaymentListStatus.ACCEPTED]: theme.hctPalette.green,
+    [PaymentListStatus.DRAFT]: theme.hctPalette.lighterGray,
+    [PaymentListStatus.FINISHED]: theme.hctPalette.green,
+    [PaymentListStatus.IN_APPROVAL]: theme.hctPalette.blue,
+    [PaymentListStatus.IN_AUTHORIZATION]: theme.hctPalette.blue,
+    [PaymentListStatus.IN_REVIEW]: theme.hctPalette.blue,
+    [PaymentListStatus.LOCKED]: theme.hctPalette.gray,
+    [PaymentListStatus.LOCKED_FSP]: theme.hctPalette.gray,
+    [PaymentListStatus.OPEN]: theme.hctPalette.lighterGray,
+    [PaymentListStatus.STEFICON_COMPLETED]: theme.hctPalette.green,
+    [PaymentListStatus.STEFICON_ERROR]: theme.palette.error.main,
+    [PaymentListStatus.STEFICON_RUN]: theme.hctPalette.blue,
+    [PaymentListStatus.STEFICON_WAIT]: theme.hctPalette.orange,
+    [PaymentListStatus.TP_LOCKED]: theme.hctPalette.gray,
+    [PaymentListStatus.TP_OPEN]: theme.hctPalette.lighterGray,
+    [PaymentListStatus.ABORTED]: theme.hctPalette.red,
+    [PaymentListStatus.READY_FOR_CLOSURE]: theme.hctPalette.teal,
+    [PaymentListStatus.CLOSED]: theme.hctPalette.blue,
   };
   if (status in colorsMap) {
     return colorsMap[status];
@@ -321,7 +321,7 @@ export function paymentPlanStatusToColor(
   return theme.hctPalette.gray;
 }
 
-export function paymentPlanBuildStatusToColor(
+export function paymentListBuildStatusToColor(
   theme: typeof themeObj,
   status: string,
 ): string {
@@ -376,37 +376,35 @@ export function periodicDataUpdatesUpdatesStatusToColor(
   return theme.palette.error.main;
 }
 
-export function paymentPlanBackgroundActionStatusToColor(
+export function paymentListBackgroundActionStatusToColor(
   theme: typeof themeObj,
   status: string,
 ): string {
   const colorsMap = {
-    [PaymentPlanBackgroundActionStatusEnum.RULE_ENGINE_RUN]:
+    RECALCULATING: theme.hctPalette.gray,
+    RECALCULATING_ERROR: theme.palette.error.main,
+    [PaymentListBackgroundActionStatusEnum.RULE_ENGINE_RUN]:
       theme.hctPalette.gray,
-    [PaymentPlanBackgroundActionStatusEnum.RULE_ENGINE_ERROR]:
+    [PaymentListBackgroundActionStatusEnum.RULE_ENGINE_ERROR]:
       theme.palette.error.main,
-    [PaymentPlanBackgroundActionStatusEnum.XLSX_EXPORTING]:
+    [PaymentListBackgroundActionStatusEnum.XLSX_EXPORTING]:
       theme.hctPalette.gray,
-    [PaymentPlanBackgroundActionStatusEnum.XLSX_EXPORT_ERROR]:
+    [PaymentListBackgroundActionStatusEnum.XLSX_EXPORT_ERROR]:
       theme.palette.error.main,
-    [PaymentPlanBackgroundActionStatusEnum.XLSX_IMPORTING_ENTITLEMENTS]:
+    [PaymentListBackgroundActionStatusEnum.XLSX_IMPORTING_ENTITLEMENTS]:
       theme.hctPalette.gray,
-    [PaymentPlanBackgroundActionStatusEnum.XLSX_IMPORTING_RECONCILIATION]:
+    [PaymentListBackgroundActionStatusEnum.XLSX_IMPORTING_RECONCILIATION]:
       theme.hctPalette.gray,
-    [PaymentPlanBackgroundActionStatusEnum.XLSX_IMPORTING_FSP_EXTRA_FIELDS]:
+    [PaymentListBackgroundActionStatusEnum.XLSX_IMPORTING_FSP_EXTRA_FIELDS]:
       theme.hctPalette.gray,
-    [PaymentPlanBackgroundActionStatusEnum.XLSX_IMPORT_ERROR]:
+    [PaymentListBackgroundActionStatusEnum.XLSX_IMPORT_ERROR]:
       theme.palette.error.main,
-    [PaymentPlanBackgroundActionStatusEnum.APPLYING_CUSTOM_EXCHANGE_RATE]:
+    [PaymentListBackgroundActionStatusEnum.SEND_TO_PAYMENT_GATEWAY]:
       theme.hctPalette.gray,
-    [PaymentPlanBackgroundActionStatusEnum.APPLYING_CUSTOM_EXCHANGE_RATE_ERROR]:
+    [PaymentListBackgroundActionStatusEnum.SEND_TO_PAYMENT_GATEWAY_ERROR]:
       theme.palette.error.main,
-    [PaymentPlanBackgroundActionStatusEnum.SEND_TO_PAYMENT_GATEWAY]:
-      theme.hctPalette.gray,
-    [PaymentPlanBackgroundActionStatusEnum.SEND_TO_PAYMENT_GATEWAY_ERROR]:
-      theme.palette.error.main,
-    [PaymentPlanBackgroundActionStatusEnum.REBUILDING]: theme.hctPalette.gray,
-    [PaymentPlanBackgroundActionStatusEnum.REBUILD_ERROR]:
+    [PaymentListBackgroundActionStatusEnum.REBUILDING]: theme.hctPalette.gray,
+    [PaymentListBackgroundActionStatusEnum.REBUILD_ERROR]:
       theme.palette.error.main,
   };
   if (status in colorsMap) {
@@ -763,8 +761,8 @@ export function formatFigure(
   }).format(numValue);
 }
 
-export function paymentPlanStatusMapping(status): string {
-  return PAYMENT_PLAN_STATES[status];
+export function paymentListStatusMapping(status): string {
+  return PAYMENT_LIST_STATES[status];
 }
 
 export function stableSort(array, comparator) {
@@ -1221,112 +1219,10 @@ export function showApiErrorMessages(
   showMessage: (msg: string) => void,
   fallbackMsg: string = 'An error occurred',
 ): void {
-  // Helper to convert field names to readable labels and remove array indexes
-  function formatFieldLabel(field: string): string {
-    let cleaned = field.replace(/\[\d+\]/g, '');
-    cleaned = cleaned.split('.').pop();
-    if (_.snakeCase(cleaned) === 'beneficiary_group') return 'Payee Label';
-    let label = cleaned.replace(/_/g, ' ');
-    label = label.replace(/([a-z])([A-Z])/g, '$1 $2');
-    label = label
-      .split(' ')
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-      .join(' ');
-    return label.trim();
-  }
-
-  // Collect errors per field
-  function collectErrors(
-    obj: unknown,
-    path: string = '',
-    errors: Record<string, string[]> = {},
-  ) {
-    if (Array.isArray(obj)) {
-      obj.forEach((item) => {
-        collectErrors(item, path, errors);
-      });
-    } else if (obj && typeof obj === 'object') {
-      Object.entries(obj).forEach(([key, value]) => {
-        const newPath = path ? `${path}.${key}` : key;
-        collectErrors(value, newPath, errors);
-      });
-    } else if (typeof obj === 'string') {
-      const label = path ? formatFieldLabel(path) : '';
-      if (!errors[label]) errors[label] = [];
-      errors[label].push(obj);
-    }
-    return errors;
-  }
-
-  const messages: string[] = [];
-
-  // Helper to show message or fallback if empty
-  function showOrFallback(msg: string) {
-    const out = (msg || '').toString().trim();
-    if (out) showMessage(out);
-    else showMessage(fallbackMsg);
-  }
-
-  // Handle plain array of strings (e.g. ["msg1", "msg2"])
-  if (Array.isArray(error) && error.every((item) => typeof item === 'string')) {
-    showOrFallback(error.join('  \n'));
-    return;
-  }
-
-  // Handle array of errors in error.body
-  if (error && typeof error === 'object' && Array.isArray(error.body)) {
-    // If error.body is a plain array of strings
-    if (error.body.every((item) => typeof item === 'string')) {
-      showOrFallback(error.body.join('  \n'));
-      return;
-    }
-    const errors = collectErrors(error.body);
-    Object.entries(errors).forEach(([label, msgs]) => {
-      msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
-      });
-    });
-    showOrFallback(messages.join('  \n'));
-    return;
-  }
-  // Handle string error in error.body
-  if (error && typeof error === 'object' && typeof error.body === 'string') {
-    showOrFallback(error.body);
-    return;
-  }
-  // Handle object of arrays/objects in error.body (field errors)
-  if (
-    error &&
-    typeof error === 'object' &&
-    typeof error.body === 'object' &&
-    error.body !== null
-  ) {
-    const errors = collectErrors(error.body);
-    Object.entries(errors).forEach(([label, msgs]) => {
-      msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
-      });
-    });
-    showOrFallback(messages.join('  \n'));
-    return;
-  }
-  // Handle top-level object of arrays (field errors)
-  if (error && typeof error === 'object' && error !== null) {
-    const errors = collectErrors(error);
-    Object.entries(errors).forEach(([label, msgs]) => {
-      msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
-      });
-    });
-    showOrFallback(messages.join('  \n'));
-    return;
-  }
-  // Handle string error in error.message
-  if (error && typeof error === 'object' && typeof error.message === 'string') {
-    showOrFallback(error.message);
-    return;
-  }
-  showOrFallback(fallbackMsg);
+  const message = (getApiErrorMessages(error, fallbackMsg) || '')
+    .toString()
+    .trim();
+  showMessage(message || fallbackMsg);
 }
 
 export function getApiErrorMessages(
@@ -1336,6 +1232,7 @@ export function getApiErrorMessages(
   function formatFieldLabel(field: string): string {
     let cleaned = field.replace(/\[\d+\]/g, '');
     cleaned = cleaned.split('.').pop();
+    if (cleaned === 'detail') return '';
     if (_.snakeCase(cleaned) === 'beneficiary_group') return 'Payee Label';
     let label = cleaned.replace(/_/g, ' ');
     label = label.replace(/([a-z])([A-Z])/g, '$1 $2');
@@ -1381,7 +1278,7 @@ export function getApiErrorMessages(
     const errors = collectErrors(error.body);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     return messages.join('  \n');
@@ -1398,7 +1295,7 @@ export function getApiErrorMessages(
     const errors = collectErrors(error.body);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     return messages.join('  \n');
@@ -1407,7 +1304,7 @@ export function getApiErrorMessages(
     const errors = collectErrors(error);
     Object.entries(errors).forEach(([label, msgs]) => {
       msgs.forEach((msg) => {
-        messages.push(`${label}: ${msg}`);
+        messages.push(label ? `${label}: ${msg}` : msg);
       });
     });
     return messages.join('  \n');

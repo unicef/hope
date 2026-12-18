@@ -5,7 +5,7 @@ from extras.test_utils.factories import (
     HouseholdFactory,
     IndividualFactory,
     IndividualRoleInHouseholdFactory,
-    PaymentPlanFactory,
+    PaymentListFactory,
     ProgramFactory,
     TargetingCriteriaRuleFactory,
     TargetingCriteriaRuleFilterFactory,
@@ -151,20 +151,20 @@ def open_ticket_in_one_household_and_closed_ticket_in_another(
 
 
 @pytest.fixture
-def payment_plan_with_flag_and_rule_matching_both_households(program):
-    payment_plan = PaymentPlanFactory(
+def payment_list_with_flag_and_rule_matching_both_households(program):
+    payment_list = PaymentListFactory(
         program_cycle=program.cycles.first(),
         business_area=program.business_area,
         flag_exclude_if_active_adjudication_ticket=True,
     )
-    rule = TargetingCriteriaRuleFactory(payment_plan=payment_plan)
+    rule = TargetingCriteriaRuleFactory(payment_list=payment_list)
     TargetingCriteriaRuleFilterFactory(
         targeting_criteria_rule=rule,
         field_name="size",
         comparison_method="RANGE",
         arguments=[1, 10],
     )
-    return payment_plan
+    return payment_list
 
 
 @pytest.fixture
@@ -281,11 +281,11 @@ def test_open_ticket_in_one_household_and_closed_ticket_in_another_excludes_only
 
 @pytest.mark.usefixtures("member_duplicate_in_closed_and_open_ticket")
 def test_household_list_excludes_household_with_closed_and_open_ticket(
-    payment_plan_with_flag_and_rule_matching_both_households, unrelated_household, django_assert_num_queries
+    payment_list_with_flag_and_rule_matching_both_households, unrelated_household, django_assert_num_queries
 ):
     with django_assert_num_queries(4):
         household_ids = set(
-            payment_plan_with_flag_and_rule_matching_both_households.household_list.values_list("id", flat=True)
+            payment_list_with_flag_and_rule_matching_both_households.household_list.values_list("id", flat=True)
         )
 
     assert household_ids == {unrelated_household.id}

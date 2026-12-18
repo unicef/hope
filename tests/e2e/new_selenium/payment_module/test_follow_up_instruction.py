@@ -9,7 +9,7 @@ from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.payment.xlsx.xlsx_follow_up_instruction_delivery_export_service import (
     XlsxFollowUpInstructionDeliveryExportService,
 )
-from hope.models import BusinessArea, FollowUpInstruction, PaymentPlanGroup, Program
+from hope.models import BusinessArea, FollowUpInstruction, PaymentPlan, Program
 
 pytestmark = pytest.mark.django_db()
 
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.django_db()
 def _select_autocomplete_option(browser: HopeTestBrowser, label: str) -> None:
     # Append with send_keys; browser.type() clears the field first, which on a
     # MUI multi-autocomplete backspaces away an already-selected chip.
-    browser.find_element('input[aria-label="Payment Plan Groups"]').send_keys(label)
+    browser.find_element('input[aria-label="Payment Plans"]').send_keys(label)
     browser.wait_for_element_clickable('li[role="option"]').click()
 
 
@@ -61,7 +61,7 @@ def test_follow_up_instruction_full_flow(
     login: HopeTestBrowser,
     business_area: BusinessArea,
     fi_program: Program,
-    fi_source_plans: tuple[PaymentPlanGroup, PaymentPlanGroup],
+    fi_source_plans: tuple[PaymentPlan, PaymentPlan],
     tmp_path: Path,
 ) -> None:
     group_one, group_two = fi_source_plans
@@ -71,7 +71,7 @@ def test_follow_up_instruction_full_flow(
     login.open(f"{base_url}/payment-module/follow-up-instructions")
     login.assert_exact_text("Follow-up Instructions", 'h5[data-cy="page-header-title"]')
     login.wait_for_element_clickable('[data-cy="button-create-follow-up-instruction"]').click()
-    login.wait_for_element_visible('input[aria-label="Payment Plan Groups"]')
+    login.wait_for_element_visible('input[aria-label="Payment Plans"]')
     _select_autocomplete_option(login, group_one.unicef_id or group_one.name)
     _select_autocomplete_option(login, group_two.unicef_id or group_two.name)
     _fill_date(login, "dispersionStartDate", "2027-01-01")
@@ -91,7 +91,7 @@ def test_follow_up_instruction_full_flow(
             "Total Delivered": "USD 0.00 (USD 0.00)",
             "Total Undelivered": "USD 280.00 (USD 280.00)",
             "Households": "3",
-            "Payment Plans": "2",
+            "Payment Lists": "2",
         },
     )
     # Both child plans are Open with correct per-plan entitlements
@@ -212,13 +212,50 @@ def test_follow_up_instruction_full_flow(
     assert_labels(login, {"Total Delivered": "USD 280.00 (USD 280.00)", "Total Undelivered": "USD 0.00 (USD 0.00)"})
     login.wait_for_element_visible('[data-cy="button-reconciliation-export"]')
     login.wait_for_element_visible('[data-cy="button-reconciliation-import"]')
-    login.wait_for_element_visible('[data-cy="button-close"]')
+    login.wait_for_element_visible('[data-cy="button-set-ready-for-closure"]')
+    login.assert_element_absent('[data-cy="button-close"]')
     login.assert_element_absent('[data-cy="button-mark-as-released"]')
+
+    # --- Ready for closure, send back, ready again ---
+    login.click('[data-cy="button-set-ready-for-closure"]')
+    login.assert_exact_text("Follow-up Instruction set ready for closure", 'div[data-cy="snackbar"]')
+    login.assert_exact_text("READY FOR CLOSURE", 'td[data-cy="plan-status-0"]')
+    login.wait_for_element_visible('[data-cy="button-close"]')
+    login.click('[data-cy="button-send-back"]')
+    login.assert_exact_text("Follow-up Instruction sent back", 'div[data-cy="snackbar"]')
+    login.assert_exact_text("FINISHED", 'td[data-cy="plan-status-0"]')
+    login.assert_element_absent('[data-cy="button-close"]')
+    login.click('[data-cy="button-set-ready-for-closure"]')
+    login.assert_exact_text("READY FOR CLOSURE", 'td[data-cy="plan-status-1"]')
 
     # --- Close ---
     login.click('[data-cy="button-close"]')
+    login.type('textarea[name="comment"]', "Paid out, no verification")
+    login.click('[data-cy="button-close-confirm"]')
     login.assert_exact_text("Follow-up Instruction closed", 'div[data-cy="snackbar"]')
     login.assert_exact_text("CLOSED", 'div[data-cy="instruction-status"]')
     login.assert_element_absent('[data-cy="button-close"]')
     login.assert_element_absent('[data-cy="button-reconciliation-export"]')
     login.assert_element_absent('[data-cy="button-reconciliation-import"]')
+
+
+def test_upload_supporting_document_to_follow_up_instruction(
+    login: HopeTestBrowser,
+    business_area: BusinessArea,
+    fi_program: Program,
+    fi_instruction: FollowUpInstruction,
+) -> None:
+    login.open(
+        f"/{business_area.slug}/programs/{fi_program.code}/payment-module/follow-up-instructions/{fi_instruction.id}"
+    )
+    login.assert_exact_text("No documents uploaded", 'div[data-cy="supporting-documents-empty"]')
+
+    login.wait_for_element_clickable('button[data-cy="upload-file-button"]').click()
+    login.choose_file('[data-cy="file-input"]', f"{pytest.SELENIUM_PATH}/helpers/document_example.png")
+    login.type('div[data-cy="title-input"] input', "Instruction contract")
+    login.click('button[data-cy="button-import-submit"]')
+    login.assert_exact_text("File uploaded successfully", 'div[data-cy="snackbar"]')
+    login.wait_for_element_clickable('button[data-cy="expand-button"]').click()
+
+    login.assert_exact_text("Instruction contract", 'div[data-cy="document-item"] [data-cy="document-title"]')
+    assert list(fi_instruction.documents.values_list("title", flat=True)) == ["Instruction contract"]

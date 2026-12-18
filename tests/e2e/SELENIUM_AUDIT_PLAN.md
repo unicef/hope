@@ -115,7 +115,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   without a selector.
 - API errors in the snackbar read `"<Field>: <message>"`, so the exact assert includes the field prefix.
 - Loops moved out of tests: `type_slowly` (the description textarea drops characters when the text is sent at once)
-  and `select_chip_options` in `program_details/conftest.py`.
+  and `select_chip_options`, now methods of `HopeTestBrowser` in `extras/test_utils/selenium.py`.
 - `program_with_purpose` passes `payment_plan_purposes=[ba_purpose]` to `ProgramFactory`: without it the factory adds a
   random purpose, which the old substring assert hid.
 - Helpers checked and kept: `fill_programme_create_required_fields` branches on its `fill_dates` argument, not on

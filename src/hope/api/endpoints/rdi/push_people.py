@@ -18,11 +18,11 @@ from hope.api.endpoints.rdi.common import (
 from hope.api.endpoints.rdi.cw_ids import duplicated_cw_ids, existing_cw_ids
 from hope.api.endpoints.rdi.lax import AccountLaxSerializer, DocumentSerializerLax
 from hope.api.endpoints.rdi.mixin import AccountMixin, DocumentMixin
-from hope.api.endpoints.rdi.stored_images import (
-    STORED_IMAGE_DIRECTORY_CONTEXT_KEY,
+from hope.api.endpoints.rdi.stored_files import (
+    STORED_FILE_DIRECTORY_CONTEXT_KEY,
     ImageFlexFieldsValidationMixin,
     StoredImageField,
-    get_stored_image_directory,
+    get_stored_file_directory,
 )
 from hope.api.endpoints.rdi.upload import BirthDateValidator
 from hope.api.utils import CurrencySlugRelatedField, OnUnchangedCode
@@ -40,10 +40,12 @@ from hope.apps.household.const import (
 )
 from hope.apps.periodic_data_update.utils import populate_pdu_with_null_values
 from hope.models import (
+    AccountAttachment,
     Area,
     Country,
     FlexibleAttribute,
     Grant,
+    PendingAccount,
     PendingHousehold,
     PendingIndividual,
     RegistrationDataImport,
@@ -168,6 +170,16 @@ class PushPeopleSerializer(ImageFlexFieldsValidationMixin, serializers.ModelSeri
 
 
 class PeopleUploadMixin(DocumentMixin, AccountMixin):
+    @staticmethod
+    def save_account(member: PendingIndividual, doc: dict) -> PendingAccount:
+        """Create the account and its attachments, whose ``file`` is a validated name of a file in the storage."""
+        attachments = doc.pop("attachments", [])
+        account = PendingAccount.objects.create(individual=member, **doc)
+        AccountAttachment.objects.bulk_create(
+            AccountAttachment(account=account, file=item["file"], title=item["title"]) for item in attachments
+        )
+        return account
+
     def save_people(self, rdi: RegistrationDataImport, people_data: list[dict]) -> list[int]:
         people_ids = []
         for person_data in people_data:
@@ -288,7 +300,7 @@ class PushPeopleToRDIView(HOPEAPIBusinessAreaView, PeopleUploadMixin, HOPEAPIVie
             context={
                 "business_area": self.selected_business_area,
                 "get_image_flex_fields": lambda: self.image_flex_field_names,
-                STORED_IMAGE_DIRECTORY_CONTEXT_KEY: get_stored_image_directory(
+                STORED_FILE_DIRECTORY_CONTEXT_KEY: get_stored_file_directory(
                     self.selected_business_area.slug, self.selected_rdi.program.code
                 ),
             },
