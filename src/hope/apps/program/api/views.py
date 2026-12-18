@@ -166,7 +166,7 @@ class ProgramViewSet(
             raise ValidationError("Program is already active.")
 
         program.status = Program.ACTIVE
-        program.save(update_fields=["status"])
+        program.save(update_fields=["status", "finished_at"])
 
         log_create(
             Program.ACTIVITY_LOG_MAPPING,
@@ -205,7 +205,7 @@ class ProgramViewSet(
             raise ValidationError("Cannot finish programme without end date.")
 
         program.status = Program.FINISHED
-        program.save(update_fields=["status"])
+        program.save(update_fields=["status", "finished_at"])
 
         log_create(
             Program.ACTIVITY_LOG_MAPPING,

@@ -108,4 +108,9 @@ TASKS_SCHEDULES = {
         "schedule": crontab(minute=0, hour=0),
         "options": periodic_queue_options(),
     },
+    "close_tickets_of_finished_programs_async_task": {
+        "task": "hope.apps.grievance.celery_tasks.close_tickets_of_finished_programs_async_task",
+        "schedule": crontab(minute=0, hour=3, day_of_week=0),
+        "options": periodic_queue_options(),
+    },
 }

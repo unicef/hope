@@ -9,6 +9,7 @@ from elasticsearch.exceptions import ConnectionError as ElasticsearchConnectionE
 
 from hope.apps.core.celery import app
 from hope.apps.core.timezones import latest_local_schedule_time
+from hope.apps.grievance.services.auto_close_service import close_tickets_of_finished_programs
 from hope.apps.grievance.services.my_tasks_service import MyTasksNotificationService
 from hope.apps.grievance.services.notification_schedule import get_grievance_notification_hour
 from hope.apps.utils.sentry import set_sentry_business_area_tag
@@ -138,3 +139,19 @@ def my_tasks_notification_async_task() -> None:
                 group_key="grievance",
                 description=f"Send the {notification_date} My Tasks emails for {business_area.name} in {timezone_name}",
             )
+
+
+def close_tickets_of_finished_programs_async_task_action(job: PeriodicAsyncJob) -> None:
+    closed_count = close_tickets_of_finished_programs()
+    logger.info(f"Closed {closed_count} ticket(s) of programmes finished more than 6 months ago")
+
+
+@app.task()
+def close_tickets_of_finished_programs_async_task() -> None:
+    PeriodicAsyncJob.queue_task(
+        job_name=close_tickets_of_finished_programs_async_task.__name__,
+        action="hope.apps.grievance.celery_tasks.close_tickets_of_finished_programs_async_task_action",
+        config={},
+        group_key="grievance",
+        description="Close tickets of programmes finished more than 6 months ago",
+    )

@@ -46,6 +46,13 @@ def program(afghanistan: BusinessArea) -> Program:
 
 
 @pytest.fixture
+def finished_program(program: Program) -> Program:
+    program.status = Program.FINISHED
+    program.save()
+    return program
+
+
+@pytest.fixture
 def activate_url(afghanistan: BusinessArea, program: Program) -> str:
     return reverse(
         "api:programs:programs-activate",
@@ -157,3 +164,25 @@ def test_activate_program_status_finished(
 
     program.refresh_from_db()
     assert program.status == Program.ACTIVE
+
+
+def test_activate_finished_program_clears_finished_at(
+    authenticated_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    finished_program: Program,
+    activate_url: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user,
+        [Permissions.PROGRAMME_ACTIVATE],
+        afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = authenticated_client.post(activate_url)
+
+    assert response.status_code == status.HTTP_200_OK
+    finished_program.refresh_from_db()
+    assert finished_program.finished_at is None
