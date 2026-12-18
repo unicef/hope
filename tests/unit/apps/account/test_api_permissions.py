@@ -3,6 +3,7 @@
 from typing import Any
 from unittest.mock import patch
 
+from django.contrib.auth.models import AnonymousUser
 import pytest
 from rest_framework.exceptions import PermissionDenied
 
@@ -73,3 +74,9 @@ def test_permission_allowed(
 
     assert result is True
     assert mock_check_permissions.called
+
+
+def test_anonymous_user_is_refused_without_permission_denied(dummy_view_single_permission: DummyView):
+    result = BaseRestPermission().has_permission(DummyRequest(AnonymousUser()), dummy_view_single_permission)
+
+    assert result is False

@@ -156,3 +156,8 @@ class CsrfExemptSessionAuthentication(SessionAuthentication):
     # Looks unused, but DRF calls it on every session-authenticated request; this override skips the CSRF check.
     def enforce_csrf(self, request: HttpRequest) -> None:
         return
+
+    # A WWW-Authenticate value makes DRF answer unauthenticated requests with 401 instead of 403,
+    # so the frontend can tell an expired session (-> login page) from a missing permission.
+    def authenticate_header(self, request: HttpRequest) -> str:
+        return "Session"

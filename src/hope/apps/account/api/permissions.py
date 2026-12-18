@@ -11,6 +11,9 @@ class BaseRestPermission(BasePermission):
 
     def has_permission(self, request: Request, view: APIView) -> bool:
         user = request.user
+        # Returning False (not raising) lets DRF turn this into NotAuthenticated, a 401 the frontend sends to login.
+        if not user.is_authenticated:
+            return False
         permissions = view.get_permissions_for_action()
         kwargs = {
             "business_area": request.parser_context.get("kwargs", {}).get("business_area_slug"),
