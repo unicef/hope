@@ -78,6 +78,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 7 | `payment_module` part B: `test_payment_plan_group.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_plan.py`, `conftest.py` | 26 | | ⬜ |
 | 8 | `targeting` | 66 | | ⬜ |
 | 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
+| 10 | shared helpers (`assert_labels`, `label`, `open_from_menu`) → `extras/test_utils` | | | ⬜ |
 
 ## Notes per module
 
@@ -183,3 +184,10 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 - `ticket.save` at `test_needs_adjudication_management.py:231`: move it into a fixture. If the change made while the
   operator is deciding *is* the scenario, keep it and explain why in the PR description.
 - Check the helper loops in `test_my_tasks.py`, `test_feedback.py` and `test_ticket_details.py`.
+
+### PR 10: shared helpers
+- Raised in review of PR #6655. `assert_labels`, `label` and `open_from_menu` live in
+  `programme_population/conftest.py` and are imported by `people`, `program_details`, `payment_module` and
+  `payment_verification`. `docs/guide-dev/testing.md` says utils belong in `extras/test_utils`: move them to
+  `HopeTestBrowser` / `extras/test_utils/selenium.py`.
+- Drop the duplicate `assert_labels` in `grievance/test_ticket_details.py` (after PR 9).

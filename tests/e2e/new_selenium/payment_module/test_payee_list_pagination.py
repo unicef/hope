@@ -7,6 +7,8 @@ from .conftest import payment_list_url
 
 pytestmark = pytest.mark.django_db()
 
+TABLE = 'div[data-cy="eligible-payments-table"]'
+
 # Regression test for PR #6064 -- https://github.com/unicef/hope/pull/6064
 # "Hotfix // Payments ordering by created_at". The Payment Plan Payee List rendered blank
 
@@ -19,13 +21,15 @@ def test_payee_list_second_page_is_not_blank(
     login.open(payment_list_url(payment_list))
 
     # Payee List loaded; the newest payment is shown first on page 1.
-    login.assert_exact_text("Payee List", 'div[data-cy="eligible-payments-table"] h6[data-cy="table-title"]')
-    login.assert_exact_text(page_one_unicef_id, 'tr[data-cy^="payment-row-"]:first-child td[data-cy="payment-id-cell"]')
+    login.assert_exact_text("Payee List", f'{TABLE} h6[data-cy="table-title"]')
+    login.assert_exact_text(
+        page_one_unicef_id, f'{TABLE} tr[data-cy^="payment-row-"]:first-child td[data-cy="payment-id-cell"]'
+    )
 
-    login.wait_for_element_clickable('[data-cy="table-pagination"] button[aria-label="next page"]').click()
+    login.wait_for_element_clickable(f'{TABLE} [data-cy="table-pagination"] button[aria-label="next page"]').click()
 
     # Regression: page 2 must render the oldest payment last, not a blank list (PR #6064).
-    login.assert_exact_text(page_two_unicef_id, 'tr[data-cy^="payment-row-"]:last-child td[data-cy="payment-id-cell"]')
     login.assert_exact_text(
-        "Rows per page:\n10\n11–12 of 12", 'div[data-cy="eligible-payments-table"] div[data-cy="table-pagination"]'
+        page_two_unicef_id, f'{TABLE} tr[data-cy^="payment-row-"]:last-child td[data-cy="payment-id-cell"]'
     )
+    login.assert_exact_text("Rows per page:\n10\n11–12 of 12", f'{TABLE} div[data-cy="table-pagination"]')
