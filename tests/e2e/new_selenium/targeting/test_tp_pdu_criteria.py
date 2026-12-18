@@ -9,9 +9,7 @@ from hope.models import BusinessArea, Individual, PaymentPlan, User
 
 from .conftest import (
     CREATE_PERMISSIONS,
-    CRITERIA,
     HOUSEHOLD_BLOCK,
-    HOUSEHOLDS_COUNT,
     INDIVIDUAL_BLOCK,
     accept_missing_fsp_warning,
     choose_criteria_field,
@@ -23,8 +21,6 @@ from .conftest import (
 
 pytestmark = pytest.mark.django_db()
 
-HOUSEHOLD_ROWS = '[data-cy="target-population-household-row"]'
-PEOPLE_ROWS = '[data-cy="target-population-people-row"]'
 TP_NAME = "PDU criteria"
 
 
@@ -132,13 +128,13 @@ def test_pdu_rule_targets_matching_household(
         browser.login(username="noperm_user")
         open_new_tp_form(browser, targeting_group, TP_NAME)
         add_pdu_rule(browser, label, round_number, fill_value)
-        browser.assert_exact_text(expected_criteria, CRITERIA)
+        browser.assert_exact_text(expected_criteria, 'div[data-cy="criteria-container"]')
         tp = save_new_tp(browser, TP_NAME)
 
-        browser.wait_for_text(household_id, HOUSEHOLD_ROWS)
-        browser.assert_exact_text(expected_criteria, CRITERIA)
-        browser.assert_exact_text("1", HOUSEHOLDS_COUNT)
-        assert len(browser.find_elements(HOUSEHOLD_ROWS)) == 1
+        browser.assert_exact_text(household_id, 'tr[data-cy="target-population-household-row"] td:nth-child(1)')
+        browser.assert_exact_text(expected_criteria, 'div[data-cy="criteria-container"]')
+        browser.assert_exact_text("1", '[data-cy="total-number-of-households-count"]')
+        assert len(browser.find_elements('tr[data-cy="target-population-household-row"]')) == 1
         assert targeted_household_ids(tp) == {household_id}
 
 
@@ -184,20 +180,20 @@ def test_edit_pdu_rule_retargets(
         open_new_tp_form(browser, targeting_group, TP_NAME)
         add_pdu_rule(browser, label, round_number, fill_value)
         tp = save_new_tp(browser, TP_NAME)
-        browser.wait_for_exact_text("1", HOUSEHOLDS_COUNT)
+        browser.wait_for_exact_text("1", '[data-cy="total-number-of-households-count"]')
 
         browser.click('a[data-cy="button-edit"]')
-        browser.click(f'{CRITERIA} button[data-cy="button-edit"]')
+        browser.click('div[data-cy="criteria-container"] button[data-cy="button-edit"]')
         change_value(browser)
         save_criteria_dialog(browser)
         accept_missing_fsp_warning(browser)
-        browser.assert_exact_text(expected_criteria, CRITERIA)
+        browser.assert_exact_text(expected_criteria, 'div[data-cy="criteria-container"]')
         browser.click('button[data-cy="button-save"]')
 
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        browser.wait_for_exact_text(str(len(household_ids)), HOUSEHOLDS_COUNT, timeout=20)
-        browser.assert_exact_text(expected_criteria, CRITERIA)
-        assert len(browser.find_elements(HOUSEHOLD_ROWS)) == len(household_ids)
+        browser.wait_for_exact_text(str(len(household_ids)), '[data-cy="total-number-of-households-count"]', timeout=20)
+        browser.assert_exact_text(expected_criteria, 'div[data-cy="criteria-container"]')
+        assert len(browser.find_elements('tr[data-cy="target-population-household-row"]')) == len(household_ids)
         assert targeted_household_ids(tp) == household_ids
 
 
@@ -214,7 +210,7 @@ def test_people_pdu_rule_targets_matching_person(
         browser.login(username="noperm_user")
         open_new_tp_form(browser, social_targeting_group, TP_NAME)
         browser.click('[data-cy="button-target-population-add-criteria"]')
-        browser.assert_text("ADD PEOPLE RULE", '[role="dialog"] button[data-cy="button-household-rule"]')
+        browser.assert_exact_text("ADD PEOPLE RULE", '[role="dialog"] button[data-cy="button-household-rule"]')
         browser.click('[role="dialog"] button[data-cy="button-household-rule"]')
         choose_criteria_field(browser, HOUSEHOLD_BLOCK.format(0), "Test String Attribute SW")
         browser.click('div[data-cy="select-householdsFiltersBlocks[0].roundNumber"]')
@@ -222,11 +218,11 @@ def test_people_pdu_rule_targets_matching_person(
         browser.type('input[data-cy="input-householdsFiltersBlocks[0].value"]', "Text")
         save_criteria_dialog(browser)
         accept_missing_fsp_warning(browser)
-        browser.assert_exact_text(expected_criteria, CRITERIA)
+        browser.assert_exact_text(expected_criteria, 'div[data-cy="criteria-container"]')
         tp = save_new_tp(browser, TP_NAME)
 
-        browser.wait_for_text(person.unicef_id, PEOPLE_ROWS)
-        browser.assert_exact_text(expected_criteria, CRITERIA)
+        browser.assert_exact_text(person.unicef_id, 'tr[data-cy="target-population-people-row"] td:nth-child(1)')
+        browser.assert_exact_text(expected_criteria, 'div[data-cy="criteria-container"]')
         browser.assert_exact_text("1", 'div[data-cy="label-Total Number of People"]')
-        assert len(browser.find_elements(PEOPLE_ROWS)) == 1
+        assert len(browser.find_elements('tr[data-cy="target-population-people-row"]')) == 1
         assert targeted_household_ids(tp) == {person.household.unicef_id}
