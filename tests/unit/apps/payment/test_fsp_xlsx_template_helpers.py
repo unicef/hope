@@ -11,8 +11,6 @@ def make_empty_context():
     def _factory(**overrides):
         defaults = {
             "household_data": {},
-            "primary_collector": {},
-            "alternate_collector": {},
             "collector_data": {},
             "admin_areas_dict": {},
             "countries_dict": {},

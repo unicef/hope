@@ -16,39 +16,39 @@ def open_verification_list(browser: HopeTestBrowser) -> None:
     browser.assert_exact_text("Payment Verification", 'h5[data-cy="page-header-title"]')
 
 
-def test_verification_list_shows_payment_plan(
+def test_verification_list_shows_payment_list(
     login: HopeTestBrowser,
     manual_verification: PaymentVerification,
 ) -> None:
-    payment_plan = manual_verification.payment.parent
+    payment_list = manual_verification.payment.parent
 
     open_verification_list(login)
 
-    login.assert_exact_text("List of Payment Plans", 'h6[data-cy="table-title"]')
+    login.assert_exact_text("List of Payment Lists", 'h6[data-cy="table-title"]')
     login.assert_exact_text(
-        "Payment Plan ID\nVerification Status\nTotal Amount\nPayment Disbursement Dates\nProgramme Cycle Title\n"
+        "Payment List ID\nVerification Status\nTotal Amount\nPayment Disbursement Dates\nProgramme Cycle Title\n"
         "Last Modified Date",
         "thead tr",
     )
-    login.assert_exact_text(payment_plan.unicef_id, 'tr[data-cy="cash-plan-table-row"] td:nth-child(1)')
+    login.assert_exact_text(payment_list.unicef_id, 'tr[data-cy="cash-plan-table-row"] td:nth-child(1)')
     login.assert_exact_text("PENDING", 'tr[data-cy="cash-plan-table-row"] div[data-cy="status-container"]')
-    login.assert_exact_text(payment_plan.program_cycle.title, 'td[data-cy="cycle-title"]')
+    login.assert_exact_text(payment_list.program_cycle.title, 'td[data-cy="cycle-title"]')
     login.assert_exact_text("Rows per page:\n5\n1–1 of 1", 'div[data-cy="table-pagination"]')
 
 
-def test_verification_details_shows_payment_plan_and_verification_plan(
+def test_verification_details_shows_payment_list_and_verification_plan(
     login: HopeTestBrowser,
     manual_verification: PaymentVerification,
 ) -> None:
     verification_plan = manual_verification.payment_verification_plan
-    payment_plan = verification_plan.payment_plan
+    payment_list = verification_plan.payment_list
 
     open_verification_list(login)
     login.click('tr[data-cy="cash-plan-table-row"]')
 
-    login.assert_exact_text(f"Payment Plan {payment_plan.unicef_id}", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text(f"Payment List {payment_list.unicef_id}", 'h5[data-cy="page-header-title"]')
     login.assert_exact_text("CREATE VERIFICATION PLAN", 'button[data-cy="button-new-plan"]')
-    login.assert_exact_text("Payment Plan Details", 'div[data-cy="div-payment-plan-details"] h6')
+    login.assert_exact_text("Payment List Details", 'div[data-cy="div-payment-list-details"] h6')
     login.assert_exact_text(
         "Reconciliation Summary", 'div[data-cy="grid-bank-reconciliation"] h6[data-cy="table-label"]'
     )

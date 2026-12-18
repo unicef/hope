@@ -110,7 +110,9 @@ def test_edit_programme_adds_new_purpose(
         browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
         browser.wait_for_text(SECOND_BA_PURPOSE_NAME, label("Payment Plan Purposes"))
-        browser.assert_exact_text(f"{BA_PURPOSE_NAME}\n{SECOND_BA_PURPOSE_NAME}", label("Payment Plan Purposes"))
+        # The backend doesn't order a programme's purposes, so compare them regardless of order.
+        purposes = browser.get_text(label("Payment Plan Purposes")).split("\n")
+        assert sorted(purposes) == [BA_PURPOSE_NAME, SECOND_BA_PURPOSE_NAME]
 
 
 def test_edit_programme_max_ten_purposes_enforced(
@@ -133,10 +135,8 @@ def test_edit_programme_max_ten_purposes_enforced(
         browser.wait_for_element_clickable('button[data-cy="button-edit-program"]').click()
         browser.wait_for_element_clickable('li[data-cy="menu-item-edit-details"]').click()
 
-        browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]')
-
         # All 10 purposes are already selected — the input is disabled and cannot be opened
-        browser.click('[data-cy="input-payment-plan-purposes"]')
+        browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]').click()
         browser.assert_element_absent('ul[role="listbox"]')
 
 

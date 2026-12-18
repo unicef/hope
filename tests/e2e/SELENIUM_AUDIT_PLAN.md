@@ -88,7 +88,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 4 | `generic_import`, `registration_data_import` | 20 | 0 | 🟡 in review |
 | 5 | `payment_verification` | 55 | 0 | 🟡 in review |
 | 6 | `payment_module` part A (all files except B) | 96 | 0 | 🟡 in review |
-| 7 | `payment_module` part B: `test_payment_plan_group.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_plan.py`, `conftest.py` | 26 | 0 | 🟡 in review |
+| 7 | `payment_module` part B: `test_payment_plan.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_list.py`, `conftest.py` | 26 | 0 | 🟡 in review |
 | 8 | `targeting` | 66 | | ⬜ |
 | 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
 
@@ -128,7 +128,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   without a selector.
 - API errors in the snackbar read `"<Field>: <message>"`, so the exact assert includes the field prefix.
 - Loops moved out of tests: `type_slowly` (the description textarea drops characters when the text is sent at once)
-  and `select_chip_options` in `program_details/conftest.py`.
+  and `select_chip_options`, now methods of `HopeTestBrowser` in `extras/test_utils/selenium.py`.
 - `program_with_purpose` passes `payment_plan_purposes=[ba_purpose]` to `ProgramFactory`: without it the factory adds a
   random purpose, which the old substring assert hid.
 - Helpers checked and kept: `fill_programme_create_required_fields` branches on its `fill_dates` argument, not on
@@ -181,29 +181,33 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 - The three copies of `_open_payment_plan` → `payment_plan_url` from `conftest.py`.
 
 ### PR 7: `payment_module` part B (done)
-- Added `data-cy` hooks: `payment-plan-group-row-<unicefId>` on the groups list rows, `batch-link-<exportTag>` on the
-  group's batch links, `delete-group-message` in the delete group dialog, `background-action-status` on the payment
-  plan header's background action status (the plan status already uses `status-container`), and
-  `top-up-fixed-label` / `top-up-custom-label` on the top-up amount labels. `BlackLink` now passes `data-cy` through
-  on router links; it used to drop it.
-- `.save()` in test bodies: closing the first plan between two reconciliation imports now goes through the UI
-  (Ready for closure → Close with a comment), like `test_close_payment_plan.py`. The busy group test is parametrized
-  over the two XLSX background statuses (`busy_group` takes an indirect param) instead of saving the second one mid-test.
+- Rebased onto the Payment Plan refactor (#6448): Payment Plan Groups are now Payment Plans and the old Payment Plans
+  are Payment Lists, so the files are `test_payment_plan.py` (was `test_payment_plan_group.py`),
+  `test_payment_plan_lifecycle.py` and `test_top_up_payment_list.py`. Tests the refactor dropped (batches, the
+  reactivate rebuild flow, payment plan delete, split disabled without permission) went with it.
+- Added `data-cy` hooks: `payment-plan-row-<unicefId>` on the payment plans list rows, `delete-group-message` in the
+  delete payment plan dialog, `payment-plan-header-name` on the payment plan page title (it also holds the id and
+  status), and `top-up-fixed-label` / `top-up-custom-label` on the top-up amount labels. `BlackLink`
+  now passes `data-cy` through on router links; it used to drop it.
+- `.save()` in test bodies: the busy payment plan test is parametrized over the two XLSX background statuses
+  (`busy_group` takes an indirect param) instead of saving the second one mid-test.
 - `_set_delivered_quantities` searched the XLSX for payment ids and branched on them. The
-  `mixed_reconciliation_file` fixture now returns the payment id and delivered quantity cell of every payment
-  (`ReconciliationFile`), and `_save_delivered_quantities` writes the given cells. The payment id cell is also part of
-  the exact import error text (`Coordinates: A2`).
+  `mixed_reconciliation_file` fixture now returns the delivered quantity cell of every payment
+  (`ReconciliationFile`), and `_save_delivered_quantities` writes the given cells.
 - `_create_source_plan` looked the delivery mechanism up with `objects.filter(...).first() or Factory(...)`. It is a
   `topup_delivery_mechanism` fixture now. The amount files go to `tmp_path` instead of `NamedTemporaryFile(delete=False)`.
-- Snackbars and form errors are exact (`snackbar`, `helper-text-dispersionStartDate`, `helper-text-fixedAmount`).
-  Exact asserts exposed texts the substring checks hid: the reactivate snackbar is `Payment Plan rebuild has started.
-  It will be reactivated when the rebuild finishes.`, and the empty payment plans table is
-  `No results\nTry adjusting your search or your filters to find what you are looking for.`
-- The linked payment plans modal has `table-cell-linked-payment-plan-id` on the header cell only, so the linked id is
+  The `CurrencyFactory` call in the edit test is a `pln_currency` fixture.
+- Snackbars, dialog texts and form errors are exact (`snackbar`, `delete-group-message`,
+  `helper-text-dispersionStartDate`, `helper-text-fixedAmount`). Selector constants in `test_payment_plan_lifecycle.py`
+  are inlined; the by-collector split assert compares one list instead of looping.
+- The linked payment lists modal has `table-cell-linked-payment-list-id` on the header cell only, so the linked id is
   read from `tbody td:nth-child(1)`.
 - Inlined `ENTITLEMENT_RULE_NAME`, `ENTITLEMENT_RULE_DEFINITION` (a script false positive: `result.value = ...` looks
-  like a selector) and `LIFECYCLE_PAYMENT_PLAN_NAME` in `conftest.py`. `PAYMENT_PLANS_PROGRAM_NAME` and
-  `TARGET_POPULATION_NAME` stay: they are data shared with `test_create_payment_plan.py` and `test_payment_plan_list.py`.
+  like a selector) and `LIFECYCLE_PAYMENT_LIST_NAME` in `conftest.py`. `PAYMENT_PLANS_PROGRAM_NAME` and
+  `TARGET_POPULATION_NAME` stay: they are data shared with `test_create_payment_list.py` and
+  `test_payment_list_details.py`.
+- Not audited yet: the files the refactor added (`test_create_payment_list.py`, `test_payment_list_details.py`,
+  `test_payment_list_lifecycle.py`), 30 findings.
 
 ### PR 8: `targeting`
 - Double lookups: `test_exclude_individual_ids_social_worker.py:137`, `test_target_population.py:180`.

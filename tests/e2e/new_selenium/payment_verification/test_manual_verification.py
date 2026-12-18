@@ -98,8 +98,8 @@ def test_manual_verification_sets_payment_status(
     status: str,
     received_amount: Decimal,
 ) -> None:
-    payment_plan = manual_verification.payment.parent
-    activate_plan(login, payment_plan)
+    payment_list = manual_verification.payment.parent
+    activate_plan(login, payment_list)
     open_payment(login, manual_verification)
 
     verify_payment(login, fill_form)
@@ -117,8 +117,8 @@ def test_grievance_ticket_for_partially_received_payment_updates_verification(
     login: HopeTestBrowser,
     manual_verification: PaymentVerification,
 ) -> None:
-    payment_plan = manual_verification.payment.parent
-    activate_plan(login, payment_plan)
+    payment_list = manual_verification.payment.parent
+    activate_plan(login, payment_list)
     open_payment(login, manual_verification)
     verify_payment(login, partial(mark_received, amount=DELIVERED_QUANTITY - 1))
     login.click('div[data-cy="arrow_back"]')
@@ -154,7 +154,7 @@ def test_grievance_ticket_for_partially_received_payment_updates_verification(
     # Closing the ticket is what sets the verification to RECEIVED.
     login.assert_exact_text("Closed", 'div[data-cy="label-Status"]', timeout=60)
 
-    login.open(verification_url(payment_plan))
+    login.open(verification_url(payment_list))
     login.assert_exact_text("RECEIVED", 'tr[role="checkbox"] div[data-cy="status-container"]')
     manual_verification.refresh_from_db()
     assert manual_verification.status == PaymentVerification.STATUS_RECEIVED

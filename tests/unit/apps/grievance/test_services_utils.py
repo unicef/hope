@@ -296,7 +296,10 @@ def test_validate_individual_for_need_adjudication(
 
     with pytest.raises(PermissionDenied) as error:
         validate_individual_for_need_adjudication(partner_other, individual_1, ticket_details)
-    assert str(error.value) == "Permission Denied: User does not have access to select individual"
+    assert (
+        str(error.value)
+        == f"Permission Denied: User does not have access to select individual {individual_1.unicef_id}"
+    )
 
     outsider_household = HouseholdFactory(
         business_area=business_area,
@@ -308,19 +311,13 @@ def test_validate_individual_for_need_adjudication(
 
     with pytest.raises(DRFValidationError) as error:
         validate_individual_for_need_adjudication(partner_unicef, outsider_individual, ticket_details)
-    assert (
-        f"The selected individual {outsider_individual.unicef_id} "
-        f"is not valid, must be one of those attached to the ticket" in str(error.value)
-    )
+    assert error.value.args[0] == f"Individual {outsider_individual.unicef_id} is not on this ticket."
 
     ticket_details.possible_duplicates.add(outsider_individual)
     outsider_individual.withdraw()
     with pytest.raises(DRFValidationError) as error:
         validate_individual_for_need_adjudication(partner_unicef, outsider_individual, ticket_details)
-    assert (
-        error.value.args[0]
-        == f"The selected individual {outsider_individual.unicef_id} is not valid, must be not withdrawn"
-    )
+    assert error.value.args[0] == f"Individual {outsider_individual.unicef_id} is withdrawn and cannot be marked."
 
     outsider_individual.unwithdraw()
     validate_individual_for_need_adjudication(partner_unicef, outsider_individual, ticket_details)

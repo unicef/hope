@@ -66,8 +66,8 @@ def reassign_roles_on_marking_as_duplicate_individual_service(
             continue
         if str(household_to_check.head_of_household.id) in duplicated_individuals_ids:
             raise ValidationError(
-                f"Role for head of household in household with unicef_id {household_to_check.unicef_id} "
-                f"was not reassigned, when individual ({individual.unicef_id}) was marked as duplicated"
+                f"Individual {household_to_check.head_of_household.unicef_id} is the head of household "
+                f"{household_to_check.unicef_id}. Choose a new head of household before marking them as duplicate."
             )
 
     # check if all households have primary role:
@@ -77,11 +77,11 @@ def reassign_roles_on_marking_as_duplicate_individual_service(
             continue
         primary_role = IndividualRoleInHousehold.objects.filter(household=household_id, role=ROLE_PRIMARY).first()
         if primary_role is None:
-            raise ValidationError(f"Household with id {household_id} was left without primary role")  # pragma: no cover
+            raise ValidationError(f"Household {household_to_check.unicef_id} has no primary collector.")
         if str(primary_role.individual.id) in duplicated_individuals_ids:
             raise ValidationError(
-                f"Primary role in household with unicef_id {primary_role.household.unicef_id} is still assigned to "
-                f"duplicated individual({primary_role.individual.unicef_id})"
+                f"Individual {primary_role.individual.unicef_id} is the primary collector of household "
+                f"{primary_role.household.unicef_id}. Choose a new primary collector before marking them as duplicate."
             )
 
 
@@ -92,12 +92,15 @@ def _validate_role_reassignment(
     individual_which_loses_role: Individual,
 ) -> None:
     if new_individual.program != individual_which_loses_role.program:
-        raise ValidationError("Cannot reassign role to individual from different program")
+        raise ValidationError("A role can only be reassigned to an individual from the same programme.")
     if str(individual_which_loses_role.id) not in duplicated_individuals_ids:
-        raise ValidationError(f"Individual ({individual_which_loses_role.unicef_id}) was not marked as duplicated")
+        raise ValidationError(
+            f"The role of individual {individual_which_loses_role.unicef_id} cannot be reassigned: "
+            "they are not marked as duplicate."
+        )
     if str(new_individual.id) in duplicated_individuals_ids:
         raise ValidationError(
-            f"Individual({new_individual.unicef_id}) which get role {role_name} was marked as duplicated"
+            f"Individual {new_individual.unicef_id} cannot be given a role because they are marked as duplicate."
         )
 
 
@@ -121,8 +124,8 @@ def _handle_collector_reassignment(
     ).first()
     if role is None:
         raise ValidationError(
-            f"Individual with unicef_id {individual_which_loses_role.unicef_id} does not have role {role_name} "
-            f"in household with unicef_id {household.unicef_id}"
+            f"Individual {individual_which_loses_role.unicef_id} is not the {role_name.lower()} collector "
+            f"of household {household.unicef_id}."
         )
     role.individual = new_individual
     return role, role_to_delete
