@@ -19,6 +19,10 @@ class ApprovalProcess(TimeStampedUUIDModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name="+", null=True, blank=True
     )
     sent_for_finance_release_date = models.DateTimeField(null=True, blank=True)
+    sent_for_closure_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name="+", null=True, blank=True
+    )
+    sent_for_closure_date = models.DateTimeField(null=True, blank=True)
     # Who moved the plan to each stage, as recorded at that moment
     sent_for_approval_by_name = models.CharField(max_length=301, blank=True, default="")
     sent_for_approval_by_job_title = models.CharField(max_length=255, blank=True, default="")
@@ -33,6 +37,11 @@ class ApprovalProcess(TimeStampedUUIDModel):
     sent_for_finance_release_by_name = models.CharField(max_length=301, blank=True, default="")
     sent_for_finance_release_by_job_title = models.CharField(max_length=255, blank=True, default="")
     sent_for_finance_release_by_job_title_source = models.CharField(
+        max_length=16, blank=True, default="", choices=JobTitleSource.choices
+    )
+    sent_for_closure_by_name = models.CharField(max_length=301, blank=True, default="")
+    sent_for_closure_by_job_title = models.CharField(max_length=255, blank=True, default="")
+    sent_for_closure_by_job_title_source = models.CharField(
         max_length=16, blank=True, default="", choices=JobTitleSource.choices
     )
     payment_list = models.ForeignKey(

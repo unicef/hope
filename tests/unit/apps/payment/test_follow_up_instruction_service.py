@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 import re
 from typing import Any
@@ -7,6 +7,7 @@ import uuid
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.backends.postgresql.psycopg_any import NumericRange
+from freezegun import freeze_time
 import pytest
 from rest_framework.exceptions import ValidationError
 
@@ -120,6 +121,18 @@ def aborted_follow_up_payment(user, cycle, business_area, currency, delivery_mec
         entitlement_quantity=Decimal("10.00"),
         entitlement_quantity_usd=Decimal("10.00"),
         status=Payment.STATUS_PENDING,
+    )
+
+
+@pytest.fixture
+def sent_for_closure_process(approval_instruction: FollowUpInstruction, approver: Any) -> ApprovalProcess:
+    return ApprovalProcessFactory(
+        follow_up_instruction=approval_instruction,
+        sent_for_closure_by=approver,
+        sent_for_closure_by_name="Jan Kowalski",
+        sent_for_closure_by_job_title="Programme Officer",
+        sent_for_closure_by_job_title_source="AD",
+        sent_for_closure_date=datetime(2030, 5, 6, 10, 30, tzinfo=UTC),
     )
 
 
@@ -1540,6 +1553,52 @@ def test_send_for_approval_stores_the_sender_name_and_ad_job_title_with_one_look
     assert approval_process.sent_for_approval_by_job_title == "Programme Officer"
     assert approval_process.sent_for_approval_by_job_title_source == "AD"
     assert mock_graph.return_value.get_user_data.call_count == 1
+
+
+@patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")
+@patch(
+    "hope.apps.payment.services.follow_up_instruction_service.send_follow_up_instruction_notification_emails_async_task"
+)
+def test_ready_for_closure_stores_the_sender_name_ad_job_title_and_date_with_one_lookup(
+    mock_notify: Any,
+    mock_graph: Any,
+    approver: Any,
+    approval_instruction: FollowUpInstruction,
+    instruction_approval_process: ApprovalProcess,
+    finished_children: list[PaymentList],
+) -> None:
+    mock_graph.return_value.get_user_data.return_value = {"jobTitle": "Programme Officer"}
+
+    with freeze_time("2030-05-06 10:30:00"):
+        FollowUpInstructionService(instruction=approval_instruction).ready_for_closure(approver)
+
+    instruction_approval_process.refresh_from_db()
+    assert instruction_approval_process.sent_for_closure_by == approver
+    assert instruction_approval_process.sent_for_closure_by_name == "Jan Kowalski"
+    assert instruction_approval_process.sent_for_closure_by_job_title == "Programme Officer"
+    assert instruction_approval_process.sent_for_closure_by_job_title_source == "AD"
+    assert instruction_approval_process.sent_for_closure_date == datetime(2030, 5, 6, 10, 30, tzinfo=UTC)
+    assert mock_graph.return_value.get_user_data.call_count == 1
+
+
+@patch(
+    "hope.apps.payment.services.follow_up_instruction_service.send_follow_up_instruction_notification_emails_async_task"
+)
+def test_send_back_to_finished_clears_the_closure_sender(
+    mock_notify: Any,
+    user: Any,
+    approval_instruction: FollowUpInstruction,
+    sent_for_closure_process: ApprovalProcess,
+    ready_for_closure_children: list[PaymentList],
+) -> None:
+    FollowUpInstructionService(instruction=approval_instruction).send_back_to_finished(user)
+
+    sent_for_closure_process.refresh_from_db()
+    assert sent_for_closure_process.sent_for_closure_by is None
+    assert sent_for_closure_process.sent_for_closure_by_name == ""
+    assert sent_for_closure_process.sent_for_closure_by_job_title == ""
+    assert sent_for_closure_process.sent_for_closure_by_job_title_source == ""
+    assert sent_for_closure_process.sent_for_closure_date is None
 
 
 @patch("hope.apps.account.actor_snapshot.MicrosoftGraphAPI")

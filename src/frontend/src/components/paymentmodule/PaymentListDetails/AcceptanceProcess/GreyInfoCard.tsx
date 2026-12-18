@@ -1,6 +1,7 @@
 import { Box } from '@mui/material';
 import styled from 'styled-components';
 import { UniversalMoment } from '@core/UniversalMoment';
+import { GreyInfoCardTitle } from './GreyInfoCardTitle';
 import { MessageDialog } from './MessageDialog';
 import type { ReactElement } from 'react';
 import type { ApprovalProcess } from '@restgenerated/models/ApprovalProcess';
@@ -8,12 +9,6 @@ import { responsiveValue } from 'src/responsive';
 
 const GreyText = styled.div`
   color: #9e9e9e;
-`;
-
-const GreyTitle = styled.div`
-  color: #7c8990;
-  text-transform: uppercase;
-  font-size: 12px;
 `;
 
 const IconPlaceholder = styled.div`
@@ -88,15 +83,7 @@ export function GreyInfoCard({
         flexDirection: 'column',
       }}
     >
-      <Box
-        sx={{
-          p: 3,
-        }}
-      >
-        <GreyTitle>
-          {topMessage} on <UniversalMoment>{topDate}</UniversalMoment>
-        </GreyTitle>
-      </Box>
+      <GreyInfoCardTitle message={topMessage} date={topDate} />
       <GreyBox
         sx={{
           display: 'flex',

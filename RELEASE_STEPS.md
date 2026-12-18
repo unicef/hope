@@ -5,6 +5,7 @@ Manual steps a deploy needs. Add yours as the first line under `## Unreleased`:
 Guide: https://unicef.github.io/hope/guide-dev/release-steps/
 
 ## Unreleased
+- **post-deploy** @nerjan #6660: Paste `backfill_closure_actors.py` from this PR into `manage.py shell_plus` on all environments, after payment migration 0096 has run. Call `backfill_sent_for_closure()` for a dry run, then `backfill_sent_for_closure(dry_run=False)` to save. Fills who sent old Payment Plans and Follow-Up Instructions for closure from the activity log. Safe to rerun.
 
 ## 4.25.0
 - **pre-deploy** @pkujawa #6503: Before the Payment Plan Groups release, run `check_payment_plan_groups_before_release` from this PR on production (optionally `--business-area <slug>`) and have country offices fix every group listed as blocking, since the payment migrations refuse to run while any remain; review the rest, which the migrations change. Read-only (duration not measured, safe to rerun).

@@ -146,6 +146,26 @@ def record_stage_reached(
         approval_process.save()
 
 
+def record_sent_for_closure(
+    approval_process: ApprovalProcess | None, user: "User", actor_snapshot: ActorSnapshot
+) -> None:
+    if approval_process is None:
+        return
+    approval_process.sent_for_closure_by = user
+    actor_snapshot.apply_to(approval_process, "sent_for_closure_by")
+    approval_process.sent_for_closure_date = timezone.now()
+    approval_process.save()
+
+
+def clear_sent_for_closure(approval_process: ApprovalProcess | None) -> None:
+    if approval_process is None:
+        return
+    approval_process.sent_for_closure_by = None
+    ActorSnapshot(name="", job_title="", job_title_source="").apply_to(approval_process, "sent_for_closure_by")
+    approval_process.sent_for_closure_date = None
+    approval_process.save()
+
+
 class PaymentListService:
     def __init__(self, payment_list: "PaymentList"):
         self.payment_list = payment_list

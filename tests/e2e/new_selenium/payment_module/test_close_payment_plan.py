@@ -1,11 +1,18 @@
 import pytest
 
+from extras.test_utils.factories.payment import ApprovalProcessFactory
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.models import PaymentPlan
 
 pytestmark = pytest.mark.django_db()
 
 STATUS = 'div[data-cy="group-status"]'
+
+
+@pytest.fixture
+def approved_finished_group(finished_group: PaymentPlan) -> PaymentPlan:
+    ApprovalProcessFactory(payment_plan=finished_group)
+    return finished_group
 
 
 def _open_group(browser: HopeTestBrowser, group: PaymentPlan) -> None:
@@ -60,3 +67,17 @@ def test_finance_closure_card_shows_closed_by(login: HopeTestBrowser, closed_gro
     _open_group(login, closed_group)
     login.assert_text("CLOSED", STATUS)
     login.assert_text("Test Selenium", 'div[data-cy="finance-closure-card"]')
+
+
+def test_set_ready_for_closure_shows_who_sent_the_group_for_closure(
+    login: HopeTestBrowser, approved_finished_group: PaymentPlan
+) -> None:
+    _open_group(login, approved_finished_group)
+    login.wait_for_element_visible('div[data-cy="acceptance-process"]')
+    login.assert_element_absent('div[data-cy="sent-for-closure"]')
+
+    login.wait_for_element_clickable('button[data-cy="button-set-ready-for-closure"]').click()
+    login.wait_for_text("READY FOR CLOSURE", STATUS)
+
+    login.wait_for_text("SENT FOR FINANCIAL CLOSURE BY TEST SELENIUM", 'div[data-cy="sent-for-closure"]')
+    login.assert_element_absent('div[data-cy="finance-closure-card"]')

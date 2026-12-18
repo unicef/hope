@@ -19,6 +19,8 @@ from hope.apps.payment.services.payment_list_services import (
     ACTION_TO_APPROVAL_TYPE,
     STAGE_REACHED_NOTIFICATION,
     PaymentListService,
+    clear_sent_for_closure,
+    record_sent_for_closure,
     record_stage_reached,
     required_number_for,
     validate_approval_count,
@@ -348,14 +350,19 @@ class FollowUpInstructionService:
                 )
         return instruction
 
-    @transaction.atomic
     def ready_for_closure(self, user: "User") -> FollowUpInstruction:
+        # The AD lookup runs before the transaction takes the row lock, so a slow lookup never blocks other actions.
+        return self._ready_for_closure(user, build_actor_snapshot(user))
+
+    @transaction.atomic
+    def _ready_for_closure(self, user: "User", actor_snapshot: ActorSnapshot) -> FollowUpInstruction:
         instruction = self._locked_for_update()
         self._validate_child_payment_lists_statuses({PaymentList.Status.FINISHED}, "Mark as Ready for Closure")
         for payment_list in self._get_child_payment_lists():
             old_payment_list = cast("PaymentList", copy_model_object(payment_list))
             updated_payment_list = PaymentListService(payment_list).ready_for_closure()
             self._log_payment_list_change(updated_payment_list, user, old_payment_list)
+        record_sent_for_closure(instruction.approval_process.first(), user, actor_snapshot)
         send_follow_up_instruction_notification_emails_async_task(
             instruction,
             PaymentList.Action.MARK_READY_FOR_CLOSURE.value,
@@ -372,6 +379,7 @@ class FollowUpInstructionService:
             old_payment_list = cast("PaymentList", copy_model_object(payment_list))
             updated_payment_list = PaymentListService(payment_list).send_back_to_finished()
             self._log_payment_list_change(updated_payment_list, user, old_payment_list)
+        clear_sent_for_closure(instruction.approval_process.first())
         send_follow_up_instruction_notification_emails_async_task(
             instruction,
             PaymentList.Action.SEND_BACK_TO_FINISHED.value,
