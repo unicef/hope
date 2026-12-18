@@ -23,6 +23,7 @@ export const PaymentPlanTableRow = ({
     <ClickableTableRow
       key={paymentPlan.id}
       onClick={() => navigate(paymentPlanPath)}
+      data-cy={`payment-plan-row-${paymentPlan.unicefId}`}
     >
       <TableCell align="left">{paymentPlan.cycle?.title || '-'}</TableCell>
       <TableCell align="left" data-cy="payment-plan-name">

@@ -33,11 +33,17 @@ Reference guide for writing SeleniumBase E2E tests in the HOPE project.
 11. Assert displayed values with `assert_exact_text`, on a selector that holds only the value.
     `assert_text` is a substring match (`"1"` passes for `"10"` or `"SYSTEM-GENERATED 1"`), so use it only for
     long prose where an exact match is impractical. Use `wait_for_text` only to wait for the page to update.
+    `assert_exact_text` already waits for the text, so don't put a `wait_for_text` on the same element before it.
 12. No module-level selector constants: write selectors directly in the test. A selector built from data
     (e.g. a table row for a given `unicef_id`) may be a small helper function.
 13. No XPath and no CSS-class selectors (`.MuiSelect-select`, `.Mui-disabled`, ...). Use `data-cy`, then
     `role` / `aria-*` / `name`. If the element has none of these, add a `data-cy` in the frontend.
-14. Look up an element once: chain the action onto the wait, or keep the `WebElement` (see below).
+14. Look up an element once: chain the action onto the wait, or keep the `WebElement` (see below). The same goes
+    for values: read them once into a variable (`labels = option_labels(...)`) instead of calling the reader twice.
+15. Assert the order of a list only when the backend sorts it (`Meta.ordering`, `order_by` in the view or
+    serializer). Otherwise compare `sorted(...)` values, or find each row by a `data-cy` built from its id.
+16. Helpers any module could use go on `HopeTestBrowser` (`tests/extras/test_utils/selenium.py`), not in a module
+    `conftest.py`. Write temporary files to `tmp_path`, not `NamedTemporaryFile(delete=False)`.
 
 Check a module with `python tests/e2e/tools/audit_new_selenium.py tests/e2e/new_selenium/<module>`.
 

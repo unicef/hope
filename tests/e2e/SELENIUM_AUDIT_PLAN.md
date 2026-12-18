@@ -27,10 +27,15 @@ It does **not** find these. Check them by hand:
 - `assert_text` inside helpers;
 - `assert_exact_text` on a container that also holds the label;
 - `wait_for_text` used as the final check;
-- the same element looked up twice;
+- the same element looked up twice, or the same value read twice (e.g. two `option_labels(...)` calls);
+- `wait_for_text` right before `assert_exact_text` on the same element;
+- `wait_for_text("message")` with no selector (snackbars, form errors);
 - helper loops that branch on test data;
 - selector constants kept in a dict or list (`FILTERS = {...}`, `LIST_COLUMNS = {...}`);
-- `:contains(...)` in a selector.
+- selector constants whose value starts on the next line (`NAME = (\n    'div[...]'\n)`);
+- `:contains(...)` in a selector;
+- CSS-class selectors that are not `.Mui*` (`.file-upload-label`, `button.submit-button`);
+- a list's order asserted when the backend doesn't sort it.
 
 The script flags every `assert_text`. One that checks long prose stays and is named in the PR description. Every other
 finding must be fixed, or the PR description says why it stays.
@@ -52,7 +57,15 @@ finding must be fixed, or the PR description says why it stays.
 8. **Fixtures:** put them in the module `conftest.py` or the test file, reuse existing ones, no autouse, and use
    `login` directly (no alias).
 9. Don't change what a test checks: the same scenario, with stricter assertions, never weaker.
-10. Update the progress table below in the same PR.
+10. **Order:** assert the order of a list only if the backend sorts it (`Meta.ordering`, `order_by` in the view or
+    serializer). Otherwise compare `sorted(...)` values, or address each row by a `data-cy` built from its id.
+11. **Add a `data-cy` before keeping a loose assert:** if a value shares its element with other text, add a hook
+    that holds only the value. Reviewers asked for this every time a finding was kept "on purpose". After adding one,
+    check that it reaches the DOM: wrappers may drop unknown props (`BlackLink` did until PR 7), and a `data-cy` on a
+    table header cell is not on the body cells.
+12. **Helpers:** a helper that any module could use (typing, chip selects) goes on `HopeTestBrowser` in
+    `tests/extras/test_utils/selenium.py`, not in a module `conftest.py`. Write temporary files to `tmp_path`.
+13. Update the progress table below in the same PR.
 
 ## Verification
 ```bash
@@ -75,7 +88,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 4 | `generic_import`, `registration_data_import` | 20 | 0 | 🟡 in review |
 | 5 | `payment_verification` | 55 | 0 | 🟡 in review |
 | 6 | `payment_module` part A (all files except B) | 96 | 0 | 🟡 in review |
-| 7 | `payment_module` part B: `test_payment_plan_group.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_plan.py`, `conftest.py` | 26 | | ⬜ |
+| 7 | `payment_module` part B: `test_payment_plan.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_list.py`, `conftest.py`, plus the refactor's new `test_create_payment_list.py`, `test_payment_list_details.py`, `test_payment_list_lifecycle.py` | 26 + 30 | 0 | 🟡 in review |
 | 8 | `targeting` | 66 | | ⬜ |
 | 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
 | 10 | shared helpers (`assert_labels`, `label`, `open_from_menu`) → `extras/test_utils` | | | ⬜ |
@@ -168,10 +181,39 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   eligible header renders `Status Ineligibility Cause` with a space.
 - The three copies of `_open_payment_plan` → `payment_plan_url` from `conftest.py`.
 
-### PR 7: `payment_module` part B
-- `.save()` setup in test bodies: `test_payment_plan_group.py:793,1130`.
-- Check the helper loops `_set_delivered_quantities` and `_create_source_plan`.
-- Inline the constants in `conftest.py`.
+### PR 7: `payment_module` part B (done)
+- Rebased onto the Payment Plan refactor (#6448): Payment Plan Groups are now Payment Plans and the old Payment Plans
+  are Payment Lists, so the files are `test_payment_plan.py` (was `test_payment_plan_group.py`),
+  `test_payment_plan_lifecycle.py` and `test_top_up_payment_list.py`. Tests the refactor dropped (batches, the
+  reactivate rebuild flow, payment plan delete, split disabled without permission) went with it.
+- Added `data-cy` hooks: `payment-plan-row-<unicefId>` on the payment plans list rows, `delete-group-message` in the
+  delete payment plan dialog, `payment-plan-header-name` on the payment plan page title (it also holds the id and
+  status), and `top-up-fixed-label` / `top-up-custom-label` on the top-up amount labels. `BlackLink`
+  now passes `data-cy` through on router links; it used to drop it.
+- `.save()` in test bodies: the busy payment plan test is parametrized over the two XLSX background statuses
+  (`busy_group` takes an indirect param) instead of saving the second one mid-test.
+- `_set_delivered_quantities` searched the XLSX for payment ids and branched on them. The
+  `mixed_reconciliation_file` fixture now returns the delivered quantity cell of every payment
+  (`ReconciliationFile`), and `_save_delivered_quantities` writes the given cells.
+- `_create_source_plan` looked the delivery mechanism up with `objects.filter(...).first() or Factory(...)`. It is a
+  `topup_delivery_mechanism` fixture now. The amount files go to `tmp_path` instead of `NamedTemporaryFile(delete=False)`.
+  The `CurrencyFactory` call in the edit test is a `pln_currency` fixture.
+- Snackbars, dialog texts and form errors are exact (`snackbar`, `delete-group-message`,
+  `helper-text-dispersionStartDate`, `helper-text-fixedAmount`). Selector constants in `test_payment_plan_lifecycle.py`
+  are inlined; the by-collector split assert compares one list instead of looping.
+- The linked payment lists modal has `table-cell-linked-payment-list-id` on the header cell only, so the linked id is
+  read from `tbody td:nth-child(1)`.
+- Inlined `ENTITLEMENT_RULE_NAME`, `ENTITLEMENT_RULE_DEFINITION` (a script false positive: `result.value = ...` looks
+  like a selector) and `LIFECYCLE_PAYMENT_LIST_NAME` in `conftest.py`. `PAYMENT_PLANS_PROGRAM_NAME` and
+  `TARGET_POPULATION_NAME` stay: they are data shared with `test_create_payment_list.py` and
+  `test_payment_list_details.py`.
+- The files the refactor added replace part A's `test_create_payment_plan.py` / `test_payment_plan_list.py` and
+  `test_payment_plan_lifecycle.py`'s delete test (30 findings, not in the 2026-12-10 baseline). They got part A's
+  treatment: selector constants and the `table_labels` loop inlined into exact `thead tr` asserts, `assert_labels` for
+  detail and form values, exact snackbars, and the required error on `helper-text-paymentListId`. The payment plans
+  list row is read through `payment-plan-row-<unicefId>`, the payment list id through `pp-unicef-id`. Exact asserts
+  exposed `Target Population\u2009*`, the authorize snackbar's final period, and `-` for the payment plan values
+  before a target population is picked.
 
 ### PR 8: `targeting`
 - Double lookups: `test_exclude_individual_ids_social_worker.py:137`, `test_target_population.py:180`.

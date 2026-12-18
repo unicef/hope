@@ -279,7 +279,9 @@ export function CreateLinkedPaymentPlanButton({
                           sx={{ alignItems: 'center' }}
                         >
                           <Grid size={{ xs: 5 }}>
-                            <Typography>{t('Fixed')}:</Typography>
+                            <Typography data-cy="top-up-fixed-label">
+                              {t('Fixed')}:
+                            </Typography>
                           </Grid>
                           <Grid size={{ xs: 7 }}>
                             <Field
@@ -291,7 +293,7 @@ export function CreateLinkedPaymentPlanButton({
                             />
                           </Grid>
                           <Grid size={{ xs: 5 }}>
-                            <Typography>
+                            <Typography data-cy="top-up-custom-label">
                               {t('Custom / per Beneficiary')}:
                             </Typography>
                           </Grid>
