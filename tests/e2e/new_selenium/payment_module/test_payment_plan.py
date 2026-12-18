@@ -1,4 +1,5 @@
 from decimal import Decimal
+from pathlib import Path
 from typing import NamedTuple
 from unittest import mock
 
@@ -1003,5 +1004,9 @@ def test_upload_supporting_document_to_group(
         browser.wait_for_element_clickable('button[data-cy="expand-button"]').click()
 
         browser.assert_exact_text("Signed contract", 'div[data-cy="document-item"] [data-cy="document-title"]')
+        document = group_with_totals.documents.get()
+        browser.assert_exact_text(
+            Path(document.file.name).name, 'div[data-cy="document-item"] [data-cy="document-file"]'
+        )
 
-    assert list(group_with_totals.documents.values_list("title", flat=True)) == ["Signed contract"]
+    assert document.title == "Signed contract"
