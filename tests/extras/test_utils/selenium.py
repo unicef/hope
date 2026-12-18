@@ -278,6 +278,17 @@ class HopeTestBrowser(BaseCase):
         )
         self.wait_for_element_absent('ul[role="listbox"]')
 
+    def select_chip_options(self, names: tuple[str, ...], select_selector: str) -> None:
+        for name in names:
+            self.select_chip_option(name, select_selector)
+
+    def type_slowly(self, selector: str, text: str) -> None:
+        """Type one key at a time: the description textarea drops characters when the whole text is sent at once."""
+        element = self.wait_for_element_visible(selector)
+        element.click()
+        for character in text:
+            element.send_keys(character)
+
     def set_value(self, selector: str, text: str) -> None:
         """Type text into a React-controlled input or textarea without macOS autocorrect interference.
 

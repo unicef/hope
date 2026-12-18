@@ -31,10 +31,6 @@ from hope.models import (
 
 PROGRAM_NAME = "Active Program"
 DELIVERED_QUANTITY = Decimal("21.36")
-PLAN_STATUS = 'div[data-cy="verification-plan-status"]'
-BUTTON_SUBMIT = 'button[data-cy="button-submit"]'
-BUTTON_ACTIVATE = 'button[data-cy="button-activate-plan"]'
-RECORD_STATUS = 'tr[role="checkbox"] div[data-cy="status-container"]'
 
 
 @pytest.fixture
@@ -137,9 +133,9 @@ def verification_url(payment_list: PaymentList) -> str:
 
 def activate_plan(browser: HopeTestBrowser, payment_list: PaymentList) -> None:
     browser.open(verification_url(payment_list))
-    browser.wait_for_element_clickable(BUTTON_ACTIVATE).click()
-    browser.wait_for_element_clickable(BUTTON_SUBMIT).click()
-    browser.wait_for_text("ACTIVE", PLAN_STATUS)
+    browser.wait_for_element_clickable('button[data-cy="button-activate-plan"]').click()
+    browser.wait_for_element_clickable('button[data-cy="button-submit"]').click()
+    browser.assert_exact_text("ACTIVE", 'div[data-cy="verification-plan-status"]')
 
 
 def export_and_download_xlsx(browser: HopeTestBrowser, verification_plan: PaymentVerificationPlan) -> Path:
@@ -166,4 +162,4 @@ def import_xlsx(browser: HopeTestBrowser, path: Path) -> None:
     browser.wait_for_element_clickable('div[data-cy="import-xlsx"] button[data-cy="button-import"]').click()
     browser.choose_file('div[role="dialog"] input[data-cy="file-input"]', str(path))
     browser.wait_for_element_clickable('button[data-cy="button-import-entitlement"]').click()
-    browser.wait_for_text("Your import was successful!")
+    browser.assert_exact_text("Your import was successful!", 'div[data-cy="snackbar"]')

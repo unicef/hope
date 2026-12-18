@@ -60,8 +60,7 @@ def purpose() -> PaymentPlanPurpose:
 
 @pytest.fixture
 def program_with_purpose(business_area: BusinessArea, ba_purpose: PaymentPlanPurpose) -> Program:
-    prog = ProgramFactory(business_area=business_area, status=Program.DRAFT)
-    prog.payment_plan_purposes.add(ba_purpose)
+    prog = ProgramFactory(business_area=business_area, status=Program.DRAFT, payment_plan_purposes=[ba_purpose])
     # Create a payment plan that uses this purpose so it shows as locked (used in PP)
     cycle = ProgramCycleFactory(program=prog)
     pp = PaymentListFactory(

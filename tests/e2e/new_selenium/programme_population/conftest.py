@@ -31,12 +31,6 @@ from hope.models import (
 )
 
 INDIVIDUALS_MENU = ("Main Menu", "Items")
-BUTTON_IMPORT = 'button[data-cy="button-import"]'
-DIALOG_IMPORT = 'div[data-cy="dialog-import"]'
-FILE_INPUT = 'input[data-cy="file-input"]'
-BUTTON_IMPORT_SUBMIT = 'button[data-cy="button-import-submit"]'
-STATUS_CONTAINER = '[data-cy="status-container"]'
-PDU_FORM_ERRORS = 'div[data-cy="pdu-form-errors"]'
 
 
 @pytest.fixture
@@ -144,7 +138,7 @@ def open_from_menu(browser: HopeTestBrowser, program: Program, *path: str) -> No
     """Open the programme and follow the side menu: the last item of `path` is a link, the others are sections."""
     *sections, link = path
     browser.open(f"/{program.business_area.slug}/programs/{program.code}/details/{program.code}")
-    browser.assert_text(program.name, 'h5[data-cy="page-header-title"]')
+    browser.assert_exact_text(program.name, 'h5[data-cy="page-header-title"]')
     for section in sections:
         browser.open_nav_section(section)
     browser.click(f'a[data-cy="nav-{link}"]')
@@ -168,14 +162,19 @@ def upload_xlsx(
     browser: HopeTestBrowser, program: Program, path: Path, menu: tuple[str, ...] = INDIVIDUALS_MENU
 ) -> None:
     open_pdu_tab(browser, program, "offline-edits", menu)
-    browser.click(BUTTON_IMPORT)
-    browser.wait_for_element_visible(DIALOG_IMPORT)
-    browser.assert_text("IMPORT", BUTTON_IMPORT_SUBMIT)
-    browser.choose_file(FILE_INPUT, str(path))
-    browser.click(BUTTON_IMPORT_SUBMIT)
+    browser.click('button[data-cy="button-import"]')
+    browser.wait_for_element_visible('div[data-cy="dialog-import"]')
+    browser.assert_exact_text("IMPORT", 'button[data-cy="button-import-submit"]')
+    browser.choose_file('input[data-cy="file-input"]', str(path))
+    browser.click('button[data-cy="button-import-submit"]')
 
 
-def assert_exact_texts(browser: HopeTestBrowser, expected: dict[str, str]) -> None:
-    """Assert each selector in `expected` shows exactly its text."""
-    for selector, text in expected.items():
-        browser.assert_exact_text(text, selector)
+def label(name: str) -> str:
+    """The value element of a `LabelizedField` (it holds the value only, not the label)."""
+    return f'div[data-cy="label-{name}"]'
+
+
+def assert_labels(browser: HopeTestBrowser, expected: dict[str, str]) -> None:
+    """Assert each labelled field named in `expected` shows exactly its value."""
+    for name, value in expected.items():
+        browser.assert_exact_text(value, label(name))

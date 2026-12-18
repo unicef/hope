@@ -62,6 +62,7 @@ export const SnackbarProvider = ({ children }): ReactElement => {
       <>
         {children}
         <Snackbar
+          data-cy="snackbar"
           open={show}
           anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
           autoHideDuration={5000}

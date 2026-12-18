@@ -47,6 +47,7 @@ export function VerificationPaymentDetails({
                 status={payment.status}
                 statusToColor={paymentStatusToColor}
                 statusNameMapping={paymentStatusDisplayMap}
+                dataCy="payment-status"
               />
             </LabelizedField>
           </ResponsiveGrid>
@@ -74,6 +75,7 @@ export function VerificationPaymentDetails({
               <StatusBox
                 status={payment.verification.status}
                 statusToColor={verificationRecordsStatusToColor}
+                dataCy="payment-verification-status"
               />
             </LabelizedField>
           </ResponsiveGrid>

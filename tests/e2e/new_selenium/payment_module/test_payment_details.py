@@ -12,14 +12,6 @@ from .conftest import PM_VIEW_PERMISSIONS, _lifecycle_payment_list
 
 pytestmark = pytest.mark.django_db()
 
-PAYMENT_STATUS = 'div[data-cy="label-STATUS"]'
-DELIVERED_QUANTITY = 'div[data-cy="label-DELIVERED QUANTITY"]'
-MARK_AS_FAILED = 'button[data-cy="button-mark-as-failed"]'
-MARK_AS_FAILED_SUBMIT = 'button[data-cy="button-mark-as-failed-submit"]'
-REVERT = 'button[data-cy="button-revert-mark-as-failed"]'
-REVERT_SUBMIT = 'button[data-cy="button-revert-mark-as-failed-submit"]'
-DELIVERED_QUANTITY_INPUT = 'input[data-cy="input-deliveredQuantity"]'
-
 
 def program_url(payment_list: PaymentList) -> str:
     return f"/{payment_list.business_area.slug}/programs/{payment_list.program.code}"
@@ -28,7 +20,7 @@ def program_url(payment_list: PaymentList) -> str:
 def open_payment_as(browser: HopeTestBrowser, payment: Payment, status: str) -> None:
     browser.login(username="noperm_user")
     browser.open(f"{program_url(payment.parent)}/payment-module/payments/{payment.id}")
-    browser.wait_for_text(status, PAYMENT_STATUS)
+    browser.assert_exact_text(status, 'div[data-cy="label-STATUS"]')
 
 
 def first_payment(payment_list: PaymentList) -> Payment:
@@ -78,12 +70,12 @@ def test_mark_payment_as_failed(
         user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, Permissions.PM_MARK_PAYMENT_AS_FAILED
     ):
         open_payment_as(browser, payment, "DELIVERED FULLY")
-        browser.wait_for_element_clickable(MARK_AS_FAILED).click()
-        browser.wait_for_element_clickable(MARK_AS_FAILED_SUBMIT).click()
-        browser.wait_for_text("Payment has been marked as failed successfully.")
-        browser.wait_for_text("FORCE FAILED", PAYMENT_STATUS)
-        browser.wait_for_element_clickable(REVERT)
-        browser.assert_element_absent(MARK_AS_FAILED)
+        browser.wait_for_element_clickable('button[data-cy="button-mark-as-failed"]').click()
+        browser.wait_for_element_clickable('button[data-cy="button-mark-as-failed-submit"]').click()
+        browser.assert_exact_text("Payment has been marked as failed successfully.", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("FORCE FAILED", 'div[data-cy="label-STATUS"]')
+        browser.wait_for_element_clickable('button[data-cy="button-revert-mark-as-failed"]')
+        browser.assert_element_absent('button[data-cy="button-mark-as-failed"]')
 
     payment.refresh_from_db()
     assert payment.status == Payment.STATUS_FORCE_FAILED
@@ -104,14 +96,14 @@ def test_revert_mark_as_failed(
         user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, Permissions.PM_MARK_PAYMENT_AS_FAILED
     ):
         open_payment_as(browser, payment, "FORCE FAILED")
-        browser.wait_for_element_clickable(REVERT).click()
-        browser.set_value(DELIVERED_QUANTITY_INPUT, "4")
+        browser.wait_for_element_clickable('button[data-cy="button-revert-mark-as-failed"]').click()
+        browser.set_value('input[data-cy="input-deliveredQuantity"]', "4")
         browser.fill_date('input[name="deliveryDate"]', "2026-01-15")
-        browser.wait_for_element_clickable(REVERT_SUBMIT).click()
-        browser.wait_for_text("Force failed has been reverted.")
-        browser.wait_for_text("DELIVERED PARTIALLY", PAYMENT_STATUS)
-        browser.wait_for_text("4", DELIVERED_QUANTITY)
-        browser.wait_for_element_clickable(MARK_AS_FAILED)
+        browser.wait_for_element_clickable('button[data-cy="button-revert-mark-as-failed-submit"]').click()
+        browser.assert_exact_text("Force failed has been reverted.", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("DELIVERED PARTIALLY", 'div[data-cy="label-STATUS"]')
+        browser.assert_exact_text("4", 'div[data-cy="label-DELIVERED QUANTITY"]')
+        browser.wait_for_element_clickable('button[data-cy="button-mark-as-failed"]')
 
     payment.refresh_from_db()
     assert payment.status == Payment.STATUS_DISTRIBUTION_PARTIAL
@@ -143,7 +135,7 @@ def test_mark_as_failed_shown_with_permission(
         user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS, Permissions.PM_MARK_PAYMENT_AS_FAILED
     ):
         open_payment_as(browser, payment, "DELIVERED FULLY")
-        browser.wait_for_element_clickable(MARK_AS_FAILED)
+        browser.wait_for_element_clickable('button[data-cy="button-mark-as-failed"]')
 
 
 @DELIVERED_PLAN_FIXTURES
@@ -157,4 +149,4 @@ def test_mark_as_failed_hidden_without_permission(
     payment = first_payment(request.getfixturevalue(payment_list_fixture))
     with grant_permission(user_with_no_permissions, business_area, *PM_VIEW_PERMISSIONS):
         open_payment_as(browser, payment, "DELIVERED FULLY")
-        browser.assert_element_absent(MARK_AS_FAILED)
+        browser.assert_element_absent('button[data-cy="button-mark-as-failed"]')

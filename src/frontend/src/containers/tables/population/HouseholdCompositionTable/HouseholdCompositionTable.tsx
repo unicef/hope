@@ -114,7 +114,9 @@ export function HouseholdCompositionTable({
     >
       <Title>
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <Typography variant="h6">{title}</Typography>
+          <Typography variant="h6" data-cy="kab-title">
+            {title}
+          </Typography>
           <Tooltip
             title={t(
               `Figures represent ${beneficiaryGroup?.memberLabelPlural} reported by data subjects counted from ${beneficiaryGroup?.memberLabel} records, not declared ${beneficiaryGroup?.groupLabel} size.`,
