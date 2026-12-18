@@ -79,5 +79,5 @@ def test_set_ready_for_closure_shows_who_sent_the_group_for_closure(
     login.wait_for_element_clickable('button[data-cy="button-set-ready-for-closure"]').click()
     login.wait_for_text("READY FOR CLOSURE", STATUS)
 
-    login.wait_for_text("SENT FOR CLOSURE BY TEST SELENIUM", 'div[data-cy="sent-for-closure"]')
+    login.wait_for_text("SENT FOR FINANCIAL CLOSURE BY TEST SELENIUM", 'div[data-cy="sent-for-closure"]')
     login.assert_element_absent('div[data-cy="finance-closure-card"]')

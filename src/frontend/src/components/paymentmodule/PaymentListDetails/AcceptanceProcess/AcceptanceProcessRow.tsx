@@ -107,7 +107,7 @@ export function AcceptanceProcessRow({
           {sentForClosureDate && (
             <div data-cy="sent-for-closure">
               <GreyInfoCardTitle
-                message={`Sent for closure by ${sentForClosureBy}`}
+                message={`Sent for Financial Closure by ${sentForClosureBy}`}
                 date={sentForClosureDate}
               />
             </div>

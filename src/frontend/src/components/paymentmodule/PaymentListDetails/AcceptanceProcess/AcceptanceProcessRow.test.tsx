@@ -27,7 +27,7 @@ describe('AcceptanceProcessRow', () => {
     );
 
     expect(screen.getByTestId('sent-for-closure').textContent).toBe(
-      'Sent for closure by Anna Nowak (Finance Officer) on 6 May 2030',
+      'Sent for Financial Closure by Anna Nowak (Finance Officer) on 6 May 2030',
     );
     expect(screen.queryByTestId('finance-closure-card')).toBeNull();
   });
