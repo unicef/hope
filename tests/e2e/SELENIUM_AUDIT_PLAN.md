@@ -88,7 +88,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 4 | `generic_import`, `registration_data_import` | 20 | 0 | 🟡 in review |
 | 5 | `payment_verification` | 55 | 0 | 🟡 in review |
 | 6 | `payment_module` part A (all files except B) | 96 | 0 | 🟡 in review |
-| 7 | `payment_module` part B: `test_payment_plan.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_list.py`, `conftest.py` | 26 | 0 | 🟡 in review |
+| 7 | `payment_module` part B: `test_payment_plan.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_list.py`, `conftest.py`, plus the refactor's new `test_create_payment_list.py`, `test_payment_list_details.py`, `test_payment_list_lifecycle.py` | 26 + 30 | 0 | 🟡 in review |
 | 8 | `targeting` | 66 | | ⬜ |
 | 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
 
@@ -206,8 +206,13 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   like a selector) and `LIFECYCLE_PAYMENT_LIST_NAME` in `conftest.py`. `PAYMENT_PLANS_PROGRAM_NAME` and
   `TARGET_POPULATION_NAME` stay: they are data shared with `test_create_payment_list.py` and
   `test_payment_list_details.py`.
-- Not audited yet: the files the refactor added (`test_create_payment_list.py`, `test_payment_list_details.py`,
-  `test_payment_list_lifecycle.py`), 30 findings.
+- The files the refactor added replace part A's `test_create_payment_plan.py` / `test_payment_plan_list.py` and
+  `test_payment_plan_lifecycle.py`'s delete test (30 findings, not in the 2026-12-10 baseline). They got part A's
+  treatment: selector constants and the `table_labels` loop inlined into exact `thead tr` asserts, `assert_labels` for
+  detail and form values, exact snackbars, and the required error on `helper-text-paymentListId`. The payment plans
+  list row is read through `payment-plan-row-<unicefId>`, the payment list id through `pp-unicef-id`. Exact asserts
+  exposed `Target Population\u2009*`, the authorize snackbar's final period, and `-` for the payment plan values
+  before a target population is picked.
 
 ### PR 8: `targeting`
 - Double lookups: `test_exclude_individual_ids_social_worker.py:137`, `test_target_population.py:180`.
