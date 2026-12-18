@@ -265,3 +265,16 @@ def open_create_programme_partners_step(browser: HopeTestBrowser, name: str = "T
     browser.wait_for_element_visible('button[data-cy="button-add-time-series-field"]')
     browser.click('button[data-cy="button-next"]')
     browser.wait_for_element_visible('button[data-cy="button-save"]')
+
+
+def type_slowly(browser: HopeTestBrowser, selector: str, text: str) -> None:
+    """Type one key at a time: the description textarea drops characters when the whole text is sent at once."""
+    element = browser.wait_for_element_visible(selector)
+    element.click()
+    for character in text:
+        element.send_keys(character)
+
+
+def select_chip_options(browser: HopeTestBrowser, names: tuple[str, ...], select_selector: str) -> None:
+    for name in names:
+        browser.select_chip_option(name, select_selector)
