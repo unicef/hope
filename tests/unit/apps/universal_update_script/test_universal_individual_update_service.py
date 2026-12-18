@@ -1208,6 +1208,24 @@ def test_handle_update_flushes_batch_when_batch_size_reached(
     assert populate_index_mock.call_count == 2  # one flush per chunk, 2 indexes each
 
 
+def test_handle_update_skips_batch_update_for_chunk_with_only_empty_rows(
+    universal_update_minimal: UniversalUpdate,
+) -> None:
+    service = UniversalIndividualUpdateService(universal_update_minimal, batch_size=1)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["unicef_id"])
+    ws.append(["   "])
+    with patch(
+        "hope.apps.universal_update_script.universal_individual_update_service"
+        ".universal_individual_update_service.populate_index"
+    ) as populate_index_mock:
+        individual_ids = service.handle_update(ws, ["unicef_id"])
+
+    assert individual_ids == []
+    populate_index_mock.assert_not_called()
+
+
 def test_get_individual_row_appends_none_for_missing_document(
     universal_update_with_documents: UniversalUpdate, individual: Individual
 ) -> None:
@@ -2780,6 +2798,17 @@ def test_validate_skips_household_field_without_validator(
     service.household_fields = {"address": ("address", None, None)}
 
     assert _validate_row(service, ["unicef_id", "address"], [individual.unicef_id, "anything"]) == []
+
+
+def test_validate_skips_individual_field_without_validator(
+    individual: Individual,
+    program: Program,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program, individual_fields=["given_name"])
+    service = UniversalIndividualUpdateService(universal_update)
+    service.individual_fields = {"given_name": ("given_name", None, None)}
+
+    assert _validate_row(service, ["unicef_id", "given_name"], [individual.unicef_id, "anything"]) == []
 
 
 def test_template_generation_renders_household_datetime_without_timezone_error(
