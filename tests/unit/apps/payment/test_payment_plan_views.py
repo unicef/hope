@@ -74,7 +74,9 @@ def program(business_area: Any) -> Any:
 
 @pytest.fixture
 def cycle(program: Any) -> Any:
-    return ProgramCycleFactory(program=program)
+    cycle = ProgramCycleFactory(program=program)
+    PaymentPlanFactory(cycle=cycle, dispersion_start_date=None, dispersion_end_date=None)
+    return cycle
 
 
 @pytest.fixture
@@ -145,7 +147,9 @@ def _unlock_url(ba_slug: str, program_code: str, group_id: Any) -> str:
 
 @pytest.fixture
 def second_cycle_in_program(cycle: Any) -> Any:
-    return ProgramCycleFactory(program=cycle.program)
+    second_cycle = ProgramCycleFactory(program=cycle.program)
+    PaymentPlanFactory(cycle=second_cycle)
+    return second_cycle
 
 
 @pytest.fixture
@@ -303,7 +307,9 @@ def group_with_locked_plan(business_area: Any, cycle: Any) -> Any:
 def other_business_area_cycle() -> Any:
     other_ba = BusinessAreaFactory(slug="other-ba")
     other_program = ProgramFactory(business_area=other_ba)
-    return ProgramCycleFactory(program=other_program)
+    other_cycle = ProgramCycleFactory(program=other_program)
+    PaymentPlanFactory(cycle=other_cycle)
+    return other_cycle
 
 
 @pytest.fixture
@@ -340,6 +346,8 @@ def two_named_groups_first_second(cycle: Any) -> dict:
 def two_cycles_a_b(program: Any) -> dict:
     cycle_b = ProgramCycleFactory(program=program, title="Cycle B")
     cycle_a = ProgramCycleFactory(program=program, title="Cycle A")
+    PaymentPlanFactory(cycle=cycle_b)
+    PaymentPlanFactory(cycle=cycle_a)
     return {"cycle_a": cycle_a, "cycle_b": cycle_b}
 
 
@@ -493,7 +501,7 @@ def test_count_groups_for_cycle(
     response = client.get(_count_url(business_area.slug, program.code), {"cycle": str(cycle.id)})
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.json()["count"] == 2  # default group + one added
+    assert response.json()["count"] == 2  # the cycle's group + one added
 
 
 def test_count_groups_no_cycle_filter(
@@ -510,7 +518,7 @@ def test_count_groups_no_cycle_filter(
     response = client.get(_count_url(business_area.slug, program.code))
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.json()["count"] == 2  # one default group per cycle
+    assert response.json()["count"] == 2  # one group per cycle
 
 
 def test_create_group_under_cycle(
@@ -1044,14 +1052,13 @@ def test_delete_group_with_no_plans_succeeds(
 ) -> None:
     create_user_role_with_permissions(user, [Permissions.PM_PAYMENT_PLAN_DELETE], business_area, program=program)
 
-    # delete the extra group (the default group is kept)
     response = client.delete(_detail_url(business_area.slug, program.code, extra_group_in_cycle.id))
 
     assert response.status_code == status.HTTP_204_NO_CONTENT
     assert not PaymentPlan.objects.filter(id=extra_group_in_cycle.id).exists()
 
 
-def test_delete_last_group_in_cycle_blocked(
+def test_delete_last_group_in_cycle_succeeds(
     client: Any,
     user: Any,
     business_area: Any,
@@ -1065,9 +1072,8 @@ def test_delete_last_group_in_cycle_blocked(
 
     response = client.delete(_detail_url(business_area.slug, program.code, group.id))
 
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert response.json()[0] == "Cannot delete the last payment plan in a cycle."
-    assert PaymentPlan.objects.filter(id=group.id).exists()
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert not PaymentPlan.objects.filter(id=group.id).exists()
 
 
 def test_delete_group_with_plans_blocked(

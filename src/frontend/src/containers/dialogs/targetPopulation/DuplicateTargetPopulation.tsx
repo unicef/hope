@@ -2,7 +2,9 @@ import { AutoSubmitFormOnEnter } from '@components/core/AutoSubmitFormOnEnter';
 import { LoadingButton } from '@components/core/LoadingButton';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { useSnackbar } from '@hooks/useSnackBar';
-import { Button, DialogContent, DialogTitle, Grid } from '@mui/material';
+import { CreatePaymentPlanModal } from '@components/paymentmodule/CreatePaymentPlanModal';
+import { usePermissions } from '@hooks/usePermissions';
+import { Box, Button, DialogContent, DialogTitle, Grid } from '@mui/material';
 import type { ProgramDetail } from '@restgenerated/models/ProgramDetail';
 import type { TargetPopulationCopy } from '@restgenerated/models/TargetPopulationCopy';
 import type { TargetPopulationDetail } from '@restgenerated/models/TargetPopulationDetail';
@@ -16,9 +18,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { showApiErrorMessages } from '@utils/utils';
 import { Field, Formik } from 'formik';
 import type { ReactElement } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import * as Yup from 'yup';
+import { hasPermissions, PERMISSIONS } from '../../../config/permissions';
 import { Dialog } from '../Dialog';
 import { DialogActions } from '../DialogActions';
 import { DialogDescription } from '../DialogDescription';
@@ -51,6 +55,9 @@ export const DuplicateTargetPopulation = ({
   const { showMessage } = useSnackbar();
   const { baseUrl, businessArea, programId } = useBaseUrl();
   const queryClient = useQueryClient();
+  const permissions = usePermissions();
+  const [createPaymentPlanModalOpen, setCreatePaymentPlanModalOpen] =
+    useState(false);
 
   const { data: programData } = useQuery<ProgramDetail>({
     queryKey: restQueryKey(RestService.restBusinessAreasProgramsRetrieve, {
@@ -193,15 +200,51 @@ export const DuplicateTargetPopulation = ({
                   />
                 </Grid>
                 <Grid size={{ xs: 12 }}>
-                  <PaymentPlanAutocompleteRest
-                    value={values.paymentPlanId}
-                    onChange={async (e) => {
-                      await setFieldValue('paymentPlanId', e);
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 2,
                     }}
+                  >
+                    <PaymentPlanAutocompleteRest
+                      value={values.paymentPlanId}
+                      onChange={async (e) => {
+                        await setFieldValue('paymentPlanId', e);
+                      }}
+                      cycleId={values.programCycleId?.value ?? ''}
+                      disabled={!values.programCycleId?.value}
+                      required
+                      error={errors.paymentPlanId?.value}
+                    />
+                    {hasPermissions(
+                      PERMISSIONS.PM_PAYMENT_PLAN_CREATE,
+                      permissions,
+                    ) && (
+                      <Button
+                        variant="outlined"
+                        color="primary"
+                        onClick={() => setCreatePaymentPlanModalOpen(true)}
+                        disabled={!values.programCycleId?.value}
+                        data-cy="button-create-payment-plan"
+                        sx={{ whiteSpace: 'nowrap', flexShrink: 0, mt: 1 }}
+                      >
+                        {t('Create Payment Plan')}
+                      </Button>
+                    )}
+                  </Box>
+                  <CreatePaymentPlanModal
+                    open={createPaymentPlanModalOpen}
+                    onClose={() => setCreatePaymentPlanModalOpen(false)}
                     cycleId={values.programCycleId?.value ?? ''}
-                    disabled={!values.programCycleId?.value}
-                    required
-                    error={errors.paymentPlanId?.value}
+                    cycleTitle={values.programCycleId?.name ?? ''}
+                    onSuccess={(paymentPlan) => {
+                      setFieldValue('paymentPlanId', {
+                        value: paymentPlan.id,
+                        name: paymentPlan.name,
+                      });
+                      setCreatePaymentPlanModalOpen(false);
+                    }}
                   />
                 </Grid>
                 {programPurposes.length > 0 && (

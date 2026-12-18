@@ -384,7 +384,7 @@ def generate_payment_list() -> None:  # noqa: PLR0915
     pp_name = "Test Payment List"
     pp_group, _ = PaymentPlan.objects.update_or_create(
         cycle=program_cycle,
-        name=f"{pp_name} Group",
+        name="Test Payment Plan",
         defaults={
             "currency": usd,
             "financial_service_provider": fsp_1,
@@ -443,7 +443,7 @@ def generate_payment_list() -> None:  # noqa: PLR0915
     pp2_name = "Test TP for PM (just click rebuild)"
     pp2_group, _ = PaymentPlan.objects.update_or_create(
         cycle=program_cycle,
-        name=f"{pp2_name} Group",
+        name="Payment Plan for TP to rebuild",
         defaults={
             "currency": usd,
             "financial_service_provider": fsp_1,
@@ -465,7 +465,9 @@ def generate_payment_list() -> None:  # noqa: PLR0915
     PaymentListService(payment_list=pp2).full_rebuild()
     pp3_name = "Test TP for PM (ready to create Payment List)"
     pp3_group, _ = PaymentPlan.objects.update_or_create(
-        cycle=program_cycle, name=f"{pp3_name} Group", defaults={"financial_service_provider": fsp_1}
+        cycle=program_cycle,
+        name="Payment Plan for TP ready for Payment List",
+        defaults={"financial_service_provider": fsp_1},
     )
     pp3 = PaymentList.objects.update_or_create(
         name=pp3_name,
@@ -567,7 +569,7 @@ def generate_reconciled_payment_list() -> None:
     reconciled_name = "Reconciled Payment List"
     reconciled_group, _ = PaymentPlan.objects.update_or_create(
         cycle=program_cycle,
-        name=f"{reconciled_name} Group",
+        name="Reconciled Payment Plan",
         defaults={
             "currency": usd,
             "financial_service_provider": fsp_1,
@@ -1003,13 +1005,15 @@ def generate_payment_list_large() -> None:
     dm_cash = DeliveryMechanism.objects.get(code="cash")
     fsp = FinancialServiceProvider.objects.get(name="Test FSP 1")
     usd = CurrencyFactory(code="USD", name="United States Dollar")
-    large_pp_group = program_cycle.payment_plans.first()
-    large_pp_group.currency = usd
-    large_pp_group.financial_service_provider = fsp
-    large_pp_group.dispersion_start_date = now
-    large_pp_group.dispersion_end_date = now + timedelta(days=14)
-    large_pp_group.save(
-        update_fields=["currency", "financial_service_provider", "dispersion_start_date", "dispersion_end_date"]
+    large_pp_group, _ = PaymentPlan.objects.update_or_create(
+        cycle=program_cycle,
+        name="Large Payment Plan",
+        defaults={
+            "currency": usd,
+            "financial_service_provider": fsp,
+            "dispersion_start_date": now,
+            "dispersion_end_date": now + timedelta(days=14),
+        },
     )
     payment_list = PaymentList.objects.update_or_create(
         pk=UUID("bbbbbbbb-0000-0000-0000-000000311246"),

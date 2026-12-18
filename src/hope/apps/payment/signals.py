@@ -78,14 +78,6 @@ def _affects_managerial_list(instance: PaymentPlan, update_fields: Any) -> bool:
     )
 
 
-@receiver(post_save, sender=ProgramCycle)
-def create_default_payment_plan(
-    sender: Any, instance: ProgramCycle, created: bool, raw: bool = False, **kwargs: dict
-) -> None:
-    if created and not raw:
-        PaymentPlan.objects.create(cycle=instance, name="Default Payment Plan")
-
-
 @receiver(post_save, sender=PaymentPlan)
 @receiver(post_delete, sender=PaymentPlan)
 def increment_payment_plan_list_cache(sender: Any, instance: PaymentPlan, **kwargs: dict) -> None:
