@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from datetime import datetime
 
 from django.contrib.contenttypes.models import ContentType
 import pytest
@@ -10,19 +9,6 @@ from extras.test_utils.selenium import HopeTestBrowser
 from hope.models import BusinessArea, LogEntry, Program, User
 
 pytestmark = pytest.mark.django_db()
-
-PAGE_HEADER_TITLE = 'h5[data-cy="page-header-title"]'
-TIMESTAMP_CELL = '[data-cy="timestamp-cell"]'
-USER_CELL = '[data-cy="user-cell"]'
-CONTENT_TYPE_CELL = '[data-cy="content-type-cell"]'
-OBJECT_REPRESENTATION_CELL = '[data-cy="object-representation-cell"]'
-ACTION_CELL = '[data-cy="action-cell"]'
-CHANGE_KEY_CELL = '[data-cy="change-key-cell"]'
-FROM_VALUE_CELL = '[data-cy="from-value-cell"]'
-TO_VALUE_CELL = '[data-cy="to-value-cell"]'
-TABLE_PAGINATION = '[data-cy="table-pagination"]'
-ROWS_PER_PAGE = f"{TABLE_PAGINATION} .MuiTablePagination-select"
-FINISH_DIALOG_BUTTON = 'div[role="dialog"] button[data-cy="button-finish-program"]'
 
 
 @pytest.fixture
@@ -80,19 +66,16 @@ def test_activity_log_lists_entry(
 ) -> None:
     login.open(build_url(program))
 
-    login.assert_text("Activity Log", PAGE_HEADER_TITLE, timeout=60)
-    login.assert_text("Update", ACTION_CELL)
-    # Date only — asserting the hour flakes when the test crosses an hour boundary
-    login.assert_text(datetime.today().strftime("%-d %b %Y"), TIMESTAMP_CELL)
-    login.assert_text(f"{log_entry.user.first_name} {log_entry.user.last_name}", USER_CELL)
-    login.assert_text("Programme", CONTENT_TYPE_CELL)
-    login.assert_text(str(program.id), OBJECT_REPRESENTATION_CELL)
-    login.assert_text("status", CHANGE_KEY_CELL)
-    login.assert_text("ACTIVE", FROM_VALUE_CELL)
-    login.assert_text("FINISHED", TO_VALUE_CELL)
-    login.assert_text("Rows per page:", TABLE_PAGINATION)
-    login.assert_exact_text("20", ROWS_PER_PAGE)
-    login.assert_text("1–1 of 1", TABLE_PAGINATION)
+    login.assert_exact_text("Activity Log", 'h5[data-cy="page-header-title"]', timeout=60)
+    login.assert_exact_text("Update", '[data-cy="action-cell"]')
+    login.assert_exact_text(log_entry.timestamp.strftime("%-d %b %Y %-I:%M %p"), '[data-cy="timestamp-cell"]')
+    login.assert_exact_text(f"{log_entry.user.first_name} {log_entry.user.last_name}", '[data-cy="user-cell"]')
+    login.assert_exact_text("Programme", '[data-cy="content-type-cell"]')
+    login.assert_exact_text(str(program.id), '[data-cy="object-representation-cell"]')
+    login.assert_exact_text("status", '[data-cy="change-key-cell"]')
+    login.assert_exact_text("ACTIVE", '[data-cy="from-value-cell"]')
+    login.assert_exact_text("FINISHED", '[data-cy="to-value-cell"]')
+    login.assert_exact_text("Rows per page:\n20\n1–1 of 1", '[data-cy="table-pagination"]')
 
 
 @pytest.mark.parametrize(
@@ -111,20 +94,20 @@ def test_finishing_programme_is_logged(
 ) -> None:
     login.open(programme_details_url(active_program))
     login.click('button[data-cy="button-finish-program"]')
-    login.click(FINISH_DIALOG_BUTTON)
+    login.click('div[role="dialog"] button[data-cy="button-finish-program"]')
     login.wait_for_text("FINISHED", 'div[data-cy="status-container"]')
 
     login.open(build_start_url(active_program))
     login.click(f'a[data-cy="nav-{nav_item}"]')
 
-    login.assert_text("Activity Log", PAGE_HEADER_TITLE)
-    login.assert_text("Update", ACTION_CELL)
-    login.assert_text(datetime.today().strftime("%-d %b %Y"), TIMESTAMP_CELL)
-    login.assert_text(f"{create_super_user.first_name} {create_super_user.last_name}", USER_CELL)
-    login.assert_text("Programme", CONTENT_TYPE_CELL)
-    login.assert_text(str(active_program.id), OBJECT_REPRESENTATION_CELL)
-    login.assert_text("status", CHANGE_KEY_CELL)
-    login.assert_text("ACTIVE", FROM_VALUE_CELL)
-    login.assert_text("FINISHED", TO_VALUE_CELL)
-    login.assert_exact_text("20", ROWS_PER_PAGE)
-    login.assert_text("1–1 of 1", TABLE_PAGINATION)
+    login.assert_exact_text("Activity Log", 'h5[data-cy="page-header-title"]')
+    login.assert_exact_text("Update", '[data-cy="action-cell"]')
+    log_entry = LogEntry.objects.get(object_id=active_program.id)
+    login.assert_exact_text(log_entry.timestamp.strftime("%-d %b %Y %-I:%M %p"), '[data-cy="timestamp-cell"]')
+    login.assert_exact_text(f"{create_super_user.first_name} {create_super_user.last_name}", '[data-cy="user-cell"]')
+    login.assert_exact_text("Programme", '[data-cy="content-type-cell"]')
+    login.assert_exact_text(str(active_program.id), '[data-cy="object-representation-cell"]')
+    login.assert_exact_text("status", '[data-cy="change-key-cell"]')
+    login.assert_exact_text("ACTIVE", '[data-cy="from-value-cell"]')
+    login.assert_exact_text("FINISHED", '[data-cy="to-value-cell"]')
+    login.assert_exact_text("Rows per page:\n20\n1–1 of 1", '[data-cy="table-pagination"]')

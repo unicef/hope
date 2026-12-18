@@ -1805,6 +1805,11 @@ class TargetPopulationViewSet(
                 program_cycle=program_cycle,
                 payment_plan=payment_plan,
                 delivery_mechanism=payment_list.delivery_mechanism,
+                flag_exclude_if_active_adjudication_ticket=payment_list.flag_exclude_if_active_adjudication_ticket,
+                flag_exclude_if_on_sanction_list=payment_list.flag_exclude_if_on_sanction_list,
+                excluded_ids=payment_list.excluded_ids,
+                # Excluding beneficiaries at the payment stage overwrites the reason without setting excluded_ids.
+                exclusion_reason=payment_list.exclusion_reason if payment_list.excluded_ids else None,
             )
             PaymentListService.copy_target_criteria(payment_list, payment_list_copy)
             payment_list_copy.save()

@@ -12,6 +12,9 @@ class Config(AppConfig):
         from hope.contrib.aurora.services.generic_registration_service import (
             GenericRegistrationService,
         )
+        from hope.contrib.aurora.services.nigeria_digital_currency_registration_service import (
+            NigeriaDigitalCurrencyRegistrationService,
+        )
         from hope.contrib.aurora.services.nigeria_people_registration_service import (
             NigeriaPeopleRegistrationService,
         )
@@ -38,3 +41,4 @@ class Config(AppConfig):
         registry.register(Registration2024)
         registry.register(UkraineUSDCRegistrationService)
         registry.register(NigeriaPeopleRegistrationService)
+        registry.register(NigeriaDigitalCurrencyRegistrationService)

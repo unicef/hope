@@ -23,6 +23,10 @@ class AccountAttachment(models.Model):
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="attachments")
     title = models.CharField(max_length=255, blank=True, default="")
     file = models.FileField(max_length=500, upload_to=account_attachment_path)
+    extra = models.BooleanField(
+        default=False,
+        help_text="Supporting file for people to review. Automated checks skip it, as it is not the account number.",
+    )
     uploaded_at = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"

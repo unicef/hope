@@ -47,7 +47,7 @@ const OfficeSearchPage = (): ReactElement => {
         textAlign: 'center',
       }}
     >
-      <Typography variant="h6">
+      <Typography variant="h6" data-cy="no-results-message">
         No results found. Please adjust your search criteria and try again.
       </Typography>
     </Box>

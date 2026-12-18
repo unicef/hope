@@ -33,6 +33,27 @@ describe('API error field labels', () => {
     );
   });
 
+  it('shows a detail error without a label', () => {
+    const message = getApiErrorMessages({
+      body: { detail: 'Ticket GRV-0000001: you do not have permission.' },
+    });
+
+    expect(message).toBe('Ticket GRV-0000001: you do not have permission.');
+  });
+
+  it('shows a detail error without a label in the snackbar', () => {
+    const showMessage = vi.fn();
+
+    showApiErrorMessages(
+      { body: { detail: 'Ticket GRV-0000001: you do not have permission.' } },
+      showMessage,
+    );
+
+    expect(showMessage).toHaveBeenCalledWith(
+      'Ticket GRV-0000001: you do not have permission.',
+    );
+  });
+
   it('keeps the generic label for other fields', () => {
     const message = getApiErrorMessages({
       body: {
