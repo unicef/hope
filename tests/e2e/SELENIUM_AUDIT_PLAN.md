@@ -90,7 +90,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 5 | `payment_verification` | 55 | 0 | 🟡 in review |
 | 6 | `payment_module` part A (all files except B) | 96 | 0 | 🟡 in review |
 | 7 | `payment_module` part B: `test_payment_plan.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_list.py`, `conftest.py`, plus the refactor's new `test_create_payment_list.py`, `test_payment_list_details.py`, `test_payment_list_lifecycle.py` | 26 + 30 | 0 | 🟡 in review |
-| 8 | `targeting` | 66 | | ⬜ |
+| 8 | `targeting` | 66 | 0 | 🟡 in review |
 | 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
 | 10 | shared helpers (`assert_labels`, `label`, `open_from_menu`) → `extras/test_utils` | | | ⬜ |
 
@@ -216,9 +216,25 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   exposed `Target Population\u2009*`, the authorize snackbar's final period, and `-` for the payment plan values
   before a target population is picked.
 
-### PR 8: `targeting`
-- Double lookups: `test_exclude_individual_ids_social_worker.py:137`, `test_target_population.py:180`.
-- Check the loop in the `select_many` helper (`conftest.py:94`).
+### PR 8: `targeting` (done)
+- Added `data-cy` hooks `permission-denied-title` and `permission-denied-permission` on the shared Permission Denied
+  page (`PermissionDenied.tsx`). Use them instead of `wait_for_text("Permission Denied")` with no selector (grievance
+  has one).
+- Detail pages use `assert_labels`; the list and household table headers are one exact `thead tr` text; status, households
+  count, criteria, page titles and snackbars ("Payment List has been rebuilt.", "Target Population Deleted") are exact.
+- Table rows have no per-row `data-cy` with the ID, so IDs are read from `td:nth-child(1)`. The households / people
+  tables are not sorted by ID: compare `sorted(...)` IDs. The list sorting test checks the first row after a header click,
+  which the backend sorts.
+- The page title of a target population that isn't built yet also shows the build status (`Test TP\n-`), so those two
+  tests only wait for the name there and assert the details exactly.
+- Exact asserts exposed texts the substring checks hid: `targeting_program` / `social_targeting_program` got a random
+  extra purpose from `ProgramFactory` ("Purpose 13"), now fixed by passing `payment_plan_purposes=[tp_purpose]`; a cycle
+  also offers its "Default Payment Plan" in the payment plan dropdown; after editing, the criteria show the factory rule
+  (`What is the Household size?: 1 - 10`) next to the new one.
+- Double lookups removed (`wait_for_element_visible` before `type` / `click` on the same element,
+  `wait_for_element_clickable(x)` + `click(x)`).
+- Kept: `select_many` loops over the given values (a DOM action over a fixed list); `HOUSEHOLD_BLOCK` /
+  `INDIVIDUAL_BLOCK` are form field names that selectors are built from, not selectors.
 
 ### PR 9: `grievance`
 - 11 XPath selectors in `test_feedback.py` (`row_with` and the household / individual row clicks).
