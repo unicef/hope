@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { RestService } from '@restgenerated/index';
 import { ApiError } from '@restgenerated/core/ApiError';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,20 +39,36 @@ vi.mock('@restgenerated/index', () => ({
   },
 }));
 
-const renderRouter = () =>
+const ErrorPage = () => {
+  const navigate = useNavigate();
+  return (
+    <div>
+      error page
+      <button type="button" onClick={() => navigate(-1)}>
+        back
+      </button>
+    </div>
+  );
+};
+
+const renderRouter = (initialEntries: string[] = ['/']) =>
   render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <MemoryRouter>
+      <MemoryRouter
+        initialEntries={initialEntries}
+        initialIndex={initialEntries.length - 1}
+      >
         <Routes>
           <Route element={<BaseHomeRouter />}>
             <Route index element={<div>page content</div>} />
           </Route>
           <Route path="/404" element={<div>not found page</div>} />
-          <Route path="/error" element={<div>error page</div>} />
+          <Route path="/error" element={<ErrorPage />} />
+          <Route path="/prev" element={<div>previous page</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -125,5 +141,12 @@ describe('BaseHomeRouter', () => {
     } as never);
     renderRouter();
     expect(await screen.findByText('not found page')).toBeTruthy();
+  });
+
+  it('replaces the failed page in history, so Back skips it', async () => {
+    profileFailsWith(500);
+    renderRouter(['/prev', '/']);
+    fireEvent.click(await screen.findByText('back'));
+    expect(await screen.findByText('previous page')).toBeTruthy();
   });
 });

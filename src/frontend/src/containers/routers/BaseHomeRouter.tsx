@@ -96,7 +96,7 @@ export const BaseHomeRouter: FC = () => {
   }
 
   useEffect(() => {
-    if (redirectTo) navigate(redirectTo);
+    if (redirectTo) navigate(redirectTo, { replace: true });
   }, [redirectTo, navigate]);
 
   if (redirectTo) {

@@ -5,7 +5,6 @@ import { OpenAPI } from '@restgenerated/core/OpenAPI';
 import { ApiError } from '@restgenerated/core/ApiError';
 import { api } from '@api/api';
 import {
-  NOT_AUTHENTICATED_DETAIL,
   isUnauthenticatedResponse,
   redirectToLogin,
   resetLoginRedirectForTests,
@@ -45,6 +44,8 @@ const mockFetch = (status: number, body: unknown): void => {
   );
 };
 
+const UNAUTHENTICATED_DETAIL = 'Authentication credentials were not provided.';
+
 const PENDING = Symbol('pending');
 // A promise that would settle does so within a few macrotasks here (mocked fetch).
 const settleOrPending = async (promise: Promise<unknown>): Promise<unknown> =>
@@ -74,20 +75,12 @@ afterEach(() => {
 
 describe('isUnauthenticatedResponse', () => {
   it('treats 401 as unauthenticated', () => {
-    expect(isUnauthenticatedResponse(401, undefined)).toBe(true);
-  });
-
-  it('treats 403 with the not-authenticated detail as unauthenticated', () => {
-    expect(
-      isUnauthenticatedResponse(403, { detail: NOT_AUTHENTICATED_DETAIL }),
-    ).toBe(true);
+    expect(isUnauthenticatedResponse(401)).toBe(true);
   });
 
   it('does not treat a permission 403 as unauthenticated', () => {
-    expect(
-      isUnauthenticatedResponse(403, { detail: 'Permission Denied' }),
-    ).toBe(false);
-    expect(isUnauthenticatedResponse(404, undefined)).toBe(false);
+    expect(isUnauthenticatedResponse(403)).toBe(false);
+    expect(isUnauthenticatedResponse(404)).toBe(false);
   });
 });
 
@@ -120,13 +113,7 @@ describe('redirectToLogin', () => {
 
 describe('generated REST client on an expired session', () => {
   it('redirects to login on 401 and never settles', async () => {
-    mockFetch(401, { detail: NOT_AUTHENTICATED_DETAIL });
-    expect(await settleOrPending(restGet())).toBe(PENDING);
-    expect(assignSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('redirects to login on the legacy 403 and never settles', async () => {
-    mockFetch(403, { detail: NOT_AUTHENTICATED_DETAIL });
+    mockFetch(401, { detail: UNAUTHENTICATED_DETAIL });
     expect(await settleOrPending(restGet())).toBe(PENDING);
     expect(assignSpy).toHaveBeenCalledTimes(1);
   });
@@ -163,7 +150,7 @@ describe('api.ts client on an expired session', () => {
     ['put', () => api.put('thing/', {})],
     ['delete', () => api.delete('thing/')],
   ])('%s redirects to login and never settles', async (_name, call) => {
-    mockFetch(401, { detail: NOT_AUTHENTICATED_DETAIL });
+    mockFetch(401, { detail: UNAUTHENTICATED_DETAIL });
     expect(await settleOrPending(call())).toBe(PENDING);
     expect(assignSpy).toHaveBeenCalledTimes(1);
   });

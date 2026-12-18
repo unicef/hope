@@ -328,7 +328,7 @@ export const sendRequest = async (
   }
   // Expired session: go to login and never settle, so no error reaches the pages
   // (one used to navigate to /404 and cancel the pending redirect).
-  if (isUnauthenticatedResponse(response?.status, content)) {
+  if (isUnauthenticatedResponse(response?.status)) {
     redirectToLogin();
     return pendingForever<Response>();
   }

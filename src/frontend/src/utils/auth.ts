@@ -1,19 +1,7 @@
-// DRF's `NotAuthenticated` detail. Older backends answer it with a 403 instead of a 401.
-export const NOT_AUTHENTICATED_DETAIL =
-  'Authentication credentials were not provided.';
-
 /** True when the backend rejected the request because there is no valid session. */
-export function isUnauthenticatedResponse(
+export const isUnauthenticatedResponse = (
   status: number | undefined,
-  content: unknown,
-): boolean {
-  if (status === 401) return true;
-  return (
-    status === 403 &&
-    (content as { detail?: unknown } | null | undefined)?.detail ===
-      NOT_AUTHENTICATED_DETAIL
-  );
-}
+): boolean => status === 401;
 
 let redirecting = false;
 
