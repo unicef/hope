@@ -162,9 +162,9 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   rows, `eligible-payments-filters` / `not-eligible-payments-filters` on its two filter bars, `payment-plan-row-<unicefId>`
   on the payment plans list, `finance-closure-closed-by`, `document-title` / `document-file` on supporting documents,
   `extra-fields-title` / `fsp-extra-fields-title` on the payment details page, `instruction-status` on the follow-up
-  instruction header (the child plans table renders more `status-container`s), `xlsx-errors` on the XLSX import error
-  text (its container also holds the "Errors:" heading), and `helper-text-currency` on the currency autocomplete
-  (same pattern as PR 3's Formik fields).
+  instruction header (the child plans table renders more `status-container`s), and `xlsx-errors` on the XLSX import
+  error text (its container also holds the "Errors:" heading). A `helper-text-currency` hook on the currency
+  autocomplete was added and later removed: the "Currency is required" message no longer exists, so no test checks it.
 - The entitlement XPath (`contains(., amount)`) → exact text of `entitlement-quantity-cell` in the payment's row:
   `PLN 10.00 (USD 5.00)`. Both rows are checked now; the flat amount test used to check one.
 - `.MuiSelect-select(.Mui-disabled)` → `div[data-cy="input-entitlement-formula"] input:disabled` / `:enabled` (the
