@@ -30,6 +30,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     validate_flex_field,
     validate_integer,
     validate_latin_name,
+    validate_max_length,
     validate_multiselect_choices,
     validate_phone_number,
     validate_positive_integer,
@@ -159,6 +160,7 @@ _FIELD_TYPE_SPECS: tuple[tuple[type[Any], tuple[Any, Any]], ...] = (
     (models.DateField, (validate_date, handle_date_field)),
     (models.IntegerField, (validate_integer, handle_integer_field)),
     (PhoneNumberField, (validate_phone_number, None)),
+    (models.CharField, (validate_max_length, None)),
 )
 
 
@@ -187,7 +189,11 @@ def _build_field_registry(
 
 
 individual_fields: dict[str, FieldSpec] = _build_field_registry(Individual, UPDATABLE_INDIVIDUAL_FIELDS)
-household_fields: dict[str, FieldSpec] = _build_field_registry(Household, UPDATABLE_HOUSEHOLD_FIELDS)
+_SHARED_FIELD_NAMES = set(UPDATABLE_INDIVIDUAL_FIELDS) & set(UPDATABLE_HOUSEHOLD_FIELDS)
+household_fields: dict[str, FieldSpec] = {
+    (f"hh__{name}" if name in _SHARED_FIELD_NAMES else name): spec
+    for name, spec in _build_field_registry(Household, UPDATABLE_HOUSEHOLD_FIELDS).items()
+}
 
 
 def get_individual_flex_fields() -> dict[Any, Any]:

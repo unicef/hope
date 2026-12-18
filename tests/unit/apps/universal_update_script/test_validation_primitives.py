@@ -51,8 +51,8 @@ def test_split_multiselect_values(value: object, expected: list[str]) -> None:
         ("0", False),
         ("yes", None),
         ("2", None),
-        (1, None),
-        (0, None),
+        (1, True),
+        (0, False),
         (None, None),
     ],
 )

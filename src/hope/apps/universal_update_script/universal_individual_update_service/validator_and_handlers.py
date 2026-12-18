@@ -26,7 +26,6 @@ from hope.models import (
     FlexibleAttribute,
     Household,
     Individual,
-    PeriodicFieldData,
     Program,
 )
 from hope.models.currency import Currency
@@ -105,25 +104,32 @@ def handle_integer_field(
     return _parse_strict_integer(value)
 
 
-def handle_country_field(
-    value: Any, name: str, household: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+def handle_country_field(  # noqa: PLR0913 – uniform validator interface
+    value: Any,
+    name: str,
+    household: Any,
+    business_area: BusinessArea,
+    program: Program,
+    *,
+    ctx: ValidationContext,
 ) -> Country | None:
     if value is None or value == "":
         return None
-    ctx: ValidationContext | None = kwargs.get("ctx")
-    if ctx is not None:
-        return ctx.countries_by_name[value]
-    return Country.objects.get(name=value)
+    return ctx.countries_by_name[value]
 
 
-def validate_country(
-    value: Any, name: str, model_class: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+def validate_country(  # noqa: PLR0913 – uniform validator interface
+    value: Any,
+    name: str,
+    model_class: Any,
+    business_area: BusinessArea,
+    program: Program,
+    *,
+    ctx: ValidationContext,
 ) -> str | None:
     if value is None or value == "":
         return None
-    ctx: ValidationContext | None = kwargs.get("ctx")
-    exists = value in ctx.countries_by_name if ctx is not None else Country.objects.filter(name=value).exists()
-    if not exists:
+    if value not in ctx.countries_by_name:
         return f"Country not found for column {name} and value {value}"
     return None
 
@@ -144,32 +150,36 @@ ADMIN_LEVEL_BY_FIELD: dict[str, int] = {
 }
 
 
-def _lookup_area(value: Any, business_area: BusinessArea, ctx: ValidationContext | None = None) -> Area | None:
-    if ctx is not None:
-        return ctx.areas_by_p_code.get(value)
-    countries = business_area.countries.all()
-    return Area.objects.select_related("area_type").filter(p_code=value, area_type__country__in=countries).first()
+def _lookup_area(value: Any, *, ctx: ValidationContext) -> Area | None:
+    return ctx.areas_by_p_code.get(str(value))
 
 
-def handle_admin_field(
-    value: Any, name: str, household: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+def handle_admin_field(  # noqa: PLR0913 – uniform validator interface
+    value: Any,
+    name: str,
+    household: Any,
+    business_area: BusinessArea,
+    program: Program,
+    *,
+    ctx: ValidationContext,
 ) -> Area | None:
     if value is None or value == "":
         return None
-    ctx: ValidationContext | None = kwargs.get("ctx")
-    if ctx is not None:
-        return ctx.areas_by_p_code[value]
-    countries = business_area.countries.all()
-    return Area.objects.get(p_code=value, area_type__country__in=countries)
+    return ctx.areas_by_p_code[str(value)]
 
 
-def validate_admin(
-    value: Any, name: str, model_class: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+def validate_admin(  # noqa: PLR0913 – uniform validator interface
+    value: Any,
+    name: str,
+    model_class: Any,
+    business_area: BusinessArea,
+    program: Program,
+    *,
+    ctx: ValidationContext,
 ) -> str | None:
     if value is None or value == "":
         return None
-    ctx: ValidationContext | None = kwargs.get("ctx")
-    area = _lookup_area(value, business_area, ctx=ctx)
+    area = _lookup_area(value, ctx=ctx)
     if area is None:
         return f"Administrative area {name} with p_code {value} not found"
     expected_level = ADMIN_LEVEL_BY_FIELD.get(name)
@@ -184,9 +194,8 @@ def validate_admin(
 def _resolve_effective_admin_areas(
     row_admin_values: dict[str, Any],
     household: Household,
-    business_area: BusinessArea,
     *,
-    ctx: ValidationContext | None = None,
+    ctx: ValidationContext,
 ) -> tuple[dict[int, Area | None], set[int], set[int]]:
     effective_areas: dict[int, Area | None] = {}
     updated_levels: set[int] = set()
@@ -198,7 +207,7 @@ def _resolve_effective_admin_areas(
             effective_areas[level] = getattr(household, field_name, None)
             continue
         updated_levels.add(level)
-        area = _lookup_area(incoming, business_area, ctx=ctx)
+        area = _lookup_area(incoming, ctx=ctx)
         if area is None or area.area_type.area_level != level:
             invalid_levels.add(level)
             effective_areas[level] = None
@@ -213,11 +222,11 @@ def validate_admin_hierarchy(
     household: Household,
     business_area: BusinessArea,
     *,
-    ctx: ValidationContext | None = None,
+    ctx: ValidationContext,
 ) -> dict[str, str]:
     """Validate parent-child consistency across admin1..admin4 using effective row + household values."""
     effective_areas, updated_levels, invalid_levels = _resolve_effective_admin_areas(
-        row_admin_values, household, business_area, ctx=ctx
+        row_admin_values, household, ctx=ctx
     )
 
     errors: dict[str, str] = {}
@@ -254,41 +263,36 @@ def validate_admin_hierarchy(
 FACILITY_ADMIN_P_CODE_COLUMN = "facility_admin_p_code"
 
 
-def handle_facility_field(
-    value: Any, name: str, household: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+def handle_facility_field(  # noqa: PLR0913 – uniform validator interface
+    value: Any,
+    name: str,
+    household: Any,
+    business_area: BusinessArea,
+    program: Program,
+    *,
+    ctx: ValidationContext,
+    admin_p_code: Any = None,
 ) -> Facility | None:
     if value is None or value == "":
         return None
-    admin_p_code = kwargs.get("admin_p_code")
-    ctx: ValidationContext | None = kwargs.get("ctx")
-    if ctx is not None:
-        return ctx.facilities_by_key[(str(value), str(admin_p_code))]
-    return Facility.objects.get(
-        name=value,
-        business_area=business_area,
-        admin_area__p_code=admin_p_code,
-    )
+    return ctx.facilities_by_key[(str(value), str(admin_p_code))]
 
 
-def validate_facility(
-    value: Any, name: str, model_class: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+def validate_facility(  # noqa: PLR0913 – uniform validator interface
+    value: Any,
+    name: str,
+    model_class: Any,
+    business_area: BusinessArea,
+    program: Program,
+    *,
+    ctx: ValidationContext,
+    admin_p_code: Any = None,
 ) -> str | None:
     if value is None or value == "":
         return None
-    admin_p_code = kwargs.get("admin_p_code")
     if admin_p_code is None or admin_p_code == "":
         return f"Column {FACILITY_ADMIN_P_CODE_COLUMN} is required when {name} is set"
-    ctx: ValidationContext | None = kwargs.get("ctx")
-    exists = (
-        (value, admin_p_code) in ctx.facilities_by_key
-        if ctx is not None
-        else Facility.objects.filter(
-            name=value,
-            business_area=business_area,
-            admin_area__p_code=admin_p_code,
-        ).exists()
-    )
-    if not exists:
+    if (str(value), str(admin_p_code)) not in ctx.facilities_by_key:
         return (
             f"Facility with name {value} and admin_area p_code {admin_p_code} "
             f"not found in business area {business_area.slug}"
@@ -398,6 +402,17 @@ def validate_phone_number(
     return None
 
 
+def validate_max_length(
+    value: Any, name: str, model_class: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+) -> str | None:
+    if value is None or value == "":
+        return None
+    max_length = model_class._meta.get_field(name).max_length
+    if max_length is not None and len(str(value)) > max_length:
+        return f"{value} for column {name} must be at most {max_length} characters"
+    return None
+
+
 def _get_field_choices_values(model_class: type[Model], field_name: str) -> list[Any]:
     field = model_class._meta.get_field(field_name)
     if field.choices:
@@ -466,19 +481,10 @@ def _lookup_flex_attribute(
     name: str,
     associated_with: int,
     *,
-    ctx: ValidationContext | None = None,
+    ctx: ValidationContext,
 ) -> tuple[FlexibleAttribute | None, set[str]]:
-    if ctx is not None:
-        attr = ctx.flex_attributes.get((associated_with, name))
-        choices = ctx.flex_choices_by_attr_id.get(attr.id, set()) if attr is not None else set()
-        return attr, choices
-    attr = (
-        FlexibleAttribute.objects.select_related("pdu_data")
-        .prefetch_related("choices")
-        .filter(name=name, associated_with=associated_with)
-        .first()
-    )
-    choices = {choice.name for choice in attr.choices.all()} if attr is not None else set()
+    attr = ctx.flex_attributes.get((associated_with, name))
+    choices = ctx.flex_choices_by_attr_id.get(attr.id, set()) if attr is not None else set()
     return attr, choices
 
 
@@ -512,19 +518,6 @@ def _validate_geopoint_flex_value(value: Any, name: str) -> str | None:
     return None
 
 
-def _validate_pdu_flex_value(value: Any, name: str, flex_attr: FlexibleAttribute) -> str | None:
-    if flex_attr.pdu_data is None:
-        return None
-    subtype = flex_attr.pdu_data.subtype
-    if subtype == PeriodicFieldData.DECIMAL:
-        return _validate_decimal_value(value, name)
-    if subtype == PeriodicFieldData.DATE:
-        return _validate_date_value(value, name)
-    if subtype == PeriodicFieldData.BOOL and parse_boolean(value) is None:
-        return f"{value} for column {name} is not a valid boolean allowed values are TRUE or FALSE"
-    return None
-
-
 def _validate_select_one_flex_value(value: Any, name: str, valid_choices: set[str]) -> str | None:
     if str(value) not in valid_choices:
         return f"Invalid value {value} for column {name} allowed values are {sorted(valid_choices)}"
@@ -546,16 +539,21 @@ _FLEX_TYPE_VALIDATORS: dict[str, Callable[[Any, str, FlexibleAttribute, set[str]
     FlexibleAttribute.GEOPOINT: lambda v, name, _a, _c: _validate_geopoint_flex_value(v, name),
     FlexibleAttribute.SELECT_ONE: lambda v, name, _a, choices: _validate_select_one_flex_value(v, name, choices),
     FlexibleAttribute.SELECT_MANY: lambda v, name, _a, choices: _validate_select_many_flex_value(v, name, choices),
-    FlexibleAttribute.PDU: lambda v, name, attr, _c: _validate_pdu_flex_value(v, name, attr),
+    FlexibleAttribute.PDU: lambda _v, name, _a, _c: f"PDU flex field {name} cannot be updated via Universal Update",
 }
 
 
-def validate_flex_field(
-    value: Any, name: str, model_class: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+def validate_flex_field(  # noqa: PLR0913 – uniform validator interface
+    value: Any,
+    name: str,
+    model_class: Any,
+    business_area: BusinessArea,
+    program: Program,
+    *,
+    ctx: ValidationContext,
 ) -> str | None:
     if value is None or value == "":
         return None
-    ctx: ValidationContext | None = kwargs.get("ctx")
     associated_with = _associated_with_for_model(model_class)
     flex_attr, valid_choices = _lookup_flex_attribute(name, associated_with, ctx=ctx)
     if flex_attr is None:
@@ -566,34 +564,26 @@ def validate_flex_field(
     return validator_fn(value, name, flex_attr, valid_choices)
 
 
-def _handle_pdu_flex_value(value: Any, flex_attr: FlexibleAttribute) -> Any:
-    if flex_attr.pdu_data is None:
-        return str(value)
-    subtype = flex_attr.pdu_data.subtype
-    if subtype == PeriodicFieldData.DECIMAL:
-        return _parse_strict_decimal(value)
-    if subtype == PeriodicFieldData.DATE:
-        return timezone_datetime(value).date().isoformat()
-    if subtype == PeriodicFieldData.BOOL:
-        return parse_boolean(value)
-    return str(value)
-
-
 _FLEX_TYPE_HANDLERS: dict[str, Callable[[Any, FlexibleAttribute], Any]] = {
     FlexibleAttribute.INTEGER: lambda v, _a: _parse_strict_integer(v),
     FlexibleAttribute.DECIMAL: lambda v, _a: _parse_strict_decimal(v),
     FlexibleAttribute.DATE: lambda v, _a: timezone_datetime(v).date().isoformat(),
+    FlexibleAttribute.GEOPOINT: lambda v, _a: [float(part.strip()) for part in str(v).split(",")],
     FlexibleAttribute.SELECT_MANY: lambda v, _a: split_multiselect_values(v),
-    FlexibleAttribute.PDU: _handle_pdu_flex_value,
 }
 
 
-def handle_flex_field(
-    value: Any, column_name: str, target_object: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+def handle_flex_field(  # noqa: PLR0913 – uniform validator interface
+    value: Any,
+    column_name: str,
+    target_object: Any,
+    business_area: BusinessArea,
+    program: Program,
+    *,
+    ctx: ValidationContext,
 ) -> Any:
     if value is None or value == "":
         return None
-    ctx: ValidationContext | None = kwargs.get("ctx")
     attr_name = column_name.split("__", 1)[1] if "__" in column_name else column_name
     associated_with = _associated_with_for_model(target_object)
     flex_attr, _choices = _lookup_flex_attribute(attr_name, associated_with, ctx=ctx)
@@ -619,6 +609,7 @@ def simple_generator_handler(value: Any) -> Any:
 
 GENERATOR_TYPE_HANDLER = {
     bool: boolean_generator_handler,
+    datetime: lambda value: value.replace(tzinfo=None).isoformat(),
     Area: lambda value: value.p_code,
     Country: lambda value: value.name,
     Facility: lambda value: value.name,

@@ -23,6 +23,8 @@ def split_multiselect_values(value: Any) -> list[str]:
 def parse_boolean(value: Any) -> bool | None:
     if isinstance(value, bool):
         return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
     if isinstance(value, str):
         normalized = value.strip().lower()
         if normalized in _TRUE_VALUES:

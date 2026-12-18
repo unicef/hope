@@ -6,6 +6,7 @@ from typing import Any
 from zipfile import BadZipFile
 
 from django.db import transaction
+from django.utils.functional import cached_property
 import openpyxl
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
@@ -57,7 +58,6 @@ from hope.models import (
     FlexibleAttribute,
     Household,
     Individual,
-    PeriodicFieldData,
     UniversalUpdate,
 )
 
@@ -82,7 +82,7 @@ class UniversalIndividualUpdateService:
         self.household_fields = {
             column_name: data
             for column_name, data in household_fields.items()
-            if data[0] in universal_update.household_fields
+            if data[0] in universal_update.household_fields or column_name in universal_update.household_fields
         }
         self.individual_fields = {
             column_name: data
@@ -115,7 +115,10 @@ class UniversalIndividualUpdateService:
         self.countries = {country.name: country for country in Country.objects.all()}
         self.delivery_mechanisms_account_types = {at.key: at for at in AccountType.objects.all()}
         self.batch_size = batch_size
-        self.ctx = self._build_validation_context()
+
+    @cached_property
+    def ctx(self) -> ValidationContext:
+        return self._build_validation_context()
 
     def _build_validation_context(self) -> ValidationContext:
         areas_by_p_code = {
@@ -178,9 +181,6 @@ class UniversalIndividualUpdateService:
                 columns.append(pair[0])
         return columns
 
-    def get_individual_row_dict(self, individual: Individual) -> dict[str, Any]:
-        return dict(zip(self.get_template_columns(), self.get_individual_row(individual), strict=True))
-
     def validate_headers(self, headers: list[Any]) -> list[str]:
         header_set = set(headers)
         errors: list[str] = []
@@ -223,12 +223,6 @@ class UniversalIndividualUpdateService:
             field_errors.update(validate_admin_hierarchy(row_admin_values, household, self.business_area, ctx=self.ctx))
         return field_errors
 
-    def validate_household_fields(
-        self, row: tuple[Any, ...], headers: list[str], household: Any, row_index: int
-    ) -> list[str]:
-        field_errors = self._validate_household_fields_dict(row, headers, household)
-        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
-
     def _validate_individual_fields_dict(self, row: tuple[Any, ...], headers: list[str]) -> dict[str, str]:
         field_errors: dict[str, str] = {}
         for field, (name, validator, _handler) in self.individual_fields.items():
@@ -240,10 +234,6 @@ class UniversalIndividualUpdateService:
                 field_errors[field] = error
         return field_errors
 
-    def validate_individual_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
-        field_errors = self._validate_individual_fields_dict(row, headers)
-        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
-
     def _validate_individual_flex_fields_dict(self, row: tuple[Any, ...], headers: list[str]) -> dict[str, str]:
         field_errors: dict[str, str] = {}
         for field, (name, validator, _handler) in self.individual_flex_fields.items():
@@ -253,10 +243,6 @@ class UniversalIndividualUpdateService:
                 field_errors[field] = error
         return field_errors
 
-    def validate_individual_flex_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
-        field_errors = self._validate_individual_flex_fields_dict(row, headers)
-        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
-
     def _validate_household_flex_fields_dict(self, row: tuple[Any, ...], headers: list[str]) -> dict[str, str]:
         field_errors: dict[str, str] = {}
         for field, (name, validator, _handler) in self.household_flex_fields.items():
@@ -265,10 +251,6 @@ class UniversalIndividualUpdateService:
             if error:
                 field_errors[field] = error
         return field_errors
-
-    def validate_household_flex_fields(self, row: tuple[Any, ...], headers: list[str], row_index: int) -> list[str]:
-        field_errors = self._validate_household_flex_fields_dict(row, headers)
-        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
 
     def _validate_documents_dict(
         self,
@@ -303,16 +285,6 @@ class UniversalIndividualUpdateService:
                     f"Country not found for field {country_column_name} and value {country_text}"
                 )
         return field_errors
-
-    def validate_documents(
-        self,
-        row: tuple[Any, ...],
-        headers: list[str],
-        individual: Individual,
-        row_index: int,
-    ) -> list[str]:
-        field_errors = self._validate_documents_dict(row, headers, individual)
-        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
 
     def _validate_account_type_dict(
         self,
@@ -365,16 +337,6 @@ class UniversalIndividualUpdateService:
             field_errors.update(self._validate_account_type_dict(row, headers, account_type, account_columns_mapping))
         return field_errors
 
-    def validate_accounts(
-        self,
-        row: tuple[Any, ...],
-        headers: list[str],
-        individual: Individual,
-        row_index: int,
-    ) -> list[str]:
-        field_errors = self._validate_accounts_dict(row, headers)
-        return [f"Row: {row_index} - {error}" for error in field_errors.values()]
-
     def _validate_row_dict(
         self,
         row: tuple[Any, ...],
@@ -400,15 +362,6 @@ class UniversalIndividualUpdateService:
     def _is_boolean_household_column(self, col_name: str) -> bool:
         if col_name in self.household_fields:
             return self.household_fields[col_name][1] is validate_boolean
-        if col_name in self.household_flex_fields:
-            attr_name = self.household_flex_fields[col_name][0]
-            flex_attr = self.ctx.flex_attributes.get((FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD, attr_name))
-            return (
-                flex_attr is not None
-                and flex_attr.type == FlexibleAttribute.PDU
-                and flex_attr.pdu_data is not None
-                and flex_attr.pdu_data.subtype == PeriodicFieldData.BOOL
-            )
         return False
 
     def _normalize_conflict_value(self, col_name: str, value: Any) -> str:
@@ -513,6 +466,9 @@ class UniversalIndividualUpdateService:
                 f"Validating row {first_row_index - 2}"
                 f" to {min(first_row_index - 2 + self.batch_size, sheet.max_row - 1)} Indivduals"
             )
+            for row_index, row in chunk:
+                if self._extract_unicef_id(row, uid_idx) is None and any(cell not in (None, "") for cell in row):
+                    errors.append(f"Row: {row_index} - unicef_id is missing")
             chunk_rows = self._extract_chunk_rows(chunk, uid_idx)
             individuals_by_uid = self._fetch_individuals_by_unicef_id([uid for _, _, uid in chunk_rows])
             for row_index, row, unicef_id in chunk_rows:
@@ -729,27 +685,17 @@ class UniversalIndividualUpdateService:
                 documents_to_create.extend(documents_to_create_part)
                 self.handle_account_update(row, headers, individual)
                 individuals_to_update.append(individual)
-                if len(individuals_to_update) == self.batch_size:
-                    self.batch_update(
-                        document_fields_to_update=document_fields_to_update,
-                        documents_to_create=documents_to_create,
-                        documents_to_update=documents_to_update,
-                        household_fields_to_update=household_fields_to_update,
-                        households_to_update=list(households_by_id.values()),
-                        individual_fields_to_update=individual_fields_to_update,
-                        individuals_to_update=individuals_to_update,
-                    )
-                    households_by_id.clear()
-        self.batch_update(
-            document_fields_to_update=document_fields_to_update,
-            documents_to_create=documents_to_create,
-            documents_to_update=documents_to_update,
-            household_fields_to_update=household_fields_to_update,
-            households_to_update=list(households_by_id.values()),
-            individual_fields_to_update=individual_fields_to_update,
-            individuals_to_update=individuals_to_update,
-        )
-        households_by_id.clear()
+            if individuals_to_update:
+                self.batch_update(
+                    document_fields_to_update=document_fields_to_update,
+                    documents_to_create=documents_to_create,
+                    documents_to_update=documents_to_update,
+                    household_fields_to_update=household_fields_to_update,
+                    households_to_update=list(households_by_id.values()),
+                    individual_fields_to_update=individual_fields_to_update,
+                    individuals_to_update=individuals_to_update,
+                )
+            households_by_id.clear()
         return individual_ids
 
     def batch_update(
@@ -868,9 +814,10 @@ class UniversalIndividualUpdateService:
         ws = wb.active
         ws.append(columns)
 
+        unicef_ids = [uid.strip() for uid in (self.universal_update.unicef_ids or "").split(",") if uid.strip()]
         individuals = Individual.objects.filter(
             program=self.universal_update.program,
-            unicef_id__in=self.universal_update.unicef_ids.split(","),
+            unicef_id__in=unicef_ids,
         )
         individuals_length = len(individuals)
 

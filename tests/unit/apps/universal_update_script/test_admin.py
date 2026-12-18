@@ -230,13 +230,30 @@ def test_flex_field_choices_show_english_label_and_fallback_to_name():
         associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
         label={"English(EN)": ""},
     )
+    FlexibleAttribute.objects.create(
+        name="photo",
+        type=FlexibleAttribute.IMAGE,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "Photo"},
+    )
+    FlexibleAttribute.objects.create(
+        name="pdu_field",
+        type=FlexibleAttribute.PDU,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD,
+        label={"English(EN)": "PDU Field"},
+    )
 
     form = UniversalUpdateAdminForm()
     ind_choices = dict(form.fields["individual_flex_fields_fields"].widget.choices)
     hh_choices = dict(form.fields["household_flex_fields_fields"].widget.choices)
+    household_choices = dict(form.fields["household_fields"].widget.choices)
 
     assert ind_choices["muac_score"] == "MUAC Score (muac_score)"
     assert hh_choices["raw_hh_key"] == "raw_hh_key"
+    assert "photo" not in ind_choices
+    assert "pdu_field" not in hh_choices
+    assert household_choices["child_hoh"] == "hh__child_hoh"
+    assert household_choices["address"] == "address"
     assert format_flex_field_label("x", None) == "x"
 
 

@@ -139,8 +139,10 @@ class UniversalUpdateAdminForm(forms.ModelForm):
 
     def _get_flex_field_choices(self, associated_with: int) -> Iterator[tuple[str, str]]:
         choices: dict[str, str] = {}
-        for name, label in FlexibleAttribute.objects.filter(associated_with=associated_with).values_list(
-            "name", "label"
+        for name, label in (
+            FlexibleAttribute.objects.filter(associated_with=associated_with)
+            .exclude(type__in=[FlexibleAttribute.IMAGE, FlexibleAttribute.PDU])
+            .values_list("name", "label")
         ):
             choices[name] = format_flex_field_label(name, label)
         yield from choices.items()
@@ -149,8 +151,8 @@ class UniversalUpdateAdminForm(forms.ModelForm):
         return self._get_flex_field_choices(FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL)
 
     def get_dynamic_household_fields_choices(self) -> Iterator[tuple[str, str]]:
-        for field_data in household_fields.values():
-            yield (field_data[0], field_data[0])
+        for column_name, field_data in household_fields.items():
+            yield (field_data[0], column_name)
 
     def get_dynamic_household_flex_fields_choices(self) -> Iterator[tuple[str, str]]:
         return self._get_flex_field_choices(FlexibleAttribute.ASSOCIATED_WITH_HOUSEHOLD)
