@@ -1,6 +1,7 @@
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
+from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
 from hope.models import (
@@ -14,17 +15,12 @@ from hope.models import (
 )
 
 from .conftest import (
-    CRITERIA,
     CYCLE_TITLE,
     GROUP_NAME,
     HOUSEHOLD_BLOCK,
     HOUSEHOLD_SIZE,
-    HOUSEHOLDS_COUNT,
-    OTHER_PURPOSE_NAME,
     PURPOSE_NAME,
     SECOND_CYCLE_TITLE,
-    SECOND_GROUP_NAME,
-    STATUS,
     accept_missing_fsp_warning,
     choose_criteria_field,
     save_criteria_dialog,
@@ -33,8 +29,6 @@ from .conftest import (
 )
 
 pytestmark = pytest.mark.django_db()
-
-TP_ROWS = 'tbody tr:not([data-cy="group-header-row"])'
 
 
 def test_tp_list_shows_group_header_row(
@@ -54,20 +48,12 @@ def test_tp_list_shows_group_header_row(
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/")
-        browser.wait_for_element_visible('[data-cy="group-header-row"]')
-        browser.assert_text(GROUP_NAME, '[data-cy="group-header-row"]')
-        browser.assert_text("Targeting", 'h5[data-cy="page-header-title"]')
-        browser.assert_text("CREATE NEW", 'a[data-cy="button-new-tp"]')
+        browser.assert_exact_text(GROUP_NAME, 'tr[data-cy="group-header-row"]')
+        browser.assert_exact_text("Targeting", 'h5[data-cy="page-header-title"]')
+        browser.assert_exact_text("CREATE NEW", 'a[data-cy="button-new-tp"]')
         browser.wait_for_text(targeting_tp.name, "table")
-        assert [label.text for label in browser.find_elements('span[data-cy="table-label"]')] == [
-            "Name",
-            "Status",
-            "Num. of Households",
-            "Date Created",
-            "Last Edited",
-            "Created by",
-        ]
-        assert len(browser.find_elements(TP_ROWS)) == 2
+        browser.assert_exact_text("Name\nStatus\nNum. of Households\nDate Created\nLast Edited\nCreated by", "thead tr")
+        assert len(browser.find_elements('tbody tr:not([data-cy="group-header-row"])')) == 2
 
 
 def test_tp_details_shows_summary(
@@ -90,34 +76,33 @@ def test_tp_details_shows_summary(
     ):
         browser.login(username="noperm_user")
         browser.open(tp_url(composed_tp))
-        browser.wait_for_text(composed_tp.name, 'h5[data-cy="page-header-title"]')
+        browser.assert_exact_text(composed_tp.name, 'h5[data-cy="page-header-title"]')
         browser.assert_element_visible('button[data-cy="button-target-population-duplicate"]')
         browser.assert_element_visible('button[data-cy="button-delete"]')
-        browser.assert_text("EDIT", 'a[data-cy="button-edit"]')
-        browser.assert_text("REBUILD", 'button[data-cy="button-rebuild"]')
-        browser.assert_text("LOCK", 'button[data-cy="button-target-population-lock"]')
-        browser.assert_text("Details", 'div[data-cy="details-title"]')
-        browser.assert_text("OPEN", 'div[data-cy="label-Status"]')
-        browser.assert_text("OPEN", STATUS)
-        browser.assert_text("CREATED BY", 'div[data-cy="labelized-field-container-created-by"]')
-        browser.assert_text("Anna Creator", 'div[data-cy="label-created by"]')
-        browser.assert_text("PROGRAMME", 'div[data-cy="labelized-field-container-program-name"]')
-        browser.assert_text(program.name, 'div[data-cy="label-Programme"]')
-        browser.assert_exact_text("3", 'div[data-cy="label-Female Children"]')
-        browser.assert_exact_text("1", 'div[data-cy="label-Male Children"]')
-        browser.assert_exact_text("1", 'div[data-cy="label-Female Adults"]')
-        browser.assert_exact_text("1", 'div[data-cy="label-Male Adults"]')
-        browser.assert_exact_text("2", 'div[data-cy="label-Total Number of Households"]')
-        browser.assert_exact_text("6", 'div[data-cy="label-Targeted Individuals"]')
-        browser.assert_text("Households", 'h6[data-cy="table-title"]')
+        browser.assert_exact_text("EDIT", 'a[data-cy="button-edit"]')
+        browser.assert_exact_text("REBUILD", 'button[data-cy="button-rebuild"]')
+        browser.assert_exact_text("LOCK", 'button[data-cy="button-target-population-lock"]')
+        browser.assert_exact_text("Details", 'div[data-cy="details-title"]')
+        browser.assert_exact_text("OPEN", 'div[data-cy="target-population-status"]')
+        browser.assert_exact_text("CREATED BY\nAnna Creator", 'div[data-cy="labelized-field-container-created-by"]')
+        browser.assert_exact_text(f"PROGRAMME\n{program.name}", 'div[data-cy="labelized-field-container-program-name"]')
+        assert_labels(
+            browser,
+            {
+                "Status": "OPEN",
+                "Female Children": "3",
+                "Male Children": "1",
+                "Female Adults": "1",
+                "Male Adults": "1",
+                "Total Number of Households": "2",
+                "Targeted Individuals": "6",
+            },
+        )
+        browser.assert_exact_text("Households", 'h6[data-cy="table-title"]')
         browser.wait_for_element_visible('[data-cy="target-population-household-row"]')
-        assert [label.text for label in browser.find_elements('span[data-cy="table-label"]')] == [
-            "Household ID",
-            "Head of Household",
-            "Household Size",
-            "Administrative Level 2",
-            "Score",
-        ]
+        browser.assert_exact_text(
+            "Household ID\nHead of Household\nHousehold Size\nAdministrative Level 2\nScore", "thead tr"
+        )
 
 
 def test_targeting_info_dialog_shows_tabs(
@@ -156,9 +141,8 @@ def test_tp_details_shows_group_and_purpose(
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/{targeting_tp.id}")
-        browser.wait_for_element_visible('h5[data-cy="page-header-title"]')
-        browser.assert_text(GROUP_NAME, 'div[data-cy="label-Payment Plan"]')
-        browser.assert_text(PURPOSE_NAME, 'div[data-cy="label-Purposes"]')
+        browser.wait_for_text(targeting_tp.name, 'h5[data-cy="page-header-title"]')
+        assert_labels(browser, {"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME})
 
 
 def test_create_tp_with_group_and_purpose(
@@ -184,7 +168,6 @@ def test_create_tp_with_group_and_purpose(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/")
         browser.wait_for_element_clickable('a[data-cy="button-new-tp"]').click()
-        browser.wait_for_element_visible('[data-cy="filters-program-cycle-autocomplete"]')
 
         browser.click('[data-cy="filters-program-cycle-autocomplete"]')
         browser.select_listbox_element(CYCLE_TITLE)
@@ -193,25 +176,21 @@ def test_create_tp_with_group_and_purpose(
         browser.click('[data-cy="filters-payment-plan-autocomplete"]')
         browser.select_listbox_element(GROUP_NAME)
 
-        browser.wait_for_element_visible('input[data-cy="input-name"]')
         browser.type('input[data-cy="input-name"]', "E2E Create TP")
 
         browser.select_chip_option(PURPOSE_NAME, '[data-cy="input-payment-plan-purposes"]')
 
         # Add minimal criteria so the form can be submitted
         browser.wait_for_element_clickable('[data-cy="button-target-population-add-criteria"]').click()
-        browser.wait_for_element_visible('[data-cy="input-included-household-ids"] textarea')
         browser.type('[data-cy="input-included-household-ids"] textarea', targeting_household.unicef_id)
         browser.wait_for_element_clickable('[role="dialog"] [data-cy="button-target-population-add-criteria"]').click()
         # First criteria: warning dialog appears because no FSP/payment channel was set
         browser.wait_for_element_clickable('[data-cy="button-confirm"]').click()
         browser.wait_for_element_absent('[data-cy="input-included-household-ids"] textarea')
 
-        browser.wait_for_element_clickable('[data-cy="button-target-population-create"]')
-        browser.click('[data-cy="button-target-population-create"]')
-        browser.wait_for_text("E2E Create TP", 'h5[data-cy="page-header-title"]', timeout=20)
-        browser.assert_text(GROUP_NAME, 'div[data-cy="label-Payment Plan"]')
-        browser.assert_text(PURPOSE_NAME, 'div[data-cy="label-Purposes"]')
+        browser.wait_for_element_clickable('[data-cy="button-target-population-create"]').click()
+        browser.assert_exact_text("E2E Create TP", 'h5[data-cy="page-header-title"]', timeout=20)
+        assert_labels(browser, {"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME})
 
 
 def test_create_tp_dropdowns_show_only_relevant_options(
@@ -236,10 +215,9 @@ def test_create_tp_dropdowns_show_only_relevant_options(
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/")
         browser.wait_for_element_clickable('a[data-cy="button-new-tp"]').click()
 
-        browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]')
+        # other_purpose is not on the programme, so only the programme's purpose is offered.
         browser.click('[data-cy="input-payment-plan-purposes"] input')
-        browser.wait_for_text(PURPOSE_NAME, 'ul[role="listbox"]')
-        browser.assert_text_not_visible(OTHER_PURPOSE_NAME, 'ul[role="listbox"]')
+        browser.assert_exact_text(PURPOSE_NAME, 'ul[role="listbox"]')
         # Close the listbox by clicking the page header
         browser.click('h5[data-cy="page-header-title"]')
         browser.wait_for_element_absent('ul[role="listbox"]')
@@ -247,9 +225,10 @@ def test_create_tp_dropdowns_show_only_relevant_options(
         browser.click('[data-cy="filters-program-cycle-autocomplete"]')
         browser.select_listbox_element(CYCLE_TITLE)
         browser.wait_for_element_clickable('[data-cy="filters-payment-plan-autocomplete"] input')
+        # second_targeting_group is in another cycle, so only this cycle's payment plans are offered.
         browser.click('[data-cy="filters-payment-plan-autocomplete"]')
-        browser.wait_for_text(GROUP_NAME, 'ul[role="listbox"]')
-        browser.assert_text_not_visible(SECOND_GROUP_NAME, 'ul[role="listbox"]')
+        options = browser.wait_for_text(GROUP_NAME, 'ul[role="listbox"]').text
+        assert sorted(options.split("\n")) == ["Default Payment Plan", GROUP_NAME]
 
 
 def test_edit_tp_shows_group_and_purpose(
@@ -273,7 +252,6 @@ def test_edit_tp_shows_group_and_purpose(
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/edit-tp/{targeting_tp.id}")
-        browser.wait_for_element_visible('[data-cy="filters-program-cycle-autocomplete"]')
 
         # Purposes field is shown because targeting_tp is the latest plan in its cycle
         browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]')
@@ -287,13 +265,11 @@ def test_edit_tp_shows_group_and_purpose(
         browser.type('input[name="groupName"]', "Edited Group")
         browser.wait_for_element_clickable('[data-cy="button-create-group-submit"]').click()
 
-        browser.wait_for_element_clickable('[data-cy="button-save"]')
-        browser.click('[data-cy="button-save"]')
+        browser.wait_for_element_clickable('[data-cy="button-save"]').click()
 
         # Wait for edit form to disappear (navigate to detail page on success)
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        browser.assert_text("Edited Group", 'div[data-cy="label-Payment Plan"]')
-        browser.assert_text(PURPOSE_NAME, 'div[data-cy="label-Purposes"]')
+        assert_labels(browser, {"Payment Plan": "Edited Group", "Purposes": PURPOSE_NAME})
 
 
 def test_duplicate_tp_with_group_and_purpose(
@@ -316,8 +292,6 @@ def test_duplicate_tp_with_group_and_purpose(
         browser.open(tp_url(built_tp))
 
         browser.wait_for_element_clickable('[data-cy="button-target-population-duplicate"]').click()
-        browser.wait_for_element_visible('input[name="name"]')
-
         browser.type('input[name="name"]', "E2E Duplicate TP")
 
         browser.click('[data-cy="filters-program-cycle-autocomplete"]')
@@ -332,11 +306,10 @@ def test_duplicate_tp_with_group_and_purpose(
         # Save the duplicate — same data-cy as the button that opened the dialog
         browser.wait_for_element_clickable('[role="dialog"] [data-cy="button-target-population-duplicate"]').click()
 
-        browser.wait_for_text("E2E Duplicate TP", 'h5[data-cy="page-header-title"]')
-        browser.assert_text(GROUP_NAME, 'div[data-cy="label-Payment Plan"]')
-        browser.assert_text(PURPOSE_NAME, 'div[data-cy="label-Purposes"]')
-        browser.assert_text("OPEN", STATUS)
-        browser.assert_text(program.name, 'div[data-cy="label-Programme"]')
+        browser.assert_exact_text("E2E Duplicate TP", 'h5[data-cy="page-header-title"]')
+        assert_labels(
+            browser, {"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME, "Status": "OPEN", "Programme": program.name}
+        )
         # The copy re-runs the same criteria, so it targets what the original does.
         browser.wait_for_exact_text(
             str(built_tp.total_households_count), 'div[data-cy="label-Total Number of Households"]', timeout=20
@@ -366,7 +339,7 @@ def test_edit_tp_criteria_and_name(
         browser.login(username="noperm_user")
         browser.open(tp_url(built_tp))
         browser.click('a[data-cy="button-edit"]')
-        browser.click(f'{CRITERIA} button[data-cy="button-edit"]')
+        browser.click('div[data-cy="criteria-container"] button[data-cy="button-edit"]')
         browser.click('[role="dialog"] button[data-cy="button-household-rule"]')
         choose_criteria_field(browser, HOUSEHOLD_BLOCK.format(1), HOUSEHOLD_SIZE)
         browser.type('input[data-cy="input-householdsFiltersBlocks[1].value.from"]', "2")
@@ -377,9 +350,12 @@ def test_edit_tp_criteria_and_name(
         browser.click('button[data-cy="button-save"]')
 
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        browser.wait_for_text("Edited TP", 'h5[data-cy="page-header-title"]')
-        browser.assert_text(f"{HOUSEHOLD_SIZE}: 2 - 4", CRITERIA)
-        browser.wait_for_exact_text("1", HOUSEHOLDS_COUNT, timeout=20)
+        browser.assert_exact_text("Edited TP", 'h5[data-cy="page-header-title"]')
+        # The details page doesn't keep the order of the rules, so wait for both and compare them sorted.
+        browser.wait_for_text(f"{HOUSEHOLD_SIZE}: 1 - 10", 'div[data-cy="criteria-container"]')
+        criteria = browser.find_element('div[data-cy="criteria-container"]').text
+        assert sorted(criteria.split("\n")) == [f"{HOUSEHOLD_SIZE}: 1 - 10", f"{HOUSEHOLD_SIZE}: 2 - 4"]
+        browser.wait_for_exact_text("1", '[data-cy="total-number-of-households-count"]', timeout=20)
         built_tp.refresh_from_db()
         assert built_tp.name == "Edited TP"
         assert targeted_household_ids(built_tp) == {sized_households[1].unicef_id}
@@ -402,7 +378,7 @@ def test_edit_latest_tp_purposes_are_editable(
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/edit-tp/{targeting_tp.id}")
-        browser.wait_for_element_visible('input[name="name"]')
+        browser.assert_value('input[name="name"]', targeting_tp.name)
         browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]')
 
 
@@ -453,7 +429,7 @@ def test_edit_tp_without_cycle_list_permission_keeps_its_cycle(
         browser.wait_for_element_clickable('[data-cy="button-save"]').click()
 
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        browser.assert_text("Renamed TP", 'h5[data-cy="page-header-title"]')
+        browser.assert_exact_text("Renamed TP", 'h5[data-cy="page-header-title"]')
         targeting_tp.refresh_from_db()
         assert targeting_tp.name == "Renamed TP"
         assert targeting_tp.program_cycle.title == CYCLE_TITLE
@@ -475,8 +451,8 @@ def test_create_tp_without_cycle_list_permission_shows_permission_denied(
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/create")
-        browser.wait_for_text("Permission Denied")
-        browser.assert_text("PM_PROGRAMME_CYCLE_VIEW_LIST")
+        browser.assert_exact_text("Permission Denied", 'div[data-cy="permission-denied-title"]')
+        browser.assert_exact_text("PM_PROGRAMME_CYCLE_VIEW_LIST", 'div[data-cy="permission-denied-permission"]')
         browser.assert_element_absent('[data-cy="filters-program-cycle-autocomplete"]')
 
 
@@ -496,5 +472,5 @@ def test_duplicate_hidden_without_cycle_list_permission(
     ):
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/{targeting_tp.id}")
-        browser.wait_for_element_visible('h5[data-cy="page-header-title"]')
+        browser.wait_for_text(targeting_tp.name, 'h5[data-cy="page-header-title"]')
         browser.assert_element_absent('[data-cy="button-target-population-duplicate"]')

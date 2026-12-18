@@ -16,7 +16,6 @@ from .conftest import BUILT_TP_NAME
 pytestmark = pytest.mark.django_db()
 
 LOCKED_TP_NAME = "Locked Large TP"
-FIRST_ROW = 'tr[data-cy="group-header-row"] + tr'
 
 
 @pytest.fixture
@@ -87,7 +86,8 @@ def test_tp_list_filter(
         browser.click('button[data-cy="button-filters-apply"]')
 
         browser.wait_for_text_not_visible(hidden, "table")
-        browser.assert_text(shown, "table")
+        browser.assert_exact_text(shown, 'tr[data-cy="group-header-row"] + tr td:nth-child(1)')
+        assert len(browser.find_elements('tbody tr:not([data-cy="group-header-row"])')) == 1
 
 
 def test_create_button_disabled_when_programme_not_active(
@@ -109,7 +109,7 @@ def test_create_button_disabled_when_programme_not_active(
         browser.wait_for_text(BUILT_TP_NAME, "table")
         browser.assert_element_absent('a[data-cy="button-new-tp"]')
         browser.hover('[data-cy="button-new-tp-disabled"]')
-        browser.wait_for_text("Program has to be active to create a new Target Population", 'div[role="tooltip"]')
+        browser.assert_exact_text("Program has to be active to create a new Target Population", 'div[role="tooltip"]')
 
 
 def create_sortable_tp(
@@ -154,7 +154,6 @@ def test_tp_list_sorting(
     column: str,
 ) -> None:
     first, second = sortable_tps
-    column_header = f'th[data-cy="{column}"] span[role="button"]'
     with grant_permission(
         user_with_no_permissions,
         business_area,
@@ -165,7 +164,7 @@ def test_tp_list_sorting(
         browser.open(tp_list_url(first.program_cycle.program))
         browser.wait_for_text(first.name, "table")
 
-        browser.click(column_header)
-        browser.wait_for_text(first.name, FIRST_ROW)
-        browser.click(column_header)
-        browser.wait_for_text(second.name, FIRST_ROW)
+        browser.click(f'th[data-cy="{column}"] span[role="button"]')
+        browser.assert_exact_text(first.name, 'tr[data-cy="group-header-row"] + tr td:nth-child(1)')
+        browser.click(f'th[data-cy="{column}"] span[role="button"]')
+        browser.assert_exact_text(second.name, 'tr[data-cy="group-header-row"] + tr td:nth-child(1)')

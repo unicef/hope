@@ -6,7 +6,7 @@ from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
 from hope.models import BusinessArea, Household, PaymentList, User
 
-from .conftest import BUILT_TP_NAME, CYCLE_TITLE, GROUP_NAME, HOUSEHOLDS_COUNT, PURPOSE_NAME, STATUS, tp_url
+from .conftest import BUILT_TP_NAME, CYCLE_TITLE, GROUP_NAME, PURPOSE_NAME, tp_url
 
 pytestmark = pytest.mark.django_db()
 
@@ -34,11 +34,11 @@ def test_lock_hides_edit_actions_and_unlock_restores_them(
     ):
         browser.login(username="noperm_user")
         browser.open(tp_url(built_tp))
-        browser.wait_for_text("OPEN", STATUS)
+        browser.assert_exact_text("OPEN", 'div[data-cy="target-population-status"]')
 
         browser.click('button[data-cy="button-target-population-lock"]')
         browser.click('button[data-cy="button-target-population-modal-lock"]')
-        browser.wait_for_text("LOCKED", STATUS)
+        browser.assert_exact_text("LOCKED", 'div[data-cy="target-population-status"]')
         browser.wait_for_element_visible('button[data-cy="button-target-population-unlocked"]')
         browser.assert_element_absent('[data-cy="button-edit"]')
         browser.assert_element_absent('button[data-cy="button-rebuild"]')
@@ -47,7 +47,7 @@ def test_lock_hides_edit_actions_and_unlock_restores_them(
         assert built_tp.status == PaymentList.Status.TP_LOCKED
 
         browser.click('button[data-cy="button-target-population-unlocked"]')
-        browser.wait_for_text("OPEN", STATUS)
+        browser.assert_exact_text("OPEN", 'div[data-cy="target-population-status"]')
         browser.wait_for_element_visible('[data-cy="button-edit"]')
         browser.assert_element_absent('button[data-cy="button-target-population-unlocked"]')
         built_tp.refresh_from_db()
@@ -69,11 +69,11 @@ def test_mark_ready_turns_tp_into_draft_payment_list(
     ):
         browser.login(username="noperm_user")
         browser.open(tp_url(locked_tp))
-        browser.wait_for_text("LOCKED", STATUS)
+        browser.assert_exact_text("LOCKED", 'div[data-cy="target-population-status"]')
 
         browser.click('button[data-cy="button-target-population-send-to-hope"]')
         browser.click('button[data-cy="button-target-population-modal-send-to-hope"]')
-        browser.wait_for_text("READY FOR PAYMENT MODULE", STATUS)
+        browser.assert_exact_text("READY FOR PAYMENT MODULE", 'div[data-cy="target-population-status"]')
         locked_tp.refresh_from_db()
         assert locked_tp.status == PaymentList.Status.DRAFT
         browser.assert_element_absent('button[data-cy="button-target-population-unlocked"]')
@@ -84,6 +84,7 @@ def test_rebuild_picks_up_newly_matching_households(
     user_with_no_permissions: User,
     business_area: BusinessArea,
     built_tp: PaymentList,
+    sized_households: list[Household],
     household_added_after_build: Household,
 ) -> None:
     with grant_permission(
@@ -96,12 +97,17 @@ def test_rebuild_picks_up_newly_matching_households(
     ):
         browser.login(username="noperm_user")
         browser.open(tp_url(built_tp))
-        browser.wait_for_text("3", HOUSEHOLDS_COUNT)
+        browser.assert_exact_text("3", '[data-cy="total-number-of-households-count"]')
 
         browser.click('button[data-cy="button-rebuild"]')
-        browser.wait_for_text("Payment List has been rebuilt.")
-        browser.wait_for_text("4", HOUSEHOLDS_COUNT)
-        browser.assert_text(household_added_after_build.unicef_id, "table")
+        browser.assert_exact_text("Payment List has been rebuilt.", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("4", '[data-cy="total-number-of-households-count"]')
+        # The rows are not sorted by ID, so compare the IDs sorted.
+        browser.wait_for_element_visible('tr[data-cy="target-population-household-row"]:nth-child(4)')
+        household_ids = browser.find_elements('tr[data-cy="target-population-household-row"] td:nth-child(1)')
+        assert sorted(cell.text for cell in household_ids) == sorted(
+            household.unicef_id for household in [*sized_households, household_added_after_build]
+        )
         assert built_tp.payment_items.count() == 4
 
 
@@ -124,8 +130,11 @@ def test_delete_open_tp_removes_it_from_the_list(
         browser.click('button[data-cy="button-delete"]')
         browser.click('[role="dialog"] button[data-cy="button-delete"]')
 
-        browser.wait_for_text("Target Population Deleted")
-        browser.wait_for_text("No results", "table")
+        browser.assert_exact_text("Target Population Deleted", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text(
+            "No results\nTry adjusting your search or your filters to find what you are looking for.",
+            'tbody tr[data-cy="table-row"]',
+        )
         browser.assert_text_not_visible(BUILT_TP_NAME, "table")
         assert not PaymentList.objects.filter(id=built_tp.id).exists()
 
@@ -147,7 +156,7 @@ def test_duplicate_locked_tp_creates_open_copy(
     ):
         browser.login(username="noperm_user")
         browser.open(tp_url(locked_tp))
-        browser.wait_for_text("LOCKED", STATUS)
+        browser.assert_exact_text("LOCKED", 'div[data-cy="target-population-status"]')
 
         browser.click('button[data-cy="button-target-population-duplicate"]')
         browser.type('input[name="name"]', "Copy of locked TP")
@@ -159,8 +168,8 @@ def test_duplicate_locked_tp_creates_open_copy(
         browser.select_chip_option(PURPOSE_NAME, '[data-cy="input-payment-plan-purposes"]')
         browser.click('[role="dialog"] [data-cy="button-target-population-duplicate"]')
 
-        browser.wait_for_text("Copy of locked TP", 'h5[data-cy="page-header-title"]')
-        browser.wait_for_text("OPEN", STATUS)
-        browser.wait_for_text("3", HOUSEHOLDS_COUNT)
+        browser.assert_exact_text("Copy of locked TP", 'h5[data-cy="page-header-title"]')
+        browser.assert_exact_text("OPEN", 'div[data-cy="target-population-status"]')
+        browser.assert_exact_text("3", '[data-cy="total-number-of-households-count"]')
         locked_tp.refresh_from_db()
         assert locked_tp.status == PaymentList.Status.TP_LOCKED
