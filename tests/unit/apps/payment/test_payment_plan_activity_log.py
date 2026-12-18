@@ -38,10 +38,9 @@ def cycle(program: Any) -> Any:
 
 @pytest.fixture
 def group(cycle: Any) -> Any:
-    group = cycle.payment_plans.first()
-    group.currency = CurrencyFactory(code="PLN", name="Polish Zloty")
-    group.save(update_fields=["currency"])
-    return group
+    return PaymentPlanFactory(
+        cycle=cycle, name="March Payment Plan", currency=CurrencyFactory(code="PLN", name="Polish Zloty")
+    )
 
 
 @pytest.fixture
@@ -119,7 +118,7 @@ def test_update_group_name_logs_update_entry(
     log = _group_logs(group.id).get()
     assert log.action == LogEntry.UPDATE
     assert log.user == user
-    assert log.changes == {"name": {"from": "Default Payment Plan", "to": "Renamed Payment Plan"}}
+    assert log.changes == {"name": {"from": "March Payment Plan", "to": "Renamed Payment Plan"}}
 
 
 @pytest.mark.enable_activity_log

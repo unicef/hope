@@ -17,6 +17,7 @@ from extras.test_utils.factories import (
     IndividualFactory,
     PaymentFactory,
     PaymentListFactory,
+    PaymentPlanFactory,
     PaymentPlanPurposeFactory,
     ProgramCycleFactory,
     ProgramFactory,
@@ -86,12 +87,14 @@ def program(business_area: Any) -> Program:
 
 @pytest.fixture
 def program_cycle(program: Program) -> Any:
-    return ProgramCycleFactory(
+    program_cycle = ProgramCycleFactory(
         program=program,
         start_date=timezone.datetime(2021, 10, 10, tzinfo=UTC).date(),
         end_date=timezone.datetime(2021, 12, 10, tzinfo=UTC).date(),
         title="Cycle Signature",
     )
+    PaymentPlanFactory(cycle=program_cycle)
+    return program_cycle
 
 
 @pytest.fixture
