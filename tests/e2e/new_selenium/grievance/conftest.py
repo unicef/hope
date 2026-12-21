@@ -645,31 +645,21 @@ def feedback_household(feedback_program: Program) -> Household:
 
 GRIEVANCE_PROGRAM_NAME = "Grievance Program"
 DOCUMENT_EXAMPLE = str(Path(__file__).parents[2] / "helpers" / "document_example.png")
-PAGE_TITLE = 'h5[data-cy="page-header-title"]'
-NEXT = 'button[data-cy="button-submit"]'
-DIALOG_SUBMIT = 'div[role="dialog"] button[data-cy="button-submit"]'
-CONSENT = '[data-cy="input-consent"]'
-DESCRIPTION = 'textarea[data-cy="input-description"]'
-LOOK_UP_HOUSEHOLD = 'button[data-cy="look-up-household"]'
 
 
 def household_row(household: Household) -> str:
-    return f'tr[data-cy="household-table-row"]:contains("{household.unicef_id}")'
+    return f'tr[data-cy="household-table-row"]:has(td[data-cy="household-id-{household.unicef_id}"])'
 
 
 def member_row(individual: Individual) -> str:
-    return f'tr[data-cy="individual-table-row"]:contains("{individual.unicef_id}")'
-
-
-def look_up_button(title: str) -> str:
-    return f'div[data-cy="look-up-button"]:contains("{title}")'
+    return f'tr[data-cy="individual-table-row"]:has(td[data-cy="individual-id-{individual.unicef_id}"])'
 
 
 def start_new_ticket(browser: HopeTestBrowser) -> None:
     """Open the new ticket form from the Grievance Tickets list reached through the side menu."""
     browser.open_nav_section("Grievance")
     browser.click('a[data-cy="nav-Grievance Tickets"]')
-    browser.assert_exact_text("Grievance Tickets", PAGE_TITLE)
+    browser.assert_exact_text("Grievance Tickets", 'h5[data-cy="page-header-title"]')
     browser.click('a[data-cy="button-new-ticket"]')
 
 
@@ -678,14 +668,14 @@ def choose_ticket_type(browser: HopeTestBrowser, category: str, issue_type: str)
     browser.select_dropdown_option("issueType", issue_type)
     browser.assert_exact_text(category, 'div[data-cy="select-category"]')
     browser.assert_exact_text(issue_type, 'div[data-cy="select-issueType"]')
-    browser.click(NEXT)
-    browser.wait_for_element_visible(LOOK_UP_HOUSEHOLD)
+    browser.click('button[data-cy="button-submit"]')
+    browser.wait_for_element_visible('button[data-cy="look-up-household"]')
 
 
 def give_consent(browser: HopeTestBrowser) -> None:
-    browser.click(NEXT)
-    browser.check_checkbox(CONSENT)
-    browser.click(NEXT)
+    browser.click('button[data-cy="button-submit"]')
+    browser.check_checkbox('[data-cy="input-consent"]')
+    browser.click('button[data-cy="button-submit"]')
 
 
 def select_household(browser: HopeTestBrowser, household: Household) -> None:

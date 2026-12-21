@@ -114,15 +114,15 @@ export function Notes({
               justifyContent: 'space-between',
             }}
           >
-            <Name>{name}</Name>
-            <Date>
+            <Name data-cy="note-author">{name}</Name>
+            <Date data-cy="note-date">
               <UniversalMoment withTime>{date}</UniversalMoment>
             </Date>
           </Box>
         </Grid>
         <Grid size={{ xs: 12 }}>
           <DescMargin>
-            <p>{description}</p>
+            <p data-cy="note-description">{description}</p>
           </DescMargin>
         </Grid>
       </Grid>

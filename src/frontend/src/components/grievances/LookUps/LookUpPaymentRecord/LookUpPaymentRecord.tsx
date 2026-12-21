@@ -39,6 +39,7 @@ export function LookUpPaymentRecord({
           <LookUpButton
             placeholder={shouldDisplayPlaceholder()}
             title={t('Look up Payment Record')}
+            dataCy="look-up-payment-record"
             handleClick={() => setLookUpDialogOpen(true)}
           />
         )
