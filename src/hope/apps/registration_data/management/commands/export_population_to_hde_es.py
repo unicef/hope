@@ -8,7 +8,7 @@ import os
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db.models import QuerySet
+from django.db.models import Count, Q, QuerySet
 from elasticsearch import Elasticsearch, NotFoundError
 from elasticsearch.helpers import bulk
 
@@ -37,15 +37,10 @@ def hde_index_name(prefix: str, program: Program) -> str:
     return f"{hde_template_name(prefix)}_{program.business_area.slug.lower()}.{program.code.lower()}"
 
 
-def hde_reference_pk(individual: Individual) -> str:
-    # TODO(346504): the identity of migrated individuals is not decided yet. Biographic findings are
-    # resolved by country_workspace_id, so an individual exported under its HOPE id is not found.
-    return individual.country_workspace_id or str(individual.id)
-
-
 def to_hde_document(individual: Individual, program: Program) -> dict[str, Any]:
     document: dict[str, Any] = {
-        "reference_pk": hde_reference_pk(individual),
+        # HOPE resolves biographic findings by `country_workspace_id` only; the plan refuses individuals without one.
+        "reference_pk": individual.country_workspace_id,
         "dataset_id": MIGRATED_DATASET_ID,
         "business_area": program.business_area.slug.lower(),
         "program_code": program.code.lower(),
@@ -107,8 +102,19 @@ class Command(BaseCommand):
             return
 
         client = Elasticsearch(hosts=[es_host], request_timeout=REQUEST_TIMEOUT)
-        prefix = options["index_prefix"]
+        exports, problems = self._plan(client, options["index_prefix"], populations)
+        if problems:
+            raise CommandError(f"Nothing was created or written: {'; '.join(problems)}")
+        if options["dry_run"]:
+            self.stdout.write("Dry run, nothing was created or written. Pass --no-dry-run to export.")
+            return
 
+        for export in exports:
+            self._export(client, export, options["chunk_size"])
+
+    def _plan(
+        self, client: Elasticsearch, prefix: str, populations: list[tuple[Program, QuerySet[Individual]]]
+    ) -> tuple[list[ProgramExport], list[str]]:
         # Every problem a read can find is collected before anything is created or written, so a run over several
         # business areas is all or nothing, and a dry run reports all of them at once.
         problems = self._template_problems(client, prefix)
@@ -116,49 +122,64 @@ class Command(BaseCommand):
         exports = []
         for program, queryset in populations:
             name = hde_index_name(prefix, program)
-            total = queryset.count()
-            if not client.indices.exists(index=name):
-                # A missing or wrong HDE template is already reported once; every new index would repeat it.
-                if template_installed and (meta := self._simulated_meta(client, name)) != HOPE_META:
-                    problems.append(
-                        f"{name} would be created with _meta {meta}, not {HOPE_META}: "
-                        "another index template takes precedence over HDE's"
-                    )
-                    continue
-                self.stdout.write(f"{program.code}: {name} will be created, {total} individuals to write")
-                exports.append(ProgramExport(program, queryset, name, total, index_exists=False))
-            elif (meta := self._index_meta(client, name)) != HOPE_META:
-                problems.append(f"{name} has _meta {meta}, not {HOPE_META}")
-            else:
+            total, cw_id_problems = self._cw_id_problems(name, queryset)
+            index_exists, index_problems = self._index_problems(client, name, template_installed)
+            problems += cw_id_problems + index_problems
+            if index_problems:
+                continue
+            if index_exists:
                 documents = client.count(index=name)["count"]
                 self.stdout.write(
                     f"{program.code}: {name} exists with {documents} documents, {total} individuals to write"
                 )
-                exports.append(ProgramExport(program, queryset, name, total, index_exists=True))
+            else:
+                self.stdout.write(f"{program.code}: {name} will be created, {total} individuals to write")
+            exports.append(ProgramExport(program, queryset, name, total, index_exists))
+        return exports, problems
 
-        if problems:
-            raise CommandError(f"Nothing was created or written: {'; '.join(problems)}")
-        if options["dry_run"]:
-            self.stdout.write("Dry run, nothing was created or written. Pass --no-dry-run to export.")
-            return
+    def _cw_id_problems(self, name: str, population: QuerySet[Individual]) -> tuple[int, list[str]]:
+        counts = population.aggregate(
+            total=Count("id"),
+            # An empty id would give every such individual the same `_id`.
+            without_cw_id=Count("id", filter=Q(country_workspace_id__isnull=True) | Q(country_workspace_id="")),
+        )
+        total, without_cw_id = counts["total"], counts["without_cw_id"]
+        if not without_cw_id:
+            return total, []
+        problem = (
+            f"{name}: {without_cw_id} of {total} individuals have no country_workspace_id, "
+            "assign one to each before the export"
+        )
+        return total, [problem]
 
-        chunk_size = options["chunk_size"]
+    def _index_problems(self, client: Elasticsearch, name: str, template_installed: bool) -> tuple[bool, list[str]]:
+        """Return whether the index exists, and why it cannot be written."""
+        if client.indices.exists(index=name):
+            if (meta := self._index_meta(client, name)) != HOPE_META:
+                return True, [f"{name} has _meta {meta}, not {HOPE_META}"]
+            return True, []
+        # A missing or wrong HDE template is already reported once; every new index would repeat it.
+        if template_installed and (meta := self._simulated_meta(client, name)) != HOPE_META:
+            problem = (
+                f"{name} would be created with _meta {meta}, not {HOPE_META}: "
+                "another index template takes precedence over HDE's"
+            )
+            return False, [problem]
+        return False, []
 
-        for export in exports:
-            if not export.index_exists:
-                self._create_index(client, export.index)
+    def _export(self, client: Elasticsearch, export: ProgramExport, chunk_size: int) -> None:
+        if not export.index_exists:
+            self._create_index(client, export.index)
 
-            written = 0
-            actions = self._actions(export.index, export.program, export.population, chunk_size)
+        written = 0
+        actions = self._actions(export.index, export.program, export.population, chunk_size)
 
-            for chunk in batched(actions, chunk_size, strict=False):
-                chunk_written, _ = bulk(client, chunk, chunk_size=chunk_size)
-                written += chunk_written
-                self.stdout.write(
-                    f"{export.program.code}: {written}/{export.total} individuals written to {export.index}"
-                )
+        for chunk in batched(actions, chunk_size, strict=False):
+            chunk_written, _ = bulk(client, chunk, chunk_size=chunk_size)
+            written += chunk_written
+            self.stdout.write(f"{export.program.code}: {written}/{export.total} individuals written to {export.index}")
 
-            client.indices.refresh(index=export.index)
+        client.indices.refresh(index=export.index)
 
     def _es_host(self) -> str:
         es_host = os.environ.get("HDE_ELASTICSEARCH_HOST")

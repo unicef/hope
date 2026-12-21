@@ -97,6 +97,7 @@ Follows HDE `apps/biographic/search/index.py` and `schemas.py` on `feature/324-b
 
 - Index `{prefix}hope_biographic_{ba_slug}.{program_code}`, lowercase, one per program, so the command loops over the BA's programs. `{prefix}` is HDE's `ELASTICSEARCH_PREFIX`.
 - HDE installs the index template `{prefix}hope_biographic` (pattern `{prefix}hope_biographic_*`, `dynamic: strict`) on every deploy. Its mapping carries `_meta = {"owner": "hope", "contract": 1}`; HDE searches only indexes carrying it and bumps `contract` when the template changes.
+- `reference_pk = country_workspace_id`, with no fallback: HOPE resolves biographic findings by it. Individuals registered before the BA moved to CW have none, so HOPE assigns them a `uuid4` before the export (not implemented yet). The plan reports every program with individuals lacking one (`NULL` or `""`), and the command stops.
 - `_id = "0:{reference_pk}"`, `dataset_id = "0"`, `status = "approved"`. HDE reserves set `0` for documents HOPE writes itself, and `process.rebuild` keeps them.
 - Payload: `given_name`, `family_name`, `full_name`, `middle_name`, `birth_date` (ISO), `phone_no`, `phone_no_alternative` (E164, empty as `""`), `sex`, `relationship`.
 
@@ -112,17 +113,16 @@ Follows HDE `apps/biographic/search/index.py` and `schemas.py` on `feature/324-b
 
 For HDE. The document contract comes from PR #341, which is not merged and has changed once already (`dataset_id` from `long` to `keyword`).
 
-1. **ID contract.** `reference_pk = country_workspace_id or str(Individual.id)` (`hde_reference_pk`, marked TODO): individuals registered before the BA moved to CW have no CW id and go under their HOPE id, as the help text of HDE `BiographicRecord.reference_pk` describes. HOPE resolves biographic findings by `country_workspace_id` only, so a finding pointing at such an individual is dropped. Needed: HDE confirms this is the contract, then HOPE extends the lookup to HOPE ids (separate PR).
-2. **Phone format.** Phones are sent in E164, as in HOPE's own index, and HDE matches them exactly. If CW sends phones to HDE in another format, they will not match. What format do CW payloads use?
+1. **Phone format.** Phones are sent in E164, as in HOPE's own index, and HDE matches them exactly. If CW sends phones to HDE in another format, they will not match. What format do CW payloads use?
 
 Access:
 
-3. HOPE's ES user needs `create`, `write` and `delete` on `{prefix}hope_biographic_*` only, with the same prefix as HDE. Which ES host and user, can HOPE pods reach that ES, and how is the command run on prod (job or pod)?
+2. HOPE's ES user needs `create`, `write` and `delete` on `{prefix}hope_biographic_*` only, with the same prefix as HDE. Which ES host and user, can HOPE pods reach that ES, and how is the command run on prod (job or pod)?
 
 Procedure:
 
-4. **Order against the switch to `COUNTRY_WORKSPACE_ONLY`.** Exported before the switch, legacy RDIs merged after the export do not reach HDE. Exported after it, CW individuals merged in between are already in HDE under their set and are exported again as `0:{cw_id}`.
-5. **Deploy order.** HDE installs the template on deploy, so HDE has to be deployed before the first export.
+3. **Order against the switch to `COUNTRY_WORKSPACE_ONLY`.** Exported before the switch, legacy RDIs merged after the export do not reach HDE. Exported after it, CW individuals merged in between are already in HDE under their set and are exported again as `0:{cw_id}`.
+4. **Deploy order.** HDE installs the template on deploy, so HDE has to be deployed before the first export.
 
 ### For reviewers
 

@@ -65,7 +65,7 @@ def afghanistan() -> BusinessArea:
 def ukraine_individual() -> Individual:
     ukraine = BusinessAreaFactory(slug="ukraine", name="Ukraine")
     ukraine_program = ProgramFactory(business_area=ukraine, code="gh78")
-    return IndividualFactory(business_area=ukraine, program=ukraine_program)
+    return IndividualFactory(business_area=ukraine, program=ukraine_program, country_workspace_id="cw-ua-1")
 
 
 @pytest.fixture
@@ -83,6 +83,7 @@ def individual(program: Program) -> Individual:
     return IndividualFactory(
         business_area=program.business_area,
         program=program,
+        country_workspace_id="cw-17",
         given_name="Amina",
         family_name="Yusuf",
         full_name="Amina Yusuf",
@@ -97,18 +98,28 @@ def individual(program: Program) -> Individual:
 
 @pytest.fixture
 def three_individuals(program: Program) -> list[Individual]:
-    return IndividualFactory.create_batch(3, business_area=program.business_area, program=program)
+    return [
+        IndividualFactory(business_area=program.business_area, program=program, country_workspace_id=f"cw-{number}")
+        for number in range(3)
+    ]
 
 
 @pytest.fixture
 def finished_program_individual(afghanistan: BusinessArea) -> Individual:
     finished_program = ProgramFactory(business_area=afghanistan, code="ef56", status=Program.FINISHED)
-    return IndividualFactory(business_area=afghanistan, program=finished_program)
+    return IndividualFactory(business_area=afghanistan, program=finished_program, country_workspace_id="cw-ef-1")
 
 
 @pytest.fixture
-def cw_individual(program: Program) -> Individual:
-    return IndividualFactory(business_area=program.business_area, program=program, country_workspace_id="cw-17")
+def individual_without_cw_id(program: Program, missing_cw_id: str | None) -> Individual:
+    return IndividualFactory(business_area=program.business_area, program=program, country_workspace_id=missing_cw_id)
+
+
+@pytest.fixture
+def withdrawn_individual_without_cw_id(program: Program) -> Individual:
+    return IndividualFactory(
+        business_area=program.business_area, program=program, country_workspace_id=None, withdrawn=True
+    )
 
 
 @pytest.fixture
@@ -123,7 +134,9 @@ def not_exported_individuals(program: Program) -> list[Individual]:
 
 @pytest.fixture
 def withdrawn_individual(program: Program) -> Individual:
-    return IndividualFactory(business_area=program.business_area, program=program, withdrawn=True)
+    return IndividualFactory(
+        business_area=program.business_area, program=program, country_workspace_id="cw-withdrawn", withdrawn=True
+    )
 
 
 @pytest.fixture
@@ -166,7 +179,9 @@ def withdrawn_sharing_cw_id(program: Program) -> None:
 
 @pytest.fixture
 def other_program_individual(other_program: Program) -> Individual:
-    return IndividualFactory(business_area=other_program.business_area, program=other_program)
+    return IndividualFactory(
+        business_area=other_program.business_area, program=other_program, country_workspace_id="cw-cd-1"
+    )
 
 
 def test_export_writes_individual_as_approved_hde_document(
@@ -177,9 +192,9 @@ def test_export_writes_individual_as_approved_hde_document(
     assert written_actions == [
         {
             "_index": "dev_hope_biographic_afghanistan.ab12",
-            "_id": f"0:{individual.id}",
+            "_id": "0:cw-17",
             "_source": {
-                "reference_pk": str(individual.id),
+                "reference_pk": "cw-17",
                 "dataset_id": "0",
                 "business_area": "afghanistan",
                 "program_code": "ab12",
@@ -240,14 +255,6 @@ def test_export_deletes_created_index_that_hde_template_did_not_build(
     assert written_actions == []
 
 
-def test_export_uses_country_workspace_id_as_reference_pk_when_set(
-    es_client: mock.MagicMock, written_actions: list[dict], cw_individual: Individual
-) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
-
-    assert [(action["_id"], action["_source"]["reference_pk"]) for action in written_actions] == [("0:cw-17", "cw-17")]
-
-
 def test_export_skips_pending_and_removed_individuals(
     es_client: mock.MagicMock,
     written_actions: list[dict],
@@ -256,7 +263,7 @@ def test_export_skips_pending_and_removed_individuals(
 ) -> None:
     call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
-    assert [action["_source"]["reference_pk"] for action in written_actions] == [str(individual.id)]
+    assert [action["_source"]["reference_pk"] for action in written_actions] == ["cw-17"]
 
 
 def test_export_writes_withdrawn_individual(
@@ -264,7 +271,7 @@ def test_export_writes_withdrawn_individual(
 ) -> None:
     call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
-    assert [action["_source"]["reference_pk"] for action in written_actions] == [str(withdrawn_individual.id)]
+    assert [action["_source"]["reference_pk"] for action in written_actions] == ["cw-withdrawn"]
 
 
 def test_export_writes_live_individual_last_when_withdrawn_one_shares_its_cw_id(
@@ -298,8 +305,8 @@ def test_export_of_several_business_areas_writes_each_population_to_its_index(
     call_command("export_population_to_hde_es", business_areas=["afghanistan", "ukraine"], dry_run=False)
 
     assert [(action["_index"], action["_source"]["reference_pk"]) for action in written_actions] == [
-        ("hope_biographic_afghanistan.ab12", str(individual.id)),
-        ("hope_biographic_ukraine.gh78", str(ukraine_individual.id)),
+        ("hope_biographic_afghanistan.ab12", "cw-17"),
+        ("hope_biographic_ukraine.gh78", "cw-ua-1"),
     ]
 
 
@@ -401,6 +408,54 @@ def test_export_of_several_business_areas_creates_and_writes_nothing_when_index_
 
     es_client.indices.create.assert_not_called()
     assert written_actions == []
+
+
+@pytest.mark.parametrize("missing_cw_id", [None, ""])
+def test_export_stops_before_creating_anything_when_individual_has_no_cw_id(
+    es_client: mock.MagicMock,
+    written_actions: list[dict],
+    individual: Individual,
+    individual_without_cw_id: Individual,
+) -> None:
+    with pytest.raises(CommandError) as error:
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
+
+    assert str(error.value) == (
+        "Nothing was created or written: hope_biographic_afghanistan.ab12: 1 of 2 individuals have no "
+        "country_workspace_id, assign one to each before the export"
+    )
+    es_client.indices.create.assert_not_called()
+    assert written_actions == []
+
+
+def test_export_stops_when_withdrawn_individual_has_no_cw_id(
+    es_client: mock.MagicMock,
+    written_actions: list[dict],
+    individual: Individual,
+    withdrawn_individual_without_cw_id: Individual,
+) -> None:
+    with pytest.raises(CommandError, match="1 of 2 individuals have no country_workspace_id"):
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
+
+    assert written_actions == []
+
+
+@pytest.mark.parametrize("missing_cw_id", [None])
+def test_export_dry_run_reports_missing_cw_ids_with_index_problems(
+    es_client: mock.MagicMock, written_actions: list[dict], individual_without_cw_id: Individual
+) -> None:
+    es_client.indices.get_index_template.side_effect = NotFoundError(
+        message="resource_not_found_exception", meta=mock.MagicMock(), body={}
+    )
+
+    with pytest.raises(CommandError) as error:
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+
+    assert str(error.value) == (
+        "Nothing was created or written: HDE has not installed the index template hope_biographic; "
+        "hope_biographic_afghanistan.ab12: 1 of 1 individuals have no country_workspace_id, "
+        "assign one to each before the export"
+    )
 
 
 def test_export_reports_progress_after_each_chunk(
