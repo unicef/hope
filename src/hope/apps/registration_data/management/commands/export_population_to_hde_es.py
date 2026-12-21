@@ -1,14 +1,15 @@
 """One-off export of the merged population of business areas' active programs into HDE's biographic Elasticsearch."""
 
-from argparse import ArgumentParser
-from collections.abc import Iterable, Iterator
+from argparse import ArgumentParser, BooleanOptionalAction
+from collections.abc import Iterator
+from dataclasses import dataclass
 from itertools import batched
 import os
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import QuerySet
-from elasticsearch import Elasticsearch
+from elasticsearch import Elasticsearch, NotFoundError
 from elasticsearch.helpers import bulk
 
 from hope.models import BusinessArea, Individual, Program
@@ -22,24 +23,18 @@ REQUEST_TIMEOUT = 60
 # Mirrors HDE `schemas.PAYLOAD_FIELDS`: the only fields HDE scores on.
 TEXT_FIELDS = ("given_name", "family_name", "full_name", "middle_name", "sex", "relationship")
 PHONE_FIELDS = ("phone_no", "phone_no_alternative")
-# Mirrors HDE `index.KEY_FIELDS`. HDE filters on them as keyword and refuses an index that maps them otherwise, and
-# documents written there would be lost with it when HDE recreates it.
-KEY_FIELDS = ("dataset_id", "status")
-# Every field `to_hde_document` writes. HDE's mapping is not strict, so a field HDE renamed would be added by dynamic
-# mapping and never read.
-DOCUMENT_FIELDS = (
-    "reference_pk",
-    *KEY_FIELDS,
-    "business_area",
-    "program_code",
-    "birth_date",
-    *TEXT_FIELDS,
-    *PHONE_FIELDS,
-)
+# Mirrors HDE `index.hope_meta()`. HDE searches only an index carrying it, so it proves the index was created from
+# HDE's template; HDE bumps `contract` when the template changes, and an older index has to be exported again.
+HOPE_META = {"owner": "hope", "contract": 1}
+
+
+def hde_template_name(prefix: str) -> str:
+    return f"{prefix}hope_biographic"
 
 
 def hde_index_name(prefix: str, program: Program) -> str:
-    return f"{prefix}biographic_{program.business_area.slug.lower()}_{program.code.lower()}"
+    # The name matches HDE's template pattern `{prefix}hope_biographic_*`, so Elasticsearch builds the index from it.
+    return f"{hde_template_name(prefix)}_{program.business_area.slug.lower()}.{program.code.lower()}"
 
 
 def hde_reference_pk(individual: Individual) -> str:
@@ -65,10 +60,20 @@ def to_hde_document(individual: Individual, program: Program) -> dict[str, Any]:
     return document
 
 
+@dataclass(frozen=True)
+class ProgramExport:
+    program: Program
+    population: QuerySet[Individual]
+    index: str
+    total: int
+    index_exists: bool
+
+
 class Command(BaseCommand):
     help = (
         "Export the merged population of the given business areas' active programs to HDE's biographic Elasticsearch "
-        "as approved documents. Reads the HDE Elasticsearch URL from $HDE_ELASTICSEARCH_HOST."
+        "as approved documents, into indexes created from HDE's template. Dry run unless --no-dry-run is given. "
+        "Reads the HDE Elasticsearch URL from $HDE_ELASTICSEARCH_HOST."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -82,7 +87,13 @@ class Command(BaseCommand):
             help="HDE's ELASTICSEARCH_PREFIX. Defaults to $HDE_ELASTICSEARCH_PREFIX.",
         )
         parser.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE, help="Documents per bulk request.")
-        parser.add_argument("--dry-run", action="store_true", help="Check the indexes and count, write nothing.")
+        parser.add_argument(
+            "--dry-run",
+            action=BooleanOptionalAction,
+            default=True,
+            help="Check the template and the indexes and count the individuals, create and write nothing. "
+            "On by default; --no-dry-run exports.",
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
         es_host = self._es_host()
@@ -96,27 +107,58 @@ class Command(BaseCommand):
             return
 
         client = Elasticsearch(hosts=[es_host], request_timeout=REQUEST_TIMEOUT)
-        index_names = {program.id: hde_index_name(options["index_prefix"], program) for program, _ in populations}
-        self._check_indexes(client, index_names.values())
+        prefix = options["index_prefix"]
+
+        # Every problem a read can find is collected before anything is created or written, so a run over several
+        # business areas is all or nothing, and a dry run reports all of them at once.
+        problems = self._template_problems(client, prefix)
+        template_installed = not problems
+        exports = []
+        for program, queryset in populations:
+            name = hde_index_name(prefix, program)
+            total = queryset.count()
+            if not client.indices.exists(index=name):
+                # A missing or wrong HDE template is already reported once; every new index would repeat it.
+                if template_installed and (meta := self._simulated_meta(client, name)) != HOPE_META:
+                    problems.append(
+                        f"{name} would be created with _meta {meta}, not {HOPE_META}: "
+                        "another index template takes precedence over HDE's"
+                    )
+                    continue
+                self.stdout.write(f"{program.code}: {name} will be created, {total} individuals to write")
+                exports.append(ProgramExport(program, queryset, name, total, index_exists=False))
+            elif (meta := self._index_meta(client, name)) != HOPE_META:
+                problems.append(f"{name} has _meta {meta}, not {HOPE_META}")
+            else:
+                documents = client.count(index=name)["count"]
+                self.stdout.write(
+                    f"{program.code}: {name} exists with {documents} documents, {total} individuals to write"
+                )
+                exports.append(ProgramExport(program, queryset, name, total, index_exists=True))
+
+        if problems:
+            raise CommandError(f"Nothing was created or written: {'; '.join(problems)}")
+        if options["dry_run"]:
+            self.stdout.write("Dry run, nothing was created or written. Pass --no-dry-run to export.")
+            return
 
         chunk_size = options["chunk_size"]
 
-        for program, queryset in populations:
-            name = index_names[program.id]
-            total = queryset.count()
-
-            if options["dry_run"]:
-                self.stdout.write(f"{program.code}: {total} individuals would be written to {name}")
-                continue
+        for export in exports:
+            if not export.index_exists:
+                self._create_index(client, export.index)
 
             written = 0
+            actions = self._actions(export.index, export.program, export.population, chunk_size)
 
-            for chunk in batched(self._actions(name, program, queryset, chunk_size), chunk_size, strict=False):
+            for chunk in batched(actions, chunk_size, strict=False):
                 chunk_written, _ = bulk(client, chunk, chunk_size=chunk_size)
                 written += chunk_written
-                self.stdout.write(f"{program.code}: {written}/{total} individuals written to {name}")
+                self.stdout.write(
+                    f"{export.program.code}: {written}/{export.total} individuals written to {export.index}"
+                )
 
-            client.indices.refresh(index=name)
+            client.indices.refresh(index=export.index)
 
     def _es_host(self) -> str:
         es_host = os.environ.get("HDE_ELASTICSEARCH_HOST")
@@ -138,29 +180,38 @@ class Command(BaseCommand):
                 raise CommandError(f"No active program with code {code} in {', '.join(slugs)}.")
         return programs.select_related("business_area").order_by("business_area__slug", "code")
 
-    def _check_indexes(self, client: Elasticsearch, index_names: Iterable[str]) -> None:
-        # Runs over every index before the first write, so a run over several business areas is all or nothing.
-        index_names = list(index_names)
-        if missing := [name for name in index_names if not client.indices.exists(index=name)]:
-            raise CommandError(f"HDE has not created these indexes yet, nothing was written: {', '.join(missing)}")
-        if mismatches := self._schema_mismatches(client, index_names):
-            raise CommandError(
-                "HDE indexes do not match the documents this command writes. "
-                f"Nothing was written: {'; '.join(mismatches)}"
-            )
+    def _template_problems(self, client: Elasticsearch, prefix: str) -> list[str]:
+        # Without the template, creating an index would fall back to dynamic mapping: no analyzers, no similarity.
+        name = hde_template_name(prefix)
+        try:
+            response = client.indices.get_index_template(name=name)
+        except NotFoundError:
+            return [f"HDE has not installed the index template {name}"]
+        template = response["index_templates"][0]["index_template"].get("template", {})
+        if (meta := template.get("mappings", {}).get("_meta")) != HOPE_META:
+            return [f"index template {name} has _meta {meta}, not {HOPE_META}"]
+        return []
 
-    def _schema_mismatches(self, client: Elasticsearch, index_names: Iterable[str]) -> list[str]:
-        mismatches = []
-        for name in index_names:
-            response = client.indices.get_mapping(index=name)
-            properties = next(iter(response.values()))["mappings"].get("properties", {})
-            mismatches.extend(f"{name} does not map {field}" for field in DOCUMENT_FIELDS if field not in properties)
-            mismatches.extend(
-                f"{name} maps {field} as {properties[field].get('type')}"
-                for field in KEY_FIELDS
-                if field in properties and properties[field].get("type") != "keyword"
+    def _index_meta(self, client: Elasticsearch, name: str) -> dict[str, Any] | None:
+        response = client.indices.get_mapping(index=name)
+        return next(iter(response.values()))["mappings"].get("_meta")
+
+    def _simulated_meta(self, client: Elasticsearch, name: str) -> dict[str, Any] | None:
+        # Elasticsearch applies only the matching index template with the highest priority, so HDE's template being
+        # installed does not mean it is the one an index with this name gets.
+        response = client.indices.simulate_index_template(name=name)
+        return response["template"].get("mappings", {}).get("_meta")
+
+    def _create_index(self, client: Elasticsearch, name: str) -> None:
+        # No body: the settings and mapping come from HDE's template. Checked again, because the templates can change
+        # between the plan and this call.
+        client.indices.create(index=name)
+        if (meta := self._index_meta(client, name)) != HOPE_META:
+            client.indices.delete(index=name)
+            raise CommandError(
+                f"{name} was not created from HDE's template (_meta {meta}, not {HOPE_META}), so it was deleted. "
+                "Run the export again once the template is fixed: indexes already written are reused."
             )
-        return mismatches
 
     def _population(self, program: Program) -> QuerySet[Individual]:
         # Several individuals can share a CW id (withdrawing releases it); the last one written keeps the `_id`.

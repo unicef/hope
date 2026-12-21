@@ -7,43 +7,34 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from elasticsearch import NotFoundError
 import pytest
 
 from extras.test_utils.factories import BusinessAreaFactory, IndividualFactory, ProgramFactory
-from hope.apps.registration_data.management.commands.export_population_to_hde_es import DOCUMENT_FIELDS
 from hope.models import BusinessArea, Individual, MergeStatusModel, Program
 
 pytestmark = pytest.mark.django_db
 
 COMMAND_MODULE = "hope.apps.registration_data.management.commands.export_population_to_hde_es"
 ES_HOST = "https://hde-es.test:9200"
-# The field types of HDE `index.index_mapping()`, without analyzers.
-HDE_PROPERTIES = {
-    "reference_pk": {"type": "keyword"},
-    "dataset_id": {"type": "keyword"},
-    "business_area": {"type": "keyword"},
-    "program_code": {"type": "keyword"},
-    "status": {"type": "keyword"},
-    "given_name": {"type": "text"},
-    "family_name": {"type": "text"},
-    "full_name": {"type": "text"},
-    "middle_name": {"type": "text"},
-    "birth_date": {"type": "date"},
-    "phone_no": {"type": "keyword"},
-    "phone_no_alternative": {"type": "keyword"},
-    "sex": {"type": "keyword"},
-    "relationship": {"type": "keyword"},
-}
+HOPE_META = {"owner": "hope", "contract": 1}
 
 
 @pytest.fixture
 def es_client_class(monkeypatch: pytest.MonkeyPatch) -> Generator[mock.MagicMock]:
+    # HDE has installed its template, no population index exists yet, and a new one would be built from the template.
     monkeypatch.setenv("HDE_ELASTICSEARCH_HOST", ES_HOST)
     with patch(f"{COMMAND_MODULE}.Elasticsearch") as client_class:
-        client_class.return_value.indices.exists.return_value = True
-        client_class.return_value.indices.get_mapping.side_effect = lambda index: {
-            index: {"mappings": {"properties": HDE_PROPERTIES}}
+        indices = client_class.return_value.indices
+        indices.get_index_template.return_value = {
+            "index_templates": [
+                {"name": "hope_biographic", "index_template": {"template": {"mappings": {"_meta": HOPE_META}}}}
+            ]
         }
+        indices.exists.return_value = False
+        indices.simulate_index_template.return_value = {"template": {"mappings": {"_meta": HOPE_META}}}
+        indices.get_mapping.side_effect = lambda index: {index: {"mappings": {"_meta": HOPE_META}}}
+        client_class.return_value.count.return_value = {"count": 5}
         yield client_class
 
 
@@ -181,11 +172,11 @@ def other_program_individual(other_program: Program) -> Individual:
 def test_export_writes_individual_as_approved_hde_document(
     es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"], index_prefix="dev_")
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], index_prefix="dev_", dry_run=False)
 
     assert written_actions == [
         {
-            "_index": "dev_biographic_afghanistan_ab12",
+            "_index": "dev_hope_biographic_afghanistan.ab12",
             "_id": f"0:{individual.id}",
             "_source": {
                 "reference_pk": str(individual.id),
@@ -205,21 +196,54 @@ def test_export_writes_individual_as_approved_hde_document(
             },
         }
     ]
-    es_client.indices.refresh.assert_called_once_with(index="dev_biographic_afghanistan_ab12")
+    es_client.indices.refresh.assert_called_once_with(index="dev_hope_biographic_afghanistan.ab12")
 
 
-def test_export_checks_mapping_of_every_field_it_writes(
+def test_export_reads_hde_template_under_the_same_prefix(
     es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], index_prefix="dev_")
 
-    assert set(written_actions[0]["_source"]) == set(DOCUMENT_FIELDS)
+    es_client.indices.get_index_template.assert_called_once_with(name="dev_hope_biographic")
+
+
+def test_export_creates_missing_index_without_body_so_hde_template_builds_it(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
+) -> None:
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
+
+    es_client.indices.create.assert_called_once_with(index="hope_biographic_afghanistan.ab12")
+    assert [action["_index"] for action in written_actions] == ["hope_biographic_afghanistan.ab12"]
+
+
+def test_export_writes_into_existing_index_built_from_hde_template(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
+) -> None:
+    es_client.indices.exists.return_value = True
+
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
+
+    es_client.indices.create.assert_not_called()
+    assert [action["_index"] for action in written_actions] == ["hope_biographic_afghanistan.ab12"]
+
+
+def test_export_deletes_created_index_that_hde_template_did_not_build(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
+) -> None:
+    # The simulation passed, but the templates changed before the index was created.
+    es_client.indices.get_mapping.side_effect = lambda index: {index: {"mappings": {}}}
+
+    with pytest.raises(CommandError, match=r"hope_biographic_afghanistan\.ab12 was not created from HDE's template"):
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
+
+    es_client.indices.delete.assert_called_once_with(index="hope_biographic_afghanistan.ab12")
+    assert written_actions == []
 
 
 def test_export_uses_country_workspace_id_as_reference_pk_when_set(
     es_client: mock.MagicMock, written_actions: list[dict], cw_individual: Individual
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
     assert [(action["_id"], action["_source"]["reference_pk"]) for action in written_actions] == [("0:cw-17", "cw-17")]
 
@@ -230,7 +254,7 @@ def test_export_skips_pending_and_removed_individuals(
     individual: Individual,
     not_exported_individuals: list[Individual],
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
     assert [action["_source"]["reference_pk"] for action in written_actions] == [str(individual.id)]
 
@@ -238,7 +262,7 @@ def test_export_skips_pending_and_removed_individuals(
 def test_export_writes_withdrawn_individual(
     es_client: mock.MagicMock, written_actions: list[dict], withdrawn_individual: Individual
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
     assert [action["_source"]["reference_pk"] for action in written_actions] == [str(withdrawn_individual.id)]
 
@@ -246,7 +270,7 @@ def test_export_writes_withdrawn_individual(
 def test_export_writes_live_individual_last_when_withdrawn_one_shares_its_cw_id(
     es_client: mock.MagicMock, written_actions: list[dict], live_and_withdrawn_sharing_cw_id: None
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
     assert [(action["_id"], action["_source"]["given_name"]) for action in written_actions] == [
         ("0:cw-17", "Withdrawn"),
@@ -257,7 +281,7 @@ def test_export_writes_live_individual_last_when_withdrawn_one_shares_its_cw_id(
 def test_export_writes_newest_withdrawn_individual_last_when_withdrawn_ones_share_cw_id(
     es_client: mock.MagicMock, written_actions: list[dict], withdrawn_sharing_cw_id: None
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
     assert [(action["_id"], action["_source"]["given_name"]) for action in written_actions] == [
         ("0:cw-17", "Older"),
@@ -271,11 +295,11 @@ def test_export_of_several_business_areas_writes_each_population_to_its_index(
     individual: Individual,
     ukraine_individual: Individual,
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan", "ukraine"])
+    call_command("export_population_to_hde_es", business_areas=["afghanistan", "ukraine"], dry_run=False)
 
     assert [(action["_index"], action["_source"]["reference_pk"]) for action in written_actions] == [
-        ("biographic_afghanistan_ab12", str(individual.id)),
-        ("biographic_ukraine_gh78", str(ukraine_individual.id)),
+        ("hope_biographic_afghanistan.ab12", str(individual.id)),
+        ("hope_biographic_ukraine.gh78", str(ukraine_individual.id)),
     ]
 
 
@@ -285,9 +309,9 @@ def test_export_limited_to_program_writes_only_its_population(
     individual: Individual,
     other_program_individual: Individual,
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"], program="cd34")
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], program="cd34", dry_run=False)
 
-    assert [action["_index"] for action in written_actions] == ["biographic_afghanistan_cd34"]
+    assert [action["_index"] for action in written_actions] == ["hope_biographic_afghanistan.cd34"]
 
 
 def test_export_does_not_check_index_of_program_without_population(
@@ -295,61 +319,87 @@ def test_export_does_not_check_index_of_program_without_population(
 ) -> None:
     call_command("export_population_to_hde_es", business_areas=["afghanistan"])
 
-    es_client.indices.exists.assert_called_once_with(index="biographic_afghanistan_ab12")
+    es_client.indices.exists.assert_called_once_with(index="hope_biographic_afghanistan.ab12")
 
 
-def test_export_stops_before_writing_when_any_hde_index_is_missing(
-    es_client: mock.MagicMock,
-    written_actions: list[dict],
-    individual: Individual,
-    other_program_individual: Individual,
+def test_export_stops_before_creating_anything_when_hde_template_is_missing(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
 ) -> None:
-    es_client.indices.exists.side_effect = lambda index: index == "biographic_afghanistan_ab12"
+    es_client.indices.get_index_template.side_effect = NotFoundError(
+        message="resource_not_found_exception", meta=mock.MagicMock(), body={}
+    )
 
-    with pytest.raises(CommandError, match="biographic_afghanistan_cd34"):
-        call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+    with pytest.raises(CommandError) as error:
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
+
+    # Reported once, not again for every index that would be created from the missing template.
+    assert str(error.value) == (
+        "Nothing was created or written: HDE has not installed the index template hope_biographic"
+    )
+    es_client.indices.create.assert_not_called()
+    assert written_actions == []
+
+
+@pytest.mark.parametrize(
+    "mappings",
+    [
+        # A template from an older HDE, whose indexes HDE no longer searches.
+        {"_meta": {"owner": "hope", "contract": 0}},
+        {},
+    ],
+)
+def test_export_stops_before_creating_anything_when_hde_template_has_other_meta(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual, mappings: dict
+) -> None:
+    es_client.indices.get_index_template.return_value = {
+        "index_templates": [{"name": "hope_biographic", "index_template": {"template": {"mappings": mappings}}}]
+    }
+
+    with pytest.raises(CommandError, match="index template hope_biographic has _meta"):
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
+
+    es_client.indices.create.assert_not_called()
+    assert written_actions == []
+
+
+def test_export_stops_before_creating_anything_when_another_template_would_build_new_index(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
+) -> None:
+    es_client.indices.simulate_index_template.return_value = {"template": {"mappings": {}}}
+
+    with pytest.raises(CommandError, match="another index template takes precedence over HDE's"):
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
+
+    es_client.indices.simulate_index_template.assert_called_once_with(name="hope_biographic_afghanistan.ab12")
+    es_client.indices.create.assert_not_called()
+    assert written_actions == []
+
+
+def test_export_stops_before_writing_when_existing_index_has_other_meta(
+    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
+) -> None:
+    es_client.indices.exists.return_value = True
+    es_client.indices.get_mapping.side_effect = lambda index: {index: {"mappings": {}}}
+
+    with pytest.raises(CommandError, match=r"hope_biographic_afghanistan\.ab12 has _meta None"):
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
     assert written_actions == []
 
 
-def test_export_of_several_business_areas_writes_nothing_when_index_of_one_is_missing(
+def test_export_of_several_business_areas_creates_and_writes_nothing_when_index_of_one_has_other_meta(
     es_client: mock.MagicMock,
     written_actions: list[dict],
     individual: Individual,
     ukraine_individual: Individual,
 ) -> None:
-    es_client.indices.exists.side_effect = lambda index: index == "biographic_afghanistan_ab12"
+    es_client.indices.exists.side_effect = lambda index: index == "hope_biographic_ukraine.gh78"
+    es_client.indices.get_mapping.side_effect = lambda index: {index: {"mappings": {}}}
 
-    with pytest.raises(CommandError, match="biographic_ukraine_gh78"):
-        call_command("export_population_to_hde_es", business_areas=["afghanistan", "ukraine"])
+    with pytest.raises(CommandError, match=r"hope_biographic_ukraine\.gh78 has _meta None"):
+        call_command("export_population_to_hde_es", business_areas=["afghanistan", "ukraine"], dry_run=False)
 
-    assert written_actions == []
-
-
-@pytest.mark.parametrize(
-    ("properties", "mismatch"),
-    [
-        # An index HDE created before its set ids became UUIDs.
-        (
-            {**HDE_PROPERTIES, "dataset_id": {"type": "long"}},
-            "biographic_afghanistan_ab12 maps dataset_id as long",
-        ),
-        # A payload field HDE renamed: writing it would add an unmapped field HDE never reads.
-        (
-            {key: value for key, value in HDE_PROPERTIES.items() if key != "phone_no_alternative"},
-            "biographic_afghanistan_ab12 does not map phone_no_alternative",
-        ),
-    ],
-)
-def test_export_stops_before_writing_when_hde_index_does_not_match_document(
-    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual, properties: dict, mismatch: str
-) -> None:
-    es_client.indices.get_mapping.side_effect = lambda index: {index: {"mappings": {"properties": properties}}}
-
-    with pytest.raises(CommandError) as error:
-        call_command("export_population_to_hde_es", business_areas=["afghanistan"])
-
-    assert str(error.value).endswith(f"Nothing was written: {mismatch}")
+    es_client.indices.create.assert_not_called()
     assert written_actions == []
 
 
@@ -358,25 +408,59 @@ def test_export_reports_progress_after_each_chunk(
 ) -> None:
     stdout = StringIO()
 
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"], chunk_size=2, stdout=stdout)
+    call_command(
+        "export_population_to_hde_es", business_areas=["afghanistan"], chunk_size=2, dry_run=False, stdout=stdout
+    )
 
     assert stdout.getvalue() == (
-        "ab12: 2/3 individuals written to biographic_afghanistan_ab12\n"
-        "ab12: 3/3 individuals written to biographic_afghanistan_ab12\n"
+        "ab12: hope_biographic_afghanistan.ab12 will be created, 3 individuals to write\n"
+        "ab12: 2/3 individuals written to hope_biographic_afghanistan.ab12\n"
+        "ab12: 3/3 individuals written to hope_biographic_afghanistan.ab12\n"
     )
     assert len(written_actions) == 3
 
 
-def test_export_dry_run_reports_count_and_writes_nothing(
-    es_client: mock.MagicMock, written_actions: list[dict], individual: Individual
+def test_export_is_dry_run_by_default_and_reports_indexes_to_create_and_reuse(
+    es_client: mock.MagicMock,
+    written_actions: list[dict],
+    individual: Individual,
+    other_program_individual: Individual,
 ) -> None:
+    es_client.indices.exists.side_effect = lambda index: index == "hope_biographic_afghanistan.cd34"
     stdout = StringIO()
 
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=True, stdout=stdout)
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], stdout=stdout)
 
-    assert stdout.getvalue() == "ab12: 1 individuals would be written to biographic_afghanistan_ab12\n"
-    assert written_actions == []
+    assert stdout.getvalue() == (
+        "ab12: hope_biographic_afghanistan.ab12 will be created, 1 individuals to write\n"
+        "cd34: hope_biographic_afghanistan.cd34 exists with 5 documents, 1 individuals to write\n"
+        "Dry run, nothing was created or written. Pass --no-dry-run to export.\n"
+    )
+    es_client.indices.create.assert_not_called()
     es_client.indices.refresh.assert_not_called()
+    assert written_actions == []
+
+
+def test_export_dry_run_reports_every_problem_at_once(
+    es_client: mock.MagicMock,
+    written_actions: list[dict],
+    individual: Individual,
+    other_program_individual: Individual,
+) -> None:
+    # ab12 would be built by another template; cd34 exists, but not from HDE's template.
+    es_client.indices.exists.side_effect = lambda index: index == "hope_biographic_afghanistan.cd34"
+    es_client.indices.simulate_index_template.return_value = {"template": {"mappings": {}}}
+    es_client.indices.get_mapping.side_effect = lambda index: {index: {"mappings": {}}}
+
+    with pytest.raises(CommandError) as error:
+        call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+
+    assert str(error.value) == (
+        "Nothing was created or written: "
+        f"hope_biographic_afghanistan.ab12 would be created with _meta None, not {HOPE_META}: "
+        "another index template takes precedence over HDE's; "
+        f"hope_biographic_afghanistan.cd34 has _meta None, not {HOPE_META}"
+    )
 
 
 def test_export_skips_programs_that_are_not_active(
@@ -385,10 +469,10 @@ def test_export_skips_programs_that_are_not_active(
     individual: Individual,
     finished_program_individual: Individual,
 ) -> None:
-    call_command("export_population_to_hde_es", business_areas=["afghanistan"])
+    call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
-    es_client.indices.exists.assert_called_once_with(index="biographic_afghanistan_ab12")
-    assert [action["_index"] for action in written_actions] == ["biographic_afghanistan_ab12"]
+    es_client.indices.exists.assert_called_once_with(index="hope_biographic_afghanistan.ab12")
+    assert [action["_index"] for action in written_actions] == ["hope_biographic_afghanistan.ab12"]
 
 
 def test_export_without_population_reports_nothing_to_export(
