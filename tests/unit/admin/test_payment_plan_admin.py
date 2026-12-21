@@ -4,11 +4,12 @@ from django.contrib.admin.sites import AdminSite
 from django.http import HttpRequest
 from django.test import Client, RequestFactory
 from django.urls import reverse
+from django.utils import timezone
 import pytest
 
-from extras.test_utils.factories import PaymentPlanFactory, UserFactory
-from hope.admin.payment_plan import PaymentPlanAdmin
-from hope.models import LogEntry, PaymentPlan
+from extras.test_utils.factories import ApprovalFactory, ApprovalProcessFactory, PaymentPlanFactory, UserFactory
+from hope.admin.payment_plan import ApprovalInline, ApprovalProcessAdmin, PaymentPlanAdmin
+from hope.models import ApprovalProcess, LogEntry, PaymentPlan
 
 pytestmark = pytest.mark.django_db
 
@@ -96,3 +97,66 @@ def test_payment_plan_admin_save_without_mapped_change_does_not_log(
 
     with django_assert_num_queries(1):
         assert not LogEntry.objects.filter(object_id=payment_plan.pk).exists()
+
+
+def test_payment_plan_admin_shows_approvals_list_not_approval_process_inline(
+    admin_instance: PaymentPlanAdmin, admin_request: HttpRequest
+) -> None:
+    assert all(getattr(inline, "model", None).__name__ != "ApprovalProcess" for inline in admin_instance.inlines)
+    assert "approvals_list" in admin_instance.readonly_fields
+
+
+def test_approval_inline_is_readonly() -> None:
+    request = RequestFactory().get("/")
+    request.user = UserFactory()
+    inline = ApprovalInline(ApprovalProcess, AdminSite())
+
+    assert inline.has_add_permission(request) is False
+    assert inline.has_change_permission(request) is False
+    assert inline.has_delete_permission(request) is False
+
+
+def test_payment_plan_admin_queryset_prefetches_approval_process(
+    payment_plan: PaymentPlan,
+    admin_instance: PaymentPlanAdmin,
+    admin_request: HttpRequest,
+    django_assert_num_queries: Any,
+) -> None:
+    payment_plan.status = PaymentPlan.Status.IN_APPROVAL
+    payment_plan.save(update_fields=["status"])
+    process = ApprovalProcessFactory(
+        payment_plan=payment_plan,
+        sent_for_approval_by=admin_request.user,
+        sent_for_approval_date=timezone.now(),
+    )
+
+    with django_assert_num_queries(3):
+        plan = admin_instance.get_queryset(admin_request).get(pk=payment_plan.pk)
+
+    with django_assert_num_queries(0):
+        assert plan.last_approval_process_date == process.sent_for_approval_date
+        assert plan.last_approval_process_by
+
+
+def test_payment_plan_change_page_displays_approvals_with_link_to_process(
+    payment_plan: PaymentPlan, admin_client: Client
+) -> None:
+    process = ApprovalProcessFactory(payment_plan=payment_plan)
+    ApprovalFactory(approval_process=process, comment="looks good")
+
+    response = admin_client.get(reverse("admin:payment_paymentplan_change", args=[payment_plan.pk]))
+
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert "Approvals" in content
+    assert "looks good" in content
+    assert reverse("admin:payment_approvalprocess_change", args=[process.pk]) in content
+
+
+def test_approval_process_admin_is_registered_and_has_approval_inline() -> None:
+    request = RequestFactory().get("/")
+    request.user = UserFactory()
+    admin = ApprovalProcessAdmin(ApprovalProcess, AdminSite())
+
+    assert ApprovalInline in admin.inlines
+    assert admin.has_add_permission(request) is False
