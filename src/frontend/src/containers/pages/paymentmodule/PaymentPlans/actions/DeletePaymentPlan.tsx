@@ -99,6 +99,7 @@ export function DeletePaymentPlan({
         <DialogContent>
           <DialogContainer>
             <Box
+              data-cy="delete-group-message"
               sx={{
                 p: 5,
               }}

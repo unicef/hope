@@ -1,6 +1,7 @@
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
+from e2e.new_selenium.programme_population.conftest import assert_labels, label
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
 from hope.models import BusinessArea, PaymentPlanPurpose, Program, User
@@ -31,12 +32,10 @@ def test_edit_programme_updates_details(
         Permissions.PM_PAYMENT_PLAN_PURPOSE_VIEW_LIST,
     ):
         browser.login(username="noperm_user")
-        browser.open(f"/{business_area.slug}/programs/{program_with_purpose.code}/details/{program_with_purpose.code}")
+        browser.open(details_url(program_with_purpose))
         browser.wait_for_element_clickable('button[data-cy="button-edit-program"]').click()
         browser.wait_for_element_clickable('li[data-cy="menu-item-edit-details"]').click()
 
-        browser.wait_for_element_visible('input[name="name"]')
-        browser.clear('input[name="name"]')
         browser.type('input[name="name"]', "Updated Programme Name")
 
         browser.fill_date('input[name="startDate"]', "2022-01-01")
@@ -49,9 +48,8 @@ def test_edit_programme_updates_details(
         browser.wait_for_element_visible('button[data-cy="button-add-time-series-field"]')
         browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
-        browser.wait_for_text("Updated Programme Name", 'h5[data-cy="page-header-title"]')
-        browser.assert_text("1 Jan 2022", 'div[data-cy="label-START DATE"]')
-        browser.assert_text("1 Oct 2099", 'div[data-cy="label-END DATE"]')
+        browser.assert_exact_text("Updated Programme Name", 'h5[data-cy="page-header-title"]')
+        assert_labels(browser, {"START DATE": "1 Jan 2022", "END DATE": "1 Oct 2099"})
 
 
 def test_edit_programme_cannot_remove_existing_purpose(
@@ -70,7 +68,7 @@ def test_edit_programme_cannot_remove_existing_purpose(
         Permissions.PM_PAYMENT_PLAN_PURPOSE_VIEW_LIST,
     ):
         browser.login(username="noperm_user")
-        browser.open(f"/{business_area.slug}/programs/{program_with_purpose.code}/details/{program_with_purpose.code}")
+        browser.open(details_url(program_with_purpose))
         browser.wait_for_element_clickable('button[data-cy="button-edit-program"]').click()
         browser.wait_for_element_clickable('li[data-cy="menu-item-edit-details"]').click()
 
@@ -79,7 +77,7 @@ def test_edit_programme_cannot_remove_existing_purpose(
         browser.wait_for_text(BA_PURPOSE_NAME, 'ul[role="listbox"]')
 
         # Existing purpose is locked — it appears as a disabled option in the dropdown
-        browser.assert_text(BA_PURPOSE_NAME, 'li[role="option"][aria-disabled="true"]')
+        browser.assert_exact_text(BA_PURPOSE_NAME, 'li[role="option"][aria-disabled="true"]')
 
 
 def test_edit_programme_adds_new_purpose(
@@ -99,7 +97,7 @@ def test_edit_programme_adds_new_purpose(
         Permissions.PM_PAYMENT_PLAN_PURPOSE_VIEW_LIST,
     ):
         browser.login(username="noperm_user")
-        browser.open(f"/{business_area.slug}/programs/{program_with_purpose.code}/details/{program_with_purpose.code}")
+        browser.open(details_url(program_with_purpose))
         browser.wait_for_element_clickable('button[data-cy="button-edit-program"]').click()
         browser.wait_for_element_clickable('li[data-cy="menu-item-edit-details"]').click()
 
@@ -110,9 +108,10 @@ def test_edit_programme_adds_new_purpose(
         browser.wait_for_element_visible('button[data-cy="button-add-time-series-field"]')
         browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
-        browser.wait_for_element_visible('div[data-cy="label-Payment Plan Purposes"]')
-        browser.assert_text(BA_PURPOSE_NAME, 'div[data-cy="label-Payment Plan Purposes"]')
-        browser.assert_text(SECOND_BA_PURPOSE_NAME, 'div[data-cy="label-Payment Plan Purposes"]')
+        browser.wait_for_text(SECOND_BA_PURPOSE_NAME, label("Payment Plan Purposes"))
+        # The backend doesn't order a programme's purposes, so compare them regardless of order.
+        purposes = browser.get_text(label("Payment Plan Purposes")).split("\n")
+        assert sorted(purposes) == [BA_PURPOSE_NAME, SECOND_BA_PURPOSE_NAME]
 
 
 def test_edit_programme_max_ten_purposes_enforced(
@@ -131,16 +130,12 @@ def test_edit_programme_max_ten_purposes_enforced(
         Permissions.PM_PAYMENT_PLAN_PURPOSE_VIEW_LIST,
     ):
         browser.login(username="noperm_user")
-        browser.open(
-            f"/{business_area.slug}/programs/{program_with_ten_purposes.code}/details/{program_with_ten_purposes.code}"
-        )
+        browser.open(details_url(program_with_ten_purposes))
         browser.wait_for_element_clickable('button[data-cy="button-edit-program"]').click()
         browser.wait_for_element_clickable('li[data-cy="menu-item-edit-details"]').click()
 
-        browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]')
-
         # All 10 purposes are already selected — the input is disabled and cannot be opened
-        browser.click('[data-cy="input-payment-plan-purposes"]')
+        browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]').click()
         browser.assert_element_absent('ul[role="listbox"]')
 
 
@@ -173,7 +168,9 @@ def test_edit_programme_end_date_before_latest_cycle_fails(
         browser.wait_for_element_visible('button[data-cy="button-add-time-series-field"]')
         browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
-        browser.wait_for_text("End date must be the same as or after the latest cycle.")
+        browser.assert_exact_text(
+            "End Date: End date must be the same as or after the latest cycle.", 'div[data-cy="snackbar"]'
+        )
         browser.assert_element('button[data-cy="button-save"]')
         program.refresh_from_db()
         assert program.end_date == end_date
@@ -187,8 +184,6 @@ def test_edit_programme_with_rdi_locks_time_series_fields(
     browser.open(details_url(program))
     browser.wait_for_element_clickable('button[data-cy="button-edit-program"]').click()
     browser.wait_for_element_clickable('li[data-cy="menu-item-edit-details"]').click()
-    browser.wait_for_element_visible('input[name="name"]')
-    browser.clear('input[name="name"]')
     browser.type('input[name="name"]', "New name after Edit")
     browser.click('button[data-cy="button-next"]')
 
@@ -209,7 +204,7 @@ def test_edit_programme_with_rdi_locks_time_series_fields(
     browser.type('input[data-cy="input-pduFields.0.pdu_data.rounds_names.2"]', "Round 3")
     browser.click('button[data-cy="button-save"]')
 
-    browser.wait_for_text("New name after Edit", 'h5[data-cy="page-header-title"]')
+    browser.assert_exact_text("New name after Edit", 'h5[data-cy="page-header-title"]')
     pdu_data = program.pdu_fields.get().pdu_data
     assert pdu_data.number_of_rounds == 3
     assert pdu_data.rounds_names == ["Round 1", "Round 2", "Round 3"]

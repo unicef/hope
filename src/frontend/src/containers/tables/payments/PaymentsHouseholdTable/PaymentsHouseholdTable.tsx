@@ -1,3 +1,4 @@
+import { Box } from '@mui/material';
 import withErrorBoundary from '@components/core/withErrorBoundary';
 import { UniversalRestTable } from '@components/rest/UniversalRestTable/UniversalRestTable';
 import { useBaseUrl } from '@hooks/useBaseUrl';
@@ -99,24 +100,26 @@ function PaymentsHouseholdTable({
   const itemsCount = usePersistedCount(page, countData);
 
   return (
-    <UniversalRestTable
-      title={t('Payments')}
-      headCells={adjustedHeadCells}
-      data={paymentsData}
-      error={error}
-      isLoading={isLoading}
-      isFetching={isFetching}
-      tableState={table}
-      itemsCount={itemsCount}
-      renderRow={(row: PaymentRow) => (
-        <PaymentsHouseholdTableRow
-          key={row.id}
-          payment={row}
-          openInNewTab={openInNewTab}
-          canViewDetails={canViewPaymentRecordDetails}
-        />
-      )}
-    />
+    <Box data-cy="payments-household-table">
+      <UniversalRestTable
+        title={t('Payments')}
+        headCells={adjustedHeadCells}
+        data={paymentsData}
+        error={error}
+        isLoading={isLoading}
+        isFetching={isFetching}
+        tableState={table}
+        itemsCount={itemsCount}
+        renderRow={(row: PaymentRow) => (
+          <PaymentsHouseholdTableRow
+            key={row.id}
+            payment={row}
+            openInNewTab={openInNewTab}
+            canViewDetails={canViewPaymentRecordDetails}
+          />
+        )}
+      />
+    </Box>
   );
 }
 export default withErrorBoundary(

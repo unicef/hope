@@ -209,7 +209,9 @@ export function PaymentPlanDetailsHeader({
             gap: 1,
           }}
         >
-          <Box>{paymentPlan?.name ?? t('Payment Plan')}</Box>
+          <Box data-cy="payment-plan-header-name">
+            {paymentPlan?.name ?? t('Payment Plan')}
+          </Box>
           {paymentPlan?.unicefId && (
             <Box
               sx={{
