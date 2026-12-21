@@ -704,7 +704,7 @@ def test_deduplicate_rdi_with_invalid_status(
 def test_status_choices_denies_anonymous_access() -> None:
     response = APIClient().get(reverse("api:choices-registration-data-import-statuses"))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_registration_xlsx_import_without_permission(

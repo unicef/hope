@@ -54,4 +54,4 @@ def test_get_choices_allows_authenticated_user_without_any_role(authenticated_cl
 def test_get_choices_denies_anonymous_access() -> None:
     response = APIClient().get(reverse("api:choices-programs"))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED

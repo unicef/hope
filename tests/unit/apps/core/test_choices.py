@@ -185,7 +185,7 @@ def test_choices_permissions_returns_full_permission_catalog(authenticated_clien
 def test_choices_permissions_denies_unauthenticated_access(anonymous_client):
     response = anonymous_client.get(reverse("api:choices-permissions"))
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.django_db
@@ -216,4 +216,4 @@ def test_choices_document_types_returns_document_types_ordered_by_key(authentica
 def test_choices_document_types_denies_unauthenticated_access(anonymous_client, document_types):
     response = anonymous_client.get(reverse("api:choices-document-types"))
 
-    assert response.status_code == 403
+    assert response.status_code == 401

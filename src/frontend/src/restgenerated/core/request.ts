@@ -8,6 +8,11 @@ import { CancelablePromise } from './CancelablePromise';
 import type { OnCancel } from './CancelablePromise';
 import type { OpenAPIConfig } from './OpenAPI';
 import { deepCamelize, deepUnderscore } from '../../utils/utils';
+import {
+  isUnauthenticatedResponse,
+  pendingForever,
+  redirectToLogin,
+} from '../../utils/auth';
 
 export const isDefined = <T>(
   value: T | null | undefined,
@@ -321,11 +326,14 @@ export const sendRequest = async (
       content = undefined;
     }
   }
+  // Expired session: go to login and never settle, so no error reaches the pages
+  // (one used to navigate to /404 and cancel the pending redirect).
+  if (isUnauthenticatedResponse(response?.status)) {
+    redirectToLogin();
+    return pendingForever<Response>();
+  }
   try {
-    if (
-      response?.status == 403 &&
-      content?.detail !== 'Authentication credentials were not provided.'
-    ) {
+    if (response?.status == 403) {
       if (
         Array.isArray(content?.required_permissions) &&
         content.required_permissions.length > 0
@@ -344,16 +352,6 @@ export const sendRequest = async (
         console.log('No permissions array found in response');
       }
       return response;
-    } else if (
-      response?.status == 403 &&
-      content?.detail === 'Authentication credentials were not provided.'
-    ) {
-      const pathWithQuery = window.location.pathname + window.location.search;
-      let next = '';
-      if (pathWithQuery && pathWithQuery.startsWith('/') && !pathWithQuery.startsWith('//')) {
-        next = `?next=${encodeURIComponent(pathWithQuery)}`;
-      }
-      window.location.href = `/login/${next}`;
     }
   } catch (error) {
     console.error(error);
