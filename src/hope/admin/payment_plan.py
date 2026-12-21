@@ -16,7 +16,7 @@ from django.forms import ModelForm, ModelMultipleChoiceField
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 
 from hope.admin.utils import (
     FieldPkCursorPaginatorAdmin,
@@ -24,7 +24,7 @@ from hope.admin.utils import (
     PaymentListCeleryTasksMixin,
     ViewOnUiMixin,
 )
-from hope.apps.account.actor_snapshot import build_actor_snapshot
+from hope.apps.account.actor_snapshot import actor_display, build_actor_snapshot
 from hope.apps.activity_log.utils import copy_model_object, create_diff
 from hope.apps.payment.celery_tasks import recalculate_owner_exchange_rate_async_task
 from hope.apps.payment.forms import GroupReexportForm, VisionFundsCommitmentHeaderAssignmentForm
@@ -45,6 +45,8 @@ from hope.contrib.vision.tasks import (
     send_payment_plan_to_vision_async_task,
 )
 from hope.models import (
+    Approval,
+    ApprovalProcess,
     AsyncJob,
     Payment,
     PaymentHouseholdSnapshot,
@@ -57,6 +59,101 @@ from hope.models import (
 
 if TYPE_CHECKING:
     from uuid import UUID
+
+
+def _with_approval_actors(queryset: QuerySet[ApprovalProcess]) -> QuerySet[ApprovalProcess]:
+    """Load the actors and approvals needed to display an approval process in one go."""
+    return queryset.select_related(
+        "sent_for_approval_by",
+        "sent_for_authorization_by",
+        "sent_for_finance_release_by",
+    ).prefetch_related(
+        Prefetch("approvals", queryset=Approval.objects.select_related("created_by").order_by("created_at"))
+    )
+
+
+class ApprovalInline(admin.TabularInline):
+    model = Approval
+    extra = 0
+    can_delete = False
+    verbose_name = "Approval"
+    verbose_name_plural = "Approvals"
+    fields = readonly_fields = (
+        "created_at",
+        "type",
+        "created_by_display",
+        "comment",
+        "approval_process_link",
+    )
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Approval]:
+        return super().get_queryset(request).select_related("created_by", "approval_process")
+
+    @admin.display(description="Created by")
+    def created_by_display(self, obj: Approval) -> str:
+        return actor_display(obj, "created_by")
+
+    @admin.display(description="Approval process")
+    def approval_process_link(self, obj: Approval) -> str:
+        url = reverse("admin:payment_approvalprocess_change", args=[obj.approval_process_id])
+        return format_html('<a href="{}">{}</a>', url, obj.approval_process_id)
+
+    def has_add_permission(self, request: HttpRequest, obj: ApprovalProcess | None = None) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: ApprovalProcess | None = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: ApprovalProcess | None = None) -> bool:
+        return False
+
+
+@admin.register(ApprovalProcess)
+class ApprovalProcessAdmin(HOPEModelAdminBase):
+    list_display = (
+        "id",
+        "payment_plan",
+        "payment_list",
+        "created_at",
+        "sent_for_approval_date",
+        "sent_for_authorization_date",
+        "sent_for_finance_release_date",
+    )
+    list_filter = (("payment_plan", AutoCompleteFilter), ("payment_list", AutoCompleteFilter))
+    search_fields = ("id", "payment_plan__unicef_id", "payment_list__unicef_id")
+    raw_id_fields = ("payment_plan", "payment_list", "follow_up_instruction")
+    inlines = [ApprovalInline]
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "payment_plan",
+        "payment_list",
+        "follow_up_instruction",
+        "sent_for_approval_date",
+        "sent_for_approval_by",
+        "sent_for_approval_by_name",
+        "sent_for_approval_by_job_title",
+        "sent_for_approval_by_job_title_source",
+        "sent_for_authorization_date",
+        "sent_for_authorization_by",
+        "sent_for_authorization_by_name",
+        "sent_for_authorization_by_job_title",
+        "sent_for_authorization_by_job_title_source",
+        "sent_for_finance_release_date",
+        "sent_for_finance_release_by",
+        "sent_for_finance_release_by_name",
+        "sent_for_finance_release_by_job_title",
+        "sent_for_finance_release_by_job_title_source",
+        "approval_number_required",
+        "authorization_number_required",
+        "finance_release_number_required",
+    )
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[ApprovalProcess]:
+        return _with_approval_actors(super().get_queryset(request))
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
 
 
 class FundsCommitmentHeaderInline(admin.TabularInline):
@@ -503,6 +600,8 @@ class PaymentPlanAdmin(ViewOnUiMixin, HOPEModelAdminBase):
         "name",
         "status",
         "status_date",
+        "last_approval_process_date",
+        "last_approval_process_by",
         "plan_type",
         "source_payment_plan",
         "financial_service_provider",
@@ -524,7 +623,22 @@ class PaymentPlanAdmin(ViewOnUiMixin, HOPEModelAdminBase):
         "export_file_delivery",
         "delivery_import_file",
         "export_pdf_file_summary",
+        "approvals_list",
     )
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[PaymentPlan]:
+        queryset = super().get_queryset(request)
+        match = request.resolver_match
+        # Extra buttons load the object through get_queryset() too; approvals are only
+        # needed where the workflow summary is displayed.
+        if match is not None and match.url_name not in {
+            "payment_paymentplan_changelist",
+            "payment_paymentplan_change",
+        }:
+            return queryset
+        return queryset.prefetch_related(
+            Prefetch("approval_process", queryset=_with_approval_actors(ApprovalProcess.objects.all()))
+        )
 
     def save_model(self, request: HttpRequest, obj: PaymentPlan, form: Any, change: bool) -> None:
         old_payment_plan = copy_model_object(PaymentPlan.objects.get(pk=obj.pk)) if change and obj.pk else None
@@ -543,6 +657,51 @@ class PaymentPlanAdmin(ViewOnUiMixin, HOPEModelAdminBase):
     def frontend_url(self, obj: PaymentPlan) -> str | None:
         program = obj.cycle.program
         return f"/{program.business_area.slug}/programs/{program.code}/payment-module/payment-plans/{obj.id}"
+
+    def get_fieldsets(self, request: HttpRequest, obj: PaymentPlan | None = None) -> Any:
+        fieldsets: list[Any] = []
+        for name, opts in super().get_fieldsets(request, obj):
+            fields = [f for f in opts.get("fields", []) if f != "approvals_list"]
+            if fields:
+                fieldsets.append((name, {**opts, "fields": fields}))
+        return [*fieldsets, (None, {"fields": ("approvals_list",)})]
+
+    @admin.display(description="Approvals")
+    def approvals_list(self, obj: PaymentPlan | None) -> str:
+        if not obj or not obj.pk:
+            return "-"
+        approvals = (
+            Approval.objects.filter(approval_process__payment_plan=obj)
+            .select_related("created_by", "approval_process")
+            .order_by("created_at")
+        )
+        rows = list(approvals)
+        if not rows:
+            return "-"
+        body = format_html_join(
+            "",
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            (
+                (
+                    approval.created_at.strftime("%Y-%m-%d %H:%M"),
+                    approval.get_type_display(),
+                    actor_display(approval, "created_by"),
+                    approval.comment or "-",
+                    format_html(
+                        '<a href="{}">{}</a>',
+                        reverse("admin:payment_approvalprocess_change", args=[approval.approval_process_id]),
+                        approval.approval_process_id,
+                    ),
+                )
+                for approval in rows
+            ),
+        )
+        return format_html(
+            "<table style='width:100%'><thead><tr>"
+            "<th>Created at</th><th>Type</th><th>Created by</th><th>Comment</th><th>Approval process</th>"
+            "</tr></thead><tbody>{}</tbody></table>",
+            body,
+        )
 
     @button(permission="payment.view_paymentlist")
     def payment_lists(self, request: HttpRequest, pk: "UUID") -> HttpResponseRedirect:
