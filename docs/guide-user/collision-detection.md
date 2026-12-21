@@ -71,8 +71,11 @@ destination and the incoming household as the source:
 4. Members that exist only in the existing household are **withdrawn, not deleted**. See
    [What happens to removed members](#what-happens-to-removed-members).
 5. The head of household and the primary and alternate collector roles are rebuilt from the
-   incoming household.
-6. The incoming household's data replaces the existing household's data, except for the
+   incoming household. A collector does not have to be a member of the household. A matched
+   member who is also a collector for another household in the same import keeps that role.
+6. The incoming household's data replaces the existing household's data. When a value is
+   missing from the incoming household, for example an admin area or GPS coordinates, the
+   existing household keeps its own. The import also never changes the
    fields HOPE manages itself: identifiers, programme, registration import, merge status,
    withdrawal, first registration date, cash received totals, and Kobo submission data.
    Members keep their withdrawal, registration dates, duplicate and deduplication results,

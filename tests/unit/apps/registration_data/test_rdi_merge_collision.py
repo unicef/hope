@@ -14,6 +14,7 @@ from extras.test_utils.factories import (
     DocumentTypeFactory,
     HouseholdFactory,
     IndividualFactory,
+    IndividualRoleInHouseholdFactory,
     PendingDocumentFactory,
     PendingHouseholdFactory,
     PendingIndividualFactory,
@@ -21,7 +22,7 @@ from extras.test_utils.factories import (
     RegistrationDataImportFactory,
 )
 from hope.apps.grievance.models import GrievanceTicket
-from hope.apps.household.const import HOST, MALE, REFUGEE, REMOVED_BY_COLLISION
+from hope.apps.household.const import HOST, MALE, REFUGEE, REMOVED_BY_COLLISION, ROLE_PRIMARY
 from hope.apps.household.documents import get_household_doc, get_individual_doc
 from hope.apps.household.services.index_management import rebuild_program_indexes
 from hope.apps.household.signals import individual_deleted, individual_withdrawn
@@ -34,6 +35,7 @@ from hope.models import (
     Document,
     Household,
     Individual,
+    IndividualRoleInHousehold,
     Program,
     RegistrationDataImport,
 )
@@ -339,9 +341,10 @@ def test_process_collisions_multiple_households(
     program.save(update_fields=["collision_detector"])
     household_ids = [pending_household_one.id, pending_household_two.id, pending_household_three.id]
 
-    households_to_merge_ids, household_ids_to_exclude, collided_ids, _ = RdiMergeTask()._process_collisions(
+    households_to_merge_ids, household_ids_to_exclude, collided_ids = RdiMergeTask()._detect_collisions(
         in_review_rdi, household_ids
     )
+    RdiMergeTask()._process_collisions(in_review_rdi, household_ids_to_exclude, collided_ids)
 
     assert households_to_merge_ids == [pending_household_three.id]
     assert set(household_ids_to_exclude) == {pending_household_one.id, pending_household_two.id}
@@ -360,7 +363,7 @@ def test_process_collisions_multiple_households(
     assert in_review_rdi in merged_target_two.extra_rdis.all()
 
 
-def test_process_collisions_detection_query_count(
+def test_detect_collisions_query_count(
     program: Program,
     pending_household_one: Household,
     pending_household_two: Household,
@@ -383,7 +386,7 @@ def test_process_collisions_detection_query_count(
     household_ids = [pending_household_one.id, pending_household_two.id, pending_household_three.id]
 
     with django_assert_num_queries(2):
-        households_to_merge_ids, household_ids_to_exclude, collided_ids, _ = RdiMergeTask()._process_collisions(
+        households_to_merge_ids, household_ids_to_exclude, collided_ids = RdiMergeTask()._detect_collisions(
             in_review_rdi, household_ids
         )
 
@@ -450,6 +453,36 @@ def test_merge_rdi_with_collision(
     assert "removed_by_collision_detector" in merged_individual_to_remove.internal_data
 
     assert in_review_rdi in merged_household_obj.extra_rdis.all()
+
+
+@pytest.fixture
+def household_collected_by_colliding_member(
+    pending_household: tuple[Household, Individual], pending_household_three: Household
+) -> Household:
+    """Household new to the population, whose collector is a member of the colliding household."""
+    IndividualRoleInHouseholdFactory(
+        household=pending_household_three,
+        individual=pending_household[1],
+        role=ROLE_PRIMARY,
+        rdi_merge_status=MergeStatusModel.PENDING,
+    )
+    return pending_household_three
+
+
+def test_merge_rdi_with_collision_keeps_collided_member_as_collector_of_another_household(
+    merged_household: tuple[Household, tuple[Individual, Individual]],
+    household_collected_by_colliding_member: Household,
+    in_review_rdi: RegistrationDataImport,
+    indexed_collision: object,
+) -> None:
+    _, (_, merged_individual) = merged_household
+
+    RdiMergeTask().execute(str(in_review_rdi.id))
+
+    roles = IndividualRoleInHousehold.all_objects.filter(household_id=household_collected_by_colliding_member.id)
+    assert list(roles.values_list("individual_id", "role", "rdi_merge_status")) == [
+        (merged_individual.id, ROLE_PRIMARY, MergeStatusModel.MERGED)
+    ]
 
 
 @pytest.fixture
@@ -858,3 +891,23 @@ def test_failed_merge_rdi_with_collision_restores_collided_household_in_index(
 
     household_document = get_household_doc(str(program.id)).get(id=str(merged_household_obj.id))
     assert household_document.residence_status == HOST
+
+
+def test_merge_rdi_failing_while_processing_collisions_restores_collided_members_in_index(
+    program: Program,
+    pending_household: tuple[Household, Individual],
+    merged_household: tuple[Household, tuple[Individual, Individual]],
+    in_review_rdi: RegistrationDataImport,
+    indexed_collision: object,
+) -> None:
+    """Indexing the collided household fails right after its members were indexed with the incoming data."""
+    _, pending_individual = pending_household
+    _, (_, merged_individual) = merged_household
+    assert merged_individual.full_name != pending_individual.full_name
+
+    with patch.object(RdiMergeTask, "_index_households", side_effect=[RuntimeError("indexing failed"), None]):
+        with pytest.raises(RuntimeError, match="indexing failed"):
+            RdiMergeTask().execute(str(in_review_rdi.id))
+
+    individual_document = get_individual_doc(str(program.id)).get(id=str(merged_individual.id))
+    assert individual_document.full_name == merged_individual.full_name

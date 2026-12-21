@@ -12,6 +12,7 @@ from extras.test_utils.factories import (
     FlexibleAttributeForPDUFactory,
     HouseholdFactory,
     IndividualFactory,
+    IndividualRoleInHouseholdFactory,
     PendingDocumentFactory,
     PendingHouseholdFactory,
     PendingIndividualFactory,
@@ -22,6 +23,7 @@ from hope.apps.household.const import (
     FEMALE,
     MALE,
     REMOVED_BY_COLLISION,
+    ROLE_PRIMARY,
 )
 from hope.apps.program.collision_detectors import (
     AbstractCollisionDetector,
@@ -438,7 +440,7 @@ def test_update_household_moves_the_merged_household_onto_the_active_currency(
     # merge does not keep the deprecated row when the imported code is the same.
     detector = IdentificationKeyCollisionDetector(program)
 
-    with django_assert_num_queries(91):
+    with django_assert_num_queries(92):
         detector.update_household(source_household_on_active_syp)
 
     destination_household_on_deprecated_syp.refresh_from_db()
@@ -789,7 +791,7 @@ def test_update_individual_moves_biometric_pair_onto_destination(
 ) -> None:
     detector = IdentificationKeyCollisionDetector(program)
 
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         detector._update_individual(merge_destination_individual, source_household[1])
 
     # the source pair leaves with the source household cascade in _update_household
@@ -921,6 +923,49 @@ def test_update_household_takes_over_source_originating_id(
     assert destination_household_obj.originating_id == "API#HH-B"
     assert destination_household_obj.internal_data["collision_replaced_ids"] == [{"originating_id": "API#HH-A"}]
     assert not Household.all_objects.filter(id=source_household_with_unique_ids[0].id).exists()
+
+
+@pytest.fixture
+def destination_household_with_location(
+    destination_household_with_unique_ids: tuple[Household, Individual],
+) -> tuple[Household, Individual]:
+    household = destination_household_with_unique_ids[0]
+    household.latitude = 34.5
+    household.longitude = 69.2
+    household.save(update_fields=["latitude", "longitude"])
+    return destination_household_with_unique_ids
+
+
+@pytest.fixture
+def source_household_without_location(source_household: tuple[Household, Individual]) -> Household:
+    """Incoming household as the API stores it when the payload carries no admin area and no originating_id."""
+    household = source_household[0]
+    household.admin1 = None
+    household.latitude = None
+    household.longitude = None
+    household.originating_id = None
+    household.save(update_fields=["admin1", "latitude", "longitude", "originating_id"])
+    return household
+
+
+def test_update_household_keeps_destination_values_missing_from_incoming_household(
+    source_household_without_location: Household,
+    destination_household_with_location: tuple[Household, Individual],
+    admin1: Area,
+    program: Program,
+) -> None:
+    household, head_of_household = destination_household_with_location
+    detector = IdentificationKeyCollisionDetector(program)
+
+    detector._update_household(household, source_household_without_location, head_of_household)
+
+    household.refresh_from_db()
+    assert household.size == 954
+    assert household.admin1 == admin1
+    assert household.latitude == 34.5
+    assert household.longitude == 69.2
+    assert household.originating_id == "API#HH-A"
+    assert "collision_replaced_ids" not in household.internal_data
 
 
 @pytest.fixture
@@ -1569,3 +1614,76 @@ def test_update_individual_takes_incoming_pdu_round_value_and_keeps_other_collec
 
     merge_destination_individual.refresh_from_db()
     assert merge_destination_individual.flex_fields == {"muac": 0, weight_pdu_field.name: expected_rounds}
+
+
+@pytest.fixture
+def anna_in_population(program: Program) -> Individual:
+    household = HouseholdFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-1",
+        head_of_household__identification_key="IND-ANNA",
+        create_role=False,
+    )
+    return household.head_of_household
+
+
+@pytest.fixture
+def household_of_maria(program: Program) -> Household:
+    return HouseholdFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-2",
+        head_of_household__identification_key="IND-MARIA",
+        create_role=False,
+    )
+
+
+@pytest.fixture
+def incoming_households_sharing_collector(program: Program) -> tuple[Household, Household]:
+    """Incoming HH-1 with Anna and HH-2 with Maria; Anna is the primary collector for HH-2."""
+    household_of_anna = PendingHouseholdFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-1",
+        head_of_household__identification_key="IND-ANNA",
+        create_role=False,
+    )
+    household_of_maria = PendingHouseholdFactory(
+        business_area=program.business_area,
+        program=program,
+        identification_key="HH-2",
+        head_of_household__identification_key="IND-MARIA",
+        create_role=False,
+    )
+    IndividualRoleInHouseholdFactory(
+        household=household_of_maria,
+        individual=household_of_anna.head_of_household,
+        role=ROLE_PRIMARY,
+        rdi_merge_status="PENDING",
+    )
+    return household_of_anna, household_of_maria
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(0, 1), (1, 0)],
+    ids=["household_of_collector_first", "household_with_outside_collector_first"],
+)
+def test_update_household_keeps_collector_who_is_member_of_another_colliding_household(
+    first: int,
+    second: int,
+    incoming_households_sharing_collector: tuple[Household, Household],
+    anna_in_population: Individual,
+    household_of_maria: Household,
+    program: Program,
+) -> None:
+    detector = IdentificationKeyCollisionDetector(program)
+
+    detector.update_household(incoming_households_sharing_collector[first])
+    detector.update_household(incoming_households_sharing_collector[second])
+
+    roles = IndividualRoleInHousehold.all_objects.filter(household=household_of_maria)
+    assert list(roles.values_list("individual_id", "role", "rdi_merge_status")) == [
+        (anna_in_population.id, ROLE_PRIMARY, "MERGED")
+    ]

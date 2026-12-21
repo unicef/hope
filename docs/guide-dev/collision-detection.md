@@ -76,8 +76,9 @@ class AbstractCollisionDetector:
 - `AbstractCollisionDetector` also provides the helpers used by the identification key
   detector: `_update_roles_in_household`, `_update_individual_identities`,
   `_update_documents`, `_update_accounts`, `_update_individual`, `_update_biometric_pairs`,
-  `_update_household`, `_get_update_data`, `_record_replaced_ids_in_internal_data`,
-  `_restore_removed_by_collision`, and `_process_removed_individual`.
+  `_move_roles_in_other_households`, `_update_household`, `_get_update_data`,
+  `_record_replaced_ids_in_internal_data`, `_restore_removed_by_collision`, and
+  `_process_removed_individual`.
 
 ## Detection
 
@@ -100,14 +101,17 @@ non-removed households on both `Household` and `Individual`
 with a household already in the population. It keeps the existing household and its HOPE
 identifiers, updates members matched by individual identification key, moves new members in,
 withdraws members that are no longer present, rebuilds roles, copies the incoming data, and
-hard-deletes the incoming household. A member without an identification key raises
+hard-deletes the incoming household. Roles of members are matched by identification key; roles
+of collectors from outside the household are kept by individual id. A member without an identification key raises
 `ValueError` and aborts the merge.
 
 ## Entry points
 
 ### RDI merge
 
-`RdiMergeTask.execute` calls `_process_collisions` inside the merge transaction. It locks the
+`RdiMergeTask.execute` calls `_detect_collisions`, which writes nothing, and then
+`_process_collisions` inside the merge transaction. The destination ids are known before the
+first update, so a failed merge can restore them in the index. `_process_collisions` locks the
 destination households in primary-key order, calls `update_household` for each colliding
 pending household, and links the import to the destinations through `extra_hh_rdis`. The
 merge then skips the collided pending households and recalculates the population counters of
@@ -141,7 +145,7 @@ against the population again.
   merge runs the Django collector once per household and sends no `individual_deleted` per
   member. The source household is deleted before its data is copied, because
   `originating_id` is unique among live households.
-- `_process_collisions` requests only `id` and `identification_key` from pending households.
+- `_detect_collisions` requests only `id` and `identification_key` from pending households.
   The query-count test asserts that detection stays at a constant query count regardless of
   household count; adding a deferred field read would break it.
 

@@ -185,12 +185,26 @@ class AbstractCollisionDetector:
         )
         self._restore_removed_by_collision(individual_destination, data)
         self._update_biometric_pairs(individual_destination, individual_source)
+        self._move_roles_in_other_households(individual_destination, individual_source)
         # The source still holds the country_workspace_id and originating_id the destination takes over,
         # both unique among live rows, so they are cleared before the copy. The row itself is left for
         # _update_household: hard-deleting the source household cascades every remaining pending member in
         # one Collector pass, whereas deleting here would run the Collector (~30 queries) once per member.
         Individual.all_objects.filter(pk=individual_source.pk).update(country_workspace_id=None, originating_id=None)
         Individual.objects.filter(pk=individual_destination.pk).update(**data)
+
+    def _move_roles_in_other_households(
+        self, individual_destination: Individual, individual_source: Individual
+    ) -> None:
+        """Reassign the roles the source holds outside its own household, e.g. as a collector for another one.
+
+        They would be cascade-deleted with the source. Roles in its own household are rebuilt by
+        _update_roles_in_household. The destination is not among the individuals the RDI merges, so the
+        merge would leave these roles PENDING; they are marked MERGED here.
+        """
+        IndividualRoleInHousehold.all_objects.filter(individual=individual_source).exclude(
+            household_id=individual_source.household_id
+        ).update(individual=individual_destination, rdi_merge_status=Individual.MERGED)
 
     def _keep_pdu_values(self, destination: Individual, data: dict[str, Any]) -> None:
         """Merge PDU fields round by round, so collected rounds survive the copy.
@@ -311,7 +325,11 @@ class AbstractCollisionDetector:
             "kobo_submission_uuid",
             "kobo_submission_time",
         }
-        data = self._get_update_data(household_source, exclude)
+        # a payload does not carry every field (the API cannot send GPS coordinates at all),
+        # so a missing value keeps what the destination already has
+        data = {
+            name: value for name, value in self._get_update_data(household_source, exclude).items() if value is not None
+        }
         self._record_replaced_ids_in_internal_data(household_destination, data, ("originating_id",))
         # need to set None because of protected FK
         household_source.head_of_household = None
@@ -328,7 +346,7 @@ class AbstractCollisionDetector:
         previous = {}
         for name in fields:
             value = getattr(destination, name)
-            if value is not None and value != data.get(name):
+            if name in data and value is not None and value != data[name]:
                 previous[name] = value
         if not previous:
             return
@@ -547,13 +565,14 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         3. Sanity check - All individuals in both households must have an identification key
         4. Prepare the lists of individuals to add, update and remove.
         By comparing if the identification keys exist in both households
-        5. Store the new roles (by identification_keys), because it will be deleted when we delete individuals
+        5. Store the new roles (by identification_keys), because it will be deleted when we delete individuals.
+        Roles of individuals from outside the household are stored by individual id
         6. Store the head of household identification key, we will have no access to it when we delete individuals
         7. Update the individuals in the old household with the new ones
         8. Process individuals that are in the old household but not in the new household
         9. Add the new individuals to the old household
         10. Get the fresh list of individuals in the old household
-        11. Update the roles in the old household, based on the dict of roles by identification key
+        11. Update the roles in the old household, based on the dicts of roles from step 5
         12. Update the household with the new data
 
         Args:
@@ -602,10 +621,15 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         individuals_to_add = [individuals_to_merge_by_identification_key[key] for key in identification_keys_to_add]
 
         # 5. Store the new roles (by identification_keys), because it will be deleted when we delete individuals
-        role_by_identification_key = {
-            role.individual.identification_key: role.role
-            for role in household_to_merge.individuals_and_roles(manager="all_objects").all()
-        }
+        # A collector does not have to be a member of the household. Such a person is not moved or deleted here,
+        # so their role is kept by id.
+        role_by_identification_key = {}
+        role_by_outside_individual_id = {}
+        for role in household_to_merge.individuals_and_roles(manager="all_objects").all():
+            if role.individual.household_id == household_to_merge.id:
+                role_by_identification_key[role.individual.identification_key] = role.role
+            else:
+                role_by_outside_individual_id[role.individual_id] = role.role
         # Store old head_of_household_id before we clear it (needed for step 8)
         old_head_of_household_id = old_household.head_of_household_id
         # 6. Store the head of household identification key, we will have no access to it when we delete individuals
@@ -641,7 +665,7 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         ]
         self._update_roles_in_household(
             household_id_destination=old_household_id,
-            roles_by_id={ind.id: role for ind, role in roles_list},
+            roles_by_id={ind.id: role for ind, role in roles_list} | role_by_outside_individual_id,
         )
         # 12. Update the household with the new data
         self._update_household(
