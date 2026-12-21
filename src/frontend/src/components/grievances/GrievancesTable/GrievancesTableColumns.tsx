@@ -107,7 +107,7 @@ export const GRIEVANCE_COLUMNS: Record<GrievanceColumnId, GrievanceColumn> = {
     head: {
       disablePadding: false,
       label: 'Assigned to',
-      id: 'assigned_to__last_name',
+      id: 'assigned_to',
       numeric: false,
       dataCy: 'assignedTo',
     },
