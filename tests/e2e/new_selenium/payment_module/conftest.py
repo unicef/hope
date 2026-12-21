@@ -222,8 +222,8 @@ def fi_source_plans(
     ba = fi_program.business_area
     cycle_one = ProgramCycleFactory(program=fi_program)
     cycle_two = ProgramCycleFactory(program=fi_program)
-    group_one = cycle_one.payment_plans.first()
-    group_two = cycle_two.payment_plans.first()
+    group_one = PaymentPlanFactory(cycle=cycle_one)
+    group_two = PaymentPlanFactory(cycle=cycle_two)
 
     plan_one = PaymentListFactory(
         name="FI Source Plan One",
