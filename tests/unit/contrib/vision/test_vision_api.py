@@ -86,7 +86,7 @@ def vision_api_group_factory(db) -> Callable[..., PaymentPlan]:
     ]
 )
 def payment_plan_with_gl_code(request, vision_api_group_factory) -> tuple[PaymentPlan, str]:
-    gl_code, expected_code = request.param
+    gl_code, expected_type = request.param
     payment_plan = vision_api_group_factory()
     data_collecting_type = payment_plan.cycle.program.data_collecting_type
     if gl_code is None:
@@ -96,7 +96,7 @@ def payment_plan_with_gl_code(request, vision_api_group_factory) -> tuple[Paymen
         payee_type = data_collecting_type.payee_type
         payee_type.gl_code = gl_code
         payee_type.save(update_fields=["gl_code"])
-    return payment_plan, expected_code
+    return payment_plan, expected_type
 
 
 @pytest.fixture
@@ -325,7 +325,7 @@ def test_send_payment_plan(mock_post, mock_acquire_token, vision_api_group_facto
             "authAmtUsd": "10000.00",
             "exchangeRate": "1.25000000",
             "headVendor": "Head Vendor Name",
-            "glCode": "FAM",
+            "type": "FAM",
         },
     )
 
@@ -397,16 +397,17 @@ def test_payment_plan_payload_includes_null_exchange_rate(
     assert payload["exchangeRate"] is None
 
 
-def test_payment_plan_payload_maps_gl_code(
+def test_payment_plan_payload_maps_gl_code_to_type(
     payment_plan_with_gl_code: tuple[PaymentPlan, str],
     django_assert_num_queries,
 ) -> None:
-    payment_plan, expected_code = payment_plan_with_gl_code
+    payment_plan, expected_type = payment_plan_with_gl_code
 
     with django_assert_num_queries(2):
         payload = PaymentPlanPayloadSerializer(payment_plan).data
 
-    assert payload["glCode"] == expected_code
+    assert payload["type"] == expected_type
+    assert "glCode" not in payload
 
 
 @patch("hope.contrib.vision.api.VisionAPI._acquire_token")
@@ -436,7 +437,7 @@ def test_send_payment_plan_with_different_currency(
             "authAmtUsd": "10000.00",
             "exchangeRate": "1.25000000",
             "headVendor": "Head Vendor Name",
-            "glCode": "FAM",
+            "type": "FAM",
         },
     )
 
@@ -638,7 +639,7 @@ def test_notify_payment_plan_closure_posts_reconciliation_to_payment_plan_endpoi
         "authAmtUsd": "10000.00",
         "exchangeRate": "1.25000000",
         "headVendor": "Head Vendor Name",
-        "glCode": "FAM",
+        "type": "FAM",
         "visionPayplanSno": "V12345",
         "reconAmt": "8500.50",
         "reconDate": "20261109",
