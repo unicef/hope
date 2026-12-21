@@ -70,7 +70,7 @@ def test_logout_view_rejects_session_cookie_issued_before_logout(client: Client,
     client.cookies["sessionid"] = session_cookie
     response = client.get(reverse("api:core:business-areas-list"))
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_csrf_token_view_returns_token_and_sets_csrf_cookie(client: Client) -> None:

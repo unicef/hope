@@ -175,7 +175,7 @@ def all_groups(group_viewer: Group, group_approver: Group, group_admin: Group):
 def test_list_groups_without_authentication(all_groups):
     unauthenticated_client = APIClient()
     response = unauthenticated_client.get(reverse("api:account:groups-list"))
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_list_groups(
@@ -206,7 +206,7 @@ def test_list_groups(
 def test_retrieve_group_without_authentication(group_approver: Group):
     unauthenticated_client = APIClient()
     response = unauthenticated_client.get(reverse("api:account:groups-detail", kwargs={"pk": group_approver.id}))
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_retrieve_group_with_authentication(
@@ -297,7 +297,7 @@ def test_count_groups_without_authentication(all_groups):
     unauthenticated_client = APIClient()
     count_url = reverse("api:account:groups-list") + "count/"
     response = unauthenticated_client.get(count_url)
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_count_groups(

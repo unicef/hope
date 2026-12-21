@@ -157,4 +157,4 @@ def test_choices_denies_a_user_without_any_role(client: Any, afghanistan: Any, c
 def test_choices_denies_anonymous_access(afghanistan: Any, countryless_institution: Any) -> None:
     response = APIClient().get(_choices_url(afghanistan.slug))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED

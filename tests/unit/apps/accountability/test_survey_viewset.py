@@ -830,7 +830,7 @@ def test_get_category_choices_returns_choices_for_user_without_any_role(authenti
 def test_get_category_choices_denies_anonymous_access() -> None:
     response = APIClient().get(reverse("api:choices-survey-categories"))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_get_available_flows(

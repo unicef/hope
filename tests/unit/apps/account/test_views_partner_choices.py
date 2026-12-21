@@ -149,9 +149,13 @@ def test_get_choices_denies_a_user_without_any_role(
     response = authenticated_client.get(_choices_url(afghanistan.slug))
 
     assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.data["detail"] == "You do not have permission to perform this action."
+    assert Permissions.USER_MANAGEMENT_VIEW_LIST.value in response.data["required_permissions"]
 
 
 def test_get_choices_denies_anonymous_access(afghanistan: BusinessArea) -> None:
     response = APIClient().get(_choices_url(afghanistan.slug))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response["WWW-Authenticate"] == "Session"
+    assert response.data == {"detail": "Authentication credentials were not provided."}

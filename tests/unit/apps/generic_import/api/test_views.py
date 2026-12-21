@@ -189,12 +189,12 @@ def test_upload_file_larger_than_50mb_returns_400(authenticated_api_client, uplo
 
 
 @pytest.mark.django_db
-def test_upload_without_authorization_header_returns_403(upload_url, xlsx_file):
+def test_upload_without_authorization_header_returns_401(upload_url, xlsx_file):
     client = APIClient()
 
     response = client.post(upload_url, {"file": xlsx_file}, format="multipart")
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 @pytest.mark.django_db
