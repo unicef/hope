@@ -326,7 +326,6 @@ def test_bulk_add_pairs_with_empty_findings_stores_nothing(pair_model: type, pro
     [
         "unknown_individual_findings",
         "removed_individual_findings",
-        "withdrawn_individual_findings",
         "self_pair_findings",
     ],
 )
@@ -338,6 +337,20 @@ def test_bulk_add_pairs_skips_finding_without_two_distinct_live_individuals(
     pair_model.bulk_add_pairs(program, findings)
 
     assert pair_model.objects.count() == 0
+
+
+@pytest.mark.parametrize("pair_model", PAIR_MODELS)
+def test_bulk_add_pairs_stores_pair_with_withdrawn_individual(
+    pair_model: type,
+    program: Program,
+    individuals: list[Individual],
+    withdrawn_individual: Individual,
+    withdrawn_individual_findings: list,
+) -> None:
+    pair_model.bulk_add_pairs(program, withdrawn_individual_findings)
+
+    pair = pair_model.objects.get()
+    assert {pair.individual1_id, pair.individual2_id} == {individuals[0].id, withdrawn_individual.id}
 
 
 @pytest.mark.parametrize("pair_model", PAIR_MODELS)

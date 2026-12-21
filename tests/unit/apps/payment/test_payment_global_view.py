@@ -1,20 +1,22 @@
 from decimal import Decimal
 from typing import Any, List
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 import pytest
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from extras.test_utils.factories.account import PartnerFactory, UserFactory
-from extras.test_utils.factories.core import BusinessAreaFactory
+from extras.test_utils.factories.core import BusinessAreaFactory, DataCollectingTypeFactory
 from extras.test_utils.factories.grievance import GrievanceTicketFactory, TicketSensitiveDetailsFactory
 from extras.test_utils.factories.household import HouseholdFactory, IndividualFactory
 from extras.test_utils.factories.payment import PaymentFactory, PaymentPlanFactory
 from extras.test_utils.factories.program import ProgramFactory
 from hope.apps.account.permissions import Permissions
 from hope.apps.grievance.models import GrievanceTicket
-from hope.models import Payment, PaymentPlan, Program
+from hope.models import DataCollectingType, Payment, PaymentPlan, Program
 
 pytestmark = pytest.mark.django_db
 
@@ -88,6 +90,35 @@ def not_eligible_payment(payment_plan, program_active):
         program=program_active,
         status=Payment.STATUS_NOT_ELIGIBLE,
         excluded=True,
+    )
+
+
+@pytest.fixture
+def social_program(business_area):
+    return ProgramFactory(
+        business_area=business_area,
+        status=Program.ACTIVE,
+        data_collecting_type=DataCollectingTypeFactory(type=DataCollectingType.Type.SOCIAL),
+    )
+
+
+@pytest.fixture
+def social_payment(user, business_area, social_program):
+    payment_plan = PaymentPlanFactory(
+        business_area=business_area,
+        program_cycle=social_program.cycles.first(),
+        status=PaymentPlan.Status.OPEN,
+        created_by=user,
+    )
+    household = HouseholdFactory(business_area=business_area, program=social_program)
+    person = household.head_of_household
+    return PaymentFactory(
+        parent=payment_plan,
+        household=household,
+        head_of_household=person,
+        collector=person,
+        program=social_program,
+        status=Payment.STATUS_SUCCESS,
     )
 
 
@@ -669,3 +700,55 @@ def test_search_with_active_programs_filter(
     assert response.status_code == status.HTTP_200_OK
     assert len(response.data["results"]) == 1
     assert response.data["results"][0]["id"] == str(office_search_setup["payment1"].id)
+
+
+def test_global_list_flags_payment_of_social_worker_program(
+    create_user_role_with_permissions: Any,
+    user,
+    business_area,
+    social_program,
+    api_client_user,
+    global_urls,
+    social_payment,
+) -> None:
+    create_user_role_with_permissions(user, [Permissions.PM_VIEW_DETAILS], business_area, social_program)
+
+    response = api_client_user.get(global_urls["list"])
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["results"][0]["is_social_worker_program"] is True
+
+
+def test_global_list_does_not_flag_payment_outside_social_worker_program(
+    create_user_role_with_permissions: Any,
+    user,
+    business_area,
+    program_active,
+    api_client_user,
+    global_urls,
+    base_payment,
+) -> None:
+    create_user_role_with_permissions(user, [Permissions.PM_VIEW_DETAILS], business_area, program_active)
+
+    response = api_client_user.get(global_urls["list"])
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["results"][0]["is_social_worker_program"] is False
+
+
+def test_global_list_reads_program_type_without_extra_queries(
+    create_user_role_with_permissions: Any,
+    user,
+    business_area,
+    social_program,
+    api_client_user,
+    global_urls,
+    social_payment,
+) -> None:
+    create_user_role_with_permissions(user, [Permissions.PM_VIEW_DETAILS], business_area, social_program)
+
+    with CaptureQueriesContext(connection) as captured:
+        response = api_client_user.get(global_urls["list"])
+
+    assert response.status_code == status.HTTP_200_OK
+    assert not [query for query in captured.captured_queries if 'FROM "core_datacollectingtype"' in query["sql"]]

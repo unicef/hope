@@ -470,8 +470,6 @@ export interface TargetingCriteria {
 
 export interface TargetingCriteriaFormValues {
   criterias: TargetingCriteria[];
-  flagExcludeIfActiveAdjudicationTicket?: boolean;
-  flagExcludeIfOnSanctionList?: boolean;
 }
 
 export function getTargetingCriteriaVariables(

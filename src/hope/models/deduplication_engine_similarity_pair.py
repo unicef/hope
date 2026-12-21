@@ -43,8 +43,6 @@ class DedupEngineSimilarityPairQuerySet(models.QuerySet):
             Q(individual1__in=rdi_individuals) | Q(individual2__in=rdi_individuals),
             (Q(individual1__duplicate=False) | Q(individual1__isnull=True))
             & (Q(individual2__duplicate=False) | Q(individual2__isnull=True)),
-            (Q(individual1__withdrawn=False) | Q(individual1__isnull=True))
-            & (Q(individual2__withdrawn=False) | Q(individual2__isnull=True)),
             (
                 Q(individual1__rdi_merge_status=MergeStatusModel.MERGED)
                 | Q(individual1__isnull=True)
@@ -53,6 +51,12 @@ class DedupEngineSimilarityPairQuerySet(models.QuerySet):
             ),
             program=rdi.program,
         ).exclude(Q(individual1__in=other_pending_rdis_individuals) | Q(individual2__in=other_pending_rdis_individuals))
+
+        if rdi.business_area.deduplication_ignore_withdraw:
+            no_withdrawn_individual = (Q(individual1__withdrawn=False) | Q(individual1__isnull=True)) & (
+                Q(individual2__withdrawn=False) | Q(individual2__isnull=True)
+            )
+            qs = qs.filter(no_withdrawn_individual)
 
         return qs.distinct()
 
@@ -152,9 +156,10 @@ class DedupEngineSimilarityPair(models.Model):
             for key, pk in Individual.all_objects.filter(
                 program=program,
                 is_removed=False,
-                withdrawn=False,
                 **{f"{id_field_name}__in": unique_ids},
-            ).values_list(id_field_name, "id")
+            )
+            .order_by("-withdrawn", "created_at", "id")
+            .values_list(id_field_name, "id")
         }
 
 
