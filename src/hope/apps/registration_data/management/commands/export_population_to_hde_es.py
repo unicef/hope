@@ -14,8 +14,8 @@ from elasticsearch.helpers import bulk
 
 from hope.models import BusinessArea, Individual, Program
 
-# HDE reserves this set id for documents HOPE writes itself; its set ids are UUIDs, so they never collide.
-MIGRATED_DATASET_ID = "0"
+# Mirrors HDE `index.HOPE_DATASET_ID`.
+HOPE_DATASET_ID = "hope"
 APPROVED_STATUS = "approved"
 DEFAULT_CHUNK_SIZE = 2000
 REQUEST_TIMEOUT = 60
@@ -41,7 +41,7 @@ def to_hde_document(individual: Individual, program: Program) -> dict[str, Any]:
     document: dict[str, Any] = {
         # HOPE resolves biographic findings by `country_workspace_id` only; the plan refuses individuals without one.
         "reference_pk": individual.country_workspace_id,
-        "dataset_id": MIGRATED_DATASET_ID,
+        "dataset_id": HOPE_DATASET_ID,
         "business_area": program.business_area.slug.lower(),
         "program_code": program.code.lower(),
         "status": APPROVED_STATUS,
@@ -251,6 +251,6 @@ class Command(BaseCommand):
             document = to_hde_document(individual, program)
             yield {
                 "_index": name,
-                "_id": f"{MIGRATED_DATASET_ID}:{document['reference_pk']}",
+                "_id": document["reference_pk"],
                 "_source": document,
             }

@@ -98,7 +98,7 @@ Follows HDE `apps/biographic/search/index.py` and `schemas.py` on `feature/324-b
 - Index `{prefix}hope_biographic_{ba_slug}.{program_code}`, lowercase, one per program, so the command loops over the BA's programs. `{prefix}` is HDE's `ELASTICSEARCH_PREFIX`.
 - HDE installs the index template `{prefix}hope_biographic` (pattern `{prefix}hope_biographic_*`, `dynamic: strict`) on every deploy. Its mapping carries `_meta = {"owner": "hope", "contract": 1}`; HDE searches only indexes carrying it and bumps `contract` when the template changes.
 - `reference_pk = country_workspace_id`, with no fallback: HOPE resolves biographic findings by it. Individuals registered before the BA moved to CW have none, so HOPE assigns them a `uuid4` before the export (not implemented yet). The plan reports every program with individuals lacking one (`NULL` or `""`), and the command stops.
-- `_id = "0:{reference_pk}"`, `dataset_id = "0"`, `status = "approved"`. HDE reserves set `0` for documents HOPE writes itself, and `process.rebuild` keeps them.
+- `_id = reference_pk`, `dataset_id = "hope"`, `status = "approved"`, as in HDE `docs/src/biographic/integration/hope-population.md`.
 - Payload: `given_name`, `family_name`, `full_name`, `middle_name`, `birth_date` (ISO), `phone_no`, `phone_no_alternative` (E164, empty as `""`), `sex`, `relationship`.
 
 ### Behaviour
@@ -121,7 +121,7 @@ Access:
 
 Procedure:
 
-3. **Order against the switch to `COUNTRY_WORKSPACE_ONLY`.** Exported before the switch, legacy RDIs merged after the export do not reach HDE. Exported after it, CW individuals merged in between are already in HDE under their set and are exported again as `0:{cw_id}`.
+3. **Order against the switch to `COUNTRY_WORKSPACE_ONLY`.** Exported before the switch, legacy RDIs merged after the export do not reach HDE. Exported after it, CW individuals merged in between are already in HDE under their set and are exported again into HOPE's index.
 4. **Deploy order.** HDE installs the template on deploy, so HDE has to be deployed before the first export.
 
 ### For reviewers

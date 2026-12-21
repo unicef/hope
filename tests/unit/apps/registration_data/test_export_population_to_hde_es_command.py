@@ -192,10 +192,10 @@ def test_export_writes_individual_as_approved_hde_document(
     assert written_actions == [
         {
             "_index": "dev_hope_biographic_afghanistan.ab12",
-            "_id": "0:cw-17",
+            "_id": "cw-17",
             "_source": {
                 "reference_pk": "cw-17",
-                "dataset_id": "0",
+                "dataset_id": "hope",
                 "business_area": "afghanistan",
                 "program_code": "ab12",
                 "status": "approved",
@@ -280,8 +280,8 @@ def test_export_writes_live_individual_last_when_withdrawn_one_shares_its_cw_id(
     call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
     assert [(action["_id"], action["_source"]["given_name"]) for action in written_actions] == [
-        ("0:cw-17", "Withdrawn"),
-        ("0:cw-17", "Live"),
+        ("cw-17", "Withdrawn"),
+        ("cw-17", "Live"),
     ]
 
 
@@ -291,8 +291,8 @@ def test_export_writes_newest_withdrawn_individual_last_when_withdrawn_ones_shar
     call_command("export_population_to_hde_es", business_areas=["afghanistan"], dry_run=False)
 
     assert [(action["_id"], action["_source"]["given_name"]) for action in written_actions] == [
-        ("0:cw-17", "Older"),
-        ("0:cw-17", "Newer"),
+        ("cw-17", "Older"),
+        ("cw-17", "Newer"),
     ]
 
 
