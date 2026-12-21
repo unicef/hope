@@ -505,10 +505,14 @@ def map_unicef_ids_to_households_unicef_ids(excluded_ids_string: str) -> list:
     ]
     from hope.models import Household
 
-    excluded_household_ids_from_individuals_array = Household.objects.filter(
-        individuals__unicef_id__in=excluded_individuals_ids_array
-    ).values_list("unicef_id", flat=True)
-    excluded_household_ids_array.extend(excluded_household_ids_from_individuals_array)
+    excluded_household_ids_from_individuals_array = (
+        Household.objects.filter(individuals__unicef_id__in=excluded_individuals_ids_array)
+        .exclude(unicef_id__isnull=True)
+        .values_list("unicef_id", flat=True)
+    )
+    excluded_household_ids_array.extend(
+        [unicef_id for unicef_id in excluded_household_ids_from_individuals_array if unicef_id is not None]
+    )
     return excluded_household_ids_array
 
 

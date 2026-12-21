@@ -44,7 +44,8 @@ class AutocompleteWidget(forms.Widget):
 
     class Media:
         extra = "" if settings.DEBUG else ".min"
-        i18n_name = SELECT2_TRANSLATIONS.get(get_language())
+        language = get_language() or ""
+        i18n_name = SELECT2_TRANSLATIONS.get(language)
         i18n_file: list = [f"admin/js/vendor/select2/i18n/{i18n_name}.js"] if i18n_name else []
         js = tuple(
             [

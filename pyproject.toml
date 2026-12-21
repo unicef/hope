@@ -4,7 +4,7 @@ requires = [ "setuptools" ]
 
 [project]
 name = "hope"
-version = "4.25.0"
+version = "4.26.0"
 description = "HCT MIS is UNICEF's humanitarian cash transfer platform."
 readme = "README.md"
 license = { text = "None" }
@@ -19,7 +19,7 @@ classifiers = [
 ]
 dependencies = [
   "black>=23,<27",
-  "celery[redis]>=5.2.7,<6",
+  "celery[redis]>=5.2.7,<5.7",                 # celery 5.7.0 pins python-dateutil by mistake; remove cap when fixed
   "defusedxml>=0.7,<1",
   "django>=5.2,<6",
   "django-admin-cursor-paginator>=0.1.7,<0.2",

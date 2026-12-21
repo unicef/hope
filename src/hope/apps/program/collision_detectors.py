@@ -256,13 +256,15 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
             .distinct("id")
         )
         for hh_id, key in ids_with_uniquekey_list:
-            self.unique_identification_keys_dict[key] = str(hh_id)
+            if key is not None:
+                self.unique_identification_keys_dict[key] = str(hh_id)
 
     def detect_collision(self, household: Household) -> str | None:
         self.initialize()
-        if household.identification_key is None:
+        identification_key = household.identification_key
+        if identification_key is None:
             return None
-        return self.unique_identification_keys_dict.get(household.identification_key, None)
+        return self.unique_identification_keys_dict.get(identification_key)
 
     @atomic
     def update_household(self, household_to_merge: Household) -> None:
@@ -332,14 +334,32 @@ class IdentificationKeyCollisionDetector(AbstractCollisionDetector):
         )
 
         # 5. Store the new roles (by identification_keys), because it will be deleted when we delete individuals
-        role_by_identification_key = {
-            role.individual.identification_key: role.role
-            for role in household_to_merge.individuals_and_roles(manager="all_objects").all()
-        }
+        roles_to_merge = list(household_to_merge.individuals_and_roles(manager="all_objects").all())
+        role_by_identification_key: dict[str, str] = {}
+        for role in roles_to_merge:
+            identification_key = role.individual.identification_key
+            if identification_key is None:
+                raise ValueError(
+                    "Cannot merge households with roles held by individuals with no identification key "
+                    f"{household_to_merge.id}"
+                )
+            if (
+                identification_key not in identification_keys_to_update
+                and identification_key not in identification_keys_to_add
+            ):
+                raise ValueError(
+                    "Cannot merge households with roles held by individuals outside the household "
+                    f"{household_to_merge.id}"
+                )
+            role_by_identification_key[identification_key] = role.role
         # Store old head_of_household_id before we clear it (needed for step 8)
         old_head_of_household_id = old_household.head_of_household_id
         # 6. Store the head of household identification key, we will have no access to it when we delete individuals
         head_of_household_identification_key = household_to_merge.head_of_household.identification_key
+        if head_of_household_identification_key is None:
+            raise ValueError(
+                f"Cannot merge households with individuals with no identification key {household_to_merge.id}"
+            )
         old_household.head_of_household = None
         old_household.save()
         # 7. Update the individuals in the old household with the new ones

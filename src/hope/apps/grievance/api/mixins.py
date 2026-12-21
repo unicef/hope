@@ -40,13 +40,17 @@ def get_fallback_individual_unicef_ids(
     if not household_unicef_ids:
         return {}
 
-    return dict(
-        Individual.objects.filter(business_area=business_area, household__unicef_id__in=household_unicef_ids)
+    return {
+        household_unicef_id: individual_unicef_id
+        for household_unicef_id, individual_unicef_id in Individual.objects.filter(
+            business_area=business_area, household__unicef_id__in=household_unicef_ids
+        )
         # Lowest id per household, the same individual the old per-ticket subquery picked.
         .order_by("household__unicef_id", "id")
         .distinct("household__unicef_id")
         .values_list("household__unicef_id", "unicef_id")
-    )
+        if household_unicef_id is not None and individual_unicef_id is not None
+    }
 
 
 def get_existing_tickets_counts(tickets: Iterable[GrievanceTicket], business_area: BusinessArea) -> dict[str, int]:

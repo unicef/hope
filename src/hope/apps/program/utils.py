@@ -204,10 +204,16 @@ class CopyProgramPopulation:
             role.pk = None
             role.household = new_household
             role.rdi_merge_status = self.rdi_merge_status
-            role.individual = Individual.all_merge_status_objects.filter(
+            individual = Individual.all_merge_status_objects.filter(
                 program=self.program,
                 unicef_id=role.individual.unicef_id,
             ).first()
+            if individual is None:
+                raise ValueError(
+                    f"Cannot copy role for household {new_household.unicef_id}: "
+                    f"individual {role.individual.unicef_id} not found in target program {self.program.name}"
+                )
+            role.individual = individual
             roles_in_household.append(role)
         return roles_in_household
 

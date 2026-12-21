@@ -883,6 +883,70 @@ def test_handle_edit_document_swaps_photo_with_photoraw(program: Any) -> None:
     assert result.country.iso_code3 == "BEL"
 
 
+def test_handle_edit_document_requires_country(program: Any) -> None:
+    country = CountryFactory(
+        name="Poland",
+        short_name="Poland",
+        iso_code2="PL",
+        iso_code3="POL",
+        iso_num="616",
+    )
+    document_type = DocumentTypeFactory(key="NO_COUNTRY_DOC", label="no country doc")
+    individual = IndividualFactory(program=program, business_area=program.business_area)
+    document = DocumentFactory(
+        individual=individual,
+        document_number="OLD-NUM",
+        type=document_type,
+        country=country,
+        program=program,
+        status=Document.STATUS_VALID,
+    )
+
+    with pytest.raises(DRFValidationError, match="Document country is required"):
+        handle_edit_document(
+            {
+                "id": str(document.id),
+                "key": "NO_COUNTRY_DOC",
+                "country": None,
+                "number": "NEW-NUM",
+                "photo": None,
+                "photoraw": None,
+            }
+        )
+
+
+def test_handle_edit_document_requires_number(program: Any) -> None:
+    country = CountryFactory(
+        name="Portugal",
+        short_name="Portugal",
+        iso_code2="PT",
+        iso_code3="PRT",
+        iso_num="620",
+    )
+    document_type = DocumentTypeFactory(key="NO_NUMBER_DOC", label="no number doc")
+    individual = IndividualFactory(program=program, business_area=program.business_area)
+    document = DocumentFactory(
+        individual=individual,
+        document_number="OLD-NUM",
+        type=document_type,
+        country=country,
+        program=program,
+        status=Document.STATUS_VALID,
+    )
+
+    with pytest.raises(DRFValidationError, match="Document number is required"):
+        handle_edit_document(
+            {
+                "id": str(document.id),
+                "key": "NO_NUMBER_DOC",
+                "country": "PRT",
+                "number": None,
+                "photo": None,
+                "photoraw": None,
+            }
+        )
+
+
 def test_handle_add_identity_duplicate_raises(program: Any) -> None:
     country = CountryFactory(
         name="Chile",
