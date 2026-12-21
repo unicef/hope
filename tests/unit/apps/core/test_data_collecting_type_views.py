@@ -327,7 +327,7 @@ def test_choices_denies_a_user_without_any_role(
 def test_choices_denies_anonymous_access(afghanistan: BusinessArea, unlimited_dct: DataCollectingType) -> None:
     response = APIClient().get(_choices_url(afghanistan.slug))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def _payee_type_choices_url(business_area_slug: str) -> str:

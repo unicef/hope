@@ -139,7 +139,7 @@ class PaymentPlanPayloadSerializer(serializers.Serializer):
     auth_amt_usd = serializers.CharField(source="total_entitled_quantity_usd")
     exchange_rate = serializers.DecimalField(max_digits=15, decimal_places=8, allow_null=True)
     head_vendor = serializers.CharField(source="financial_service_provider.name")
-    gl_code = serializers.SerializerMethodField()
+    type = serializers.SerializerMethodField()
 
     def get_business_area(self, instance: Any) -> str:
         business_area = instance.business_area
@@ -148,7 +148,7 @@ class PaymentPlanPayloadSerializer(serializers.Serializer):
             return parent_business_area.code
         return business_area.code
 
-    def get_gl_code(self, instance: Any) -> str:
+    def get_type(self, instance: Any) -> str:
         payee_type = instance.cycle.program.data_collecting_type.payee_type
         gl_code: str = payee_type.gl_code if payee_type is not None else ""
         return {"7700410": "FAM", "7700430": "INC"}.get(gl_code, "")

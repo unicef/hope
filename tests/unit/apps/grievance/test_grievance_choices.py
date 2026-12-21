@@ -55,4 +55,4 @@ def test_get_choices_returns_choices_for_user_without_any_role(authenticated_cli
 def test_get_choices_denies_anonymous_access() -> None:
     response = APIClient().get(reverse("api:choices-grievance-tickets"))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED

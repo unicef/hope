@@ -702,7 +702,7 @@ def test_activity_log_action_choices_returns_choices_for_user_without_any_role(a
 def test_activity_log_action_choices_denies_anonymous_access() -> None:
     response = APIClient().get(reverse("api:choices-activity-log-actions"))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 @pytest.mark.enable_activity_log
