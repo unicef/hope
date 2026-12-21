@@ -11,35 +11,17 @@ from hope.models import BusinessArea, Program
 
 pytestmark = pytest.mark.django_db()
 
-PAGE_TITLE = 'h5[data-cy="page-header-title"]'
-STATUS = 'div[data-cy="status-container"]'
-TOTAL = 'div[data-cy="total-number-of-tickets-top-number"]'
-TOTAL_SYSTEM = (
-    'div[data-cy="labelized-field-container-total-number-of-tickets-system-generated"] '
-    'div[data-cy="label-SYSTEM-GENERATED"]'
-)
-TOTAL_USER = (
-    'div[data-cy="labelized-field-container-total-number-of-tickets-user-generated"] '
-    'div[data-cy="label-USER-GENERATED"]'
-)
-CLOSED = 'div[data-cy="total-number-of-closed-tickets-top-number"]'
-CLOSED_SYSTEM = (
-    'div[data-cy="labelized-field-container-total-number-of-closed-tickets-system-generated"] '
-    'div[data-cy="label-SYSTEM-GENERATED"]'
-)
-CLOSED_USER = (
-    'div[data-cy="labelized-field-container-total-number-of-closed-tickets-user-generated"] '
-    'div[data-cy="label-USER-GENERATED"]'
-)
-RESOLUTION = 'div[data-cy="tickets-average-resolution-top-number"]'
-RESOLUTION_SYSTEM = (
-    'div[data-cy="labelized-field-container-tickets-average-resolution-system-generated"] '
-    'div[data-cy="label-SYSTEM-GENERATED"]'
-)
-RESOLUTION_USER = (
-    'div[data-cy="labelized-field-container-tickets-average-resolution-user-generated"] '
-    'div[data-cy="label-USER-GENERATED"]'
-)
+
+def assert_counts(browser: HopeTestBrowser, section: str, total: str, system: str, user: str) -> None:
+    """Assert one dashboard card: its top number and its system / user generated split."""
+    browser.assert_exact_text(total, f'div[data-cy="{section}-top-number"]')
+    browser.assert_exact_text(
+        system,
+        f'div[data-cy="labelized-field-container-{section}-system-generated"] div[data-cy="label-SYSTEM-GENERATED"]',
+    )
+    browser.assert_exact_text(
+        user, f'div[data-cy="labelized-field-container-{section}-user-generated"] div[data-cy="label-USER-GENERATED"]'
+    )
 
 
 def _backdate(ticket: GrievanceTicket, age_days: int, resolution_days: int) -> GrievanceTicket:
@@ -101,7 +83,7 @@ def ticket_to_close(business_area: BusinessArea) -> GrievanceTicket:
 def open_dashboard(browser: HopeTestBrowser) -> None:
     browser.open_nav_section("Grievance")
     browser.click('a[data-cy="nav-Grievance Dashboard"]')
-    browser.wait_for_text("Grievance Dashboard", PAGE_TITLE)
+    browser.assert_exact_text("Grievance Dashboard", 'h5[data-cy="page-header-title"]')
 
 
 def test_grievance_dashboard_shows_ticket_counts_and_resolution(
@@ -109,50 +91,32 @@ def test_grievance_dashboard_shows_ticket_counts_and_resolution(
 ) -> None:
     open_dashboard(login)
 
-    login.assert_exact_text("7", TOTAL)
-    login.assert_exact_text("2", TOTAL_SYSTEM)
-    login.assert_exact_text("5", TOTAL_USER)
-    login.assert_exact_text("4", CLOSED)
-    login.assert_exact_text("1", CLOSED_SYSTEM)
-    login.assert_exact_text("3", CLOSED_USER)
-    login.assert_exact_text("26.25 days", RESOLUTION)
-    login.assert_exact_text("45 days", RESOLUTION_SYSTEM)
-    login.assert_exact_text("20 days", RESOLUTION_USER)
+    assert_counts(login, "total-number-of-tickets", "7", "2", "5")
+    assert_counts(login, "total-number-of-closed-tickets", "4", "1", "3")
+    assert_counts(login, "tickets-average-resolution", "26.25 days", "45 days", "20 days")
 
 
 def test_closing_ticket_updates_dashboard(login: HopeTestBrowser, ticket_to_close: GrievanceTicket) -> None:
     open_dashboard(login)
-    login.assert_exact_text("3", TOTAL)
-    login.assert_exact_text("1", TOTAL_SYSTEM)
-    login.assert_exact_text("2", TOTAL_USER)
-    login.assert_exact_text("0", CLOSED)
-    login.assert_exact_text("0", CLOSED_SYSTEM)
-    login.assert_exact_text("0", CLOSED_USER)
-    login.assert_exact_text("0 days", RESOLUTION)
-    login.assert_exact_text("0 days", RESOLUTION_SYSTEM)
-    login.assert_exact_text("0 days", RESOLUTION_USER)
+    assert_counts(login, "total-number-of-tickets", "3", "1", "2")
+    assert_counts(login, "total-number-of-closed-tickets", "0", "0", "0")
+    assert_counts(login, "tickets-average-resolution", "0 days", "0 days", "0 days")
 
     login.click('a[data-cy="nav-Grievance Tickets"]')
-    login.wait_for_text("Grievance Tickets", PAGE_TITLE)
+    login.assert_exact_text("Grievance Tickets", 'h5[data-cy="page-header-title"]')
     login.click(f'tr[data-cy="ticket-row-{ticket_to_close.unicef_id}"]')
-    login.wait_for_text("New", STATUS)
+    login.assert_exact_text("New", 'div[data-cy="status-container"]')
     login.wait_for_element_clickable('button[data-cy="button-assign"]').click()
     login.wait_for_element_clickable('button[data-cy="button-confirm-assign"]').click()
     login.wait_for_element_clickable('button[data-cy="button-set-to-in-progress"]').click()
-    login.wait_for_text("In Progress", STATUS)
+    login.assert_exact_text("In Progress", 'div[data-cy="status-container"]')
     login.wait_for_element_clickable('button[data-cy="button-close-ticket"]').click()
     login.wait_for_element_clickable('button[data-cy="button-confirm"]').click()
-    login.wait_for_text("Closed", STATUS)
+    login.assert_exact_text("Closed", 'div[data-cy="status-container"]')
 
     open_dashboard(login)
-    login.assert_exact_text("3", TOTAL)
-    login.assert_exact_text("1", TOTAL_SYSTEM)
-    login.assert_exact_text("2", TOTAL_USER)
-    login.assert_exact_text("1", CLOSED)
-    login.assert_exact_text("0", CLOSED_SYSTEM)
-    login.assert_exact_text("1", CLOSED_USER)
-    login.assert_exact_text("20.00 days", RESOLUTION)
-    login.assert_exact_text("0 days", RESOLUTION_SYSTEM)
-    login.assert_exact_text("20 days", RESOLUTION_USER)
+    assert_counts(login, "total-number-of-tickets", "3", "1", "2")
+    assert_counts(login, "total-number-of-closed-tickets", "1", "0", "1")
+    assert_counts(login, "tickets-average-resolution", "20.00 days", "0 days", "20 days")
     ticket_to_close.refresh_from_db()
     assert ticket_to_close.status == GrievanceTicket.STATUS_CLOSED

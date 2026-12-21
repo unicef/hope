@@ -45,7 +45,10 @@ export function LookUpIndividualTableRow({
           slotProps={{ input: { 'aria-label': individual.id } }}
         />
       </TableCell>
-      <TableCell align="left">
+      <TableCell
+        align="left"
+        data-cy={`individual-id-${individual.unicefId}`}
+      >
         {!isAllPrograms ? (
           <BlackLink to={`/${baseUrl}/population/individuals/${individual.id}`}>
             {individual.unicefId}

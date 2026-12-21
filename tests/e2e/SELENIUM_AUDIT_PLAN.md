@@ -90,7 +90,8 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 6 | `payment_module` part A (all files except B) | 96 | 0 | 🟡 in review |
 | 7 | `payment_module` part B: `test_payment_plan.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_list.py`, `conftest.py`, plus the refactor's new `test_create_payment_list.py`, `test_payment_list_details.py`, `test_payment_list_lifecycle.py` | 26 + 30 | 0 | 🟡 in review |
 | 8 | `targeting` | 66 | 0 | 🟡 in review |
-| 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
+| 9a | `grievance`: `test_feedback.py`, `test_my_tasks.py`, `test_grievance_dashboard.py` | 68 | 0 | 🟡 in review |
+| 9b | `grievance`: `conftest.py` and the ticket files | 63 | | ⬜ |
 | 10 | shared helpers (`assert_labels`, `label`, `open_from_menu`) → `extras/test_utils` | | | ⬜ |
 
 ## Notes per module
@@ -236,12 +237,36 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   `INDIVIDUAL_BLOCK` are form field names that selectors are built from, not selectors.
 
 ### PR 9: `grievance`
-- 11 XPath selectors in `test_feedback.py` (`row_with` and the household / individual row clicks).
+Migration module 20 added files after the 2026-12-10 baseline (122), so the module had 131 findings on 2026-12-21. It
+is split in two: 9a (feedback, My Tasks, dashboard: 68) and 9b (`conftest.py` and the ticket files: 63).
+
+#### 9a (done)
+- Added `data-cy` hooks: `feedback-row-<unicefId>` on the feedback list rows, and `household-id-<unicefId>` /
+  `individual-id-<unicefId>` on the ID cell of the household / individual look-up tables. The rows keep their generic
+  `household-table-row` / `individual-table-row`, which other tests use, and are picked with
+  `tr[data-cy="household-table-row"]:has(td[data-cy="household-id-<id>"])` instead of the XPath `contains(.)`. 9b
+  uses the same hooks for `household_row` / `member_row` in `conftest.py`.
+- Feedback details and form values use `assert_labels`; the list header is one exact `thead tr` text, each filter is
+  exact on its own `data-cy`, and the row values are read from `feedback-row-<id> td:nth-child(n)`. Form errors are
+  exact on `helper-text-issueType` / `helper-text-description` instead of `wait_for_text` on `main-content`.
+- "No results" rows are checked with their hint line (`No results\nTry adjusting your search…`), as in targeting.
+- My Tasks: `_wait_for_rows` checks the pagination exactly (`Rows per page:\n10\n1–N of N`) and compares the sorted
+  IDs from `td:nth-child(2)` (the first cell holds the checkbox) instead of looking for each ID in `tbody`. The filter
+  selects have no label, so their value is exact on the filter's `data-cy`.
+- The denied My Tasks page is checked on PR 8's `permission-denied-title` / `permission-denied-permission`. The page
+  joins every tab's permission list, so names repeat: the test compares the set of names.
+- Dashboard: the nine selector constants became `assert_counts(browser, section, total, system, user)`, which builds
+  the card's selectors from the section name.
+- Kept: `answer_questionnaire` loops over the given fields (a DOM action and an assert over a fixed list); `_ticket`
+  in `test_my_tasks.py` branches on its own `age` argument inside fixtures.
+
+#### 9b
+- `:contains(...)` in `conftest.py` (`household_row`, `member_row`, `look_up_button`): use 9a's id-cell hooks.
 - `browser = login`: `test_household_data_update_admin_area.py:22`.
 - `assert_true(is_text_visible(...))` → exact asserts.
 - `ticket.save` at `test_needs_adjudication_management.py:231`: move it into a fixture. If the change made while the
   operator is deciding *is* the scenario, keep it and explain why in the PR description.
-- Check the helper loops in `test_my_tasks.py`, `test_feedback.py` and `test_ticket_details.py`.
+- Check the helper loops in `test_ticket_details.py`, and drop its local `assert_labels` copy.
 
 ### PR 10: shared helpers
 - Raised in review of PR #6655. `assert_labels`, `label` and `open_from_menu` live in
