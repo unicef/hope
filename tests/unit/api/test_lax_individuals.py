@@ -1558,3 +1558,25 @@ def test_retry_with_same_originating_id_and_attachment_names_keeps_one_set_of_at
     assert attachment.account == PendingAccount.objects.get()
     assert attachment.file.name == stored_attachment
     assert default_storage.exists(stored_attachment)
+
+
+@pytest.mark.parametrize("identification_key", ["", "   "])
+def test_create_individual_with_blank_identification_key_is_rejected(lax_api_client, lax_push_url, identification_key):
+    individual_data = {
+        "country_workspace_id": "IND001",
+        "full_name": "John Doe",
+        "given_name": "John",
+        "family_name": "Doe",
+        "birth_date": "1990-01-01",
+        "sex": "MALE",
+        "observed_disability": ["NONE"],
+        "marital_status": "SINGLE",
+        "identification_key": identification_key,
+    }
+
+    response = lax_api_client.post(lax_push_url, [individual_data], format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED, str(response.json())
+    assert response.data["accepted"] == 0
+    assert response.data["errors"] == 1
+    assert len(response.data["individual_id_mapping"]) == 0

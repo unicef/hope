@@ -172,6 +172,7 @@ class IndividualSerializer(serializers.ModelSerializer):
     birth_date = serializers.DateField(validators=[BirthDateValidator()])
     accounts = AccountSerializerUpload(many=True, required=False)
     photo = serializers.CharField(allow_blank=True, required=False)
+    identification_key = serializers.CharField(required=False, allow_null=True, max_length=255)
 
     class Meta:
         model = PendingIndividual
@@ -203,6 +204,10 @@ class IndividualSerializer(serializers.ModelSerializer):
         raise ValidationError("Invalid value %s. Check values at %s" % (value, reverse("api:role-list")))
 
 
+# the collision merge matches members by identification_key and fails on a member without one
+MEMBER_WITHOUT_IDENTIFICATION_KEY_ERROR = "Every member needs an identification_key when the household has one."
+
+
 class HouseholdSerializer(serializers.ModelSerializer):
     first_registration_date = serializers.DateTimeField(default=timezone.now)
     last_registration_date = serializers.DateTimeField(default=timezone.now)
@@ -212,6 +217,7 @@ class HouseholdSerializer(serializers.ModelSerializer):
     size = serializers.IntegerField(required=False, allow_null=True)
     consent_sharing = serializers.MultipleChoiceField(choices=DATA_SHARING_CHOICES, required=False)
     village = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    identification_key = serializers.CharField(required=False, allow_null=True, max_length=255)
     currency = CurrencySlugRelatedField(
         on_unchanged_code=OnUnchangedCode.ALWAYS_ACTIVE,
         required=False,
@@ -267,6 +273,8 @@ class HouseholdSerializer(serializers.ModelSerializer):
         return ret
 
     def validate(self, attrs: dict) -> dict:
+        if attrs.get("identification_key") and any(not member.get("identification_key") for member in attrs["members"]):
+            raise ValidationError({"members": MEMBER_WITHOUT_IDENTIFICATION_KEY_ERROR})
         return attrs
 
 
