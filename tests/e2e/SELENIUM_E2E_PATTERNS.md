@@ -65,8 +65,6 @@ HopeTestBrowser (extends seleniumbase.BaseCase)
 - `select_option_by_name(name)` — selects from `data-cy="select-option-*"` dropdowns
 - `scroll_main_content(scroll_by)` — scrolls the MUI main content area
 
-Existing raw Selenium tests (`Common → BaseComponents → PageObject`) are unaffected.
-
 ---
 
 ## Fixture Setup

@@ -46,7 +46,7 @@ grep -rhE '^\s*def test_' tests/e2e --include='test_*.py' --exclude-dir=new_sele
 | 18 | `grievance/feedback` | 12 | 12 | ✅ |
 | 19 | `grievance/grievance_dashboard` | 2 | 2 | ✅ |
 | 20 | `grievance/grievance_tickets` | 25 | 25 | ✅ |
-| 21 | Old infra cleanup | – | – | ⬜ |
+| 21 | Old infra cleanup | – | – | 🟡 in review |
 | | **Total** | **152** | **152** | **100 %** |
 
 `[████████████████████] 152 / 152`. Update it after each PR: 1 block per ~8 tests. An "in review" module counts as migrated only on its own branch; drop the mark when its PR merges.
@@ -281,8 +281,8 @@ Already in new suite: `test_grievance_tickets.py` (referral), `test_my_tasks.py`
 - [x] Delete the rest of `page_object/grievance/` (`details_grievance_page.py`, `grievance_tickets.py`) and the `page_grievance_tickets` / `page_grievance_details_page` fixtures
 
 ### 21. Old infrastructure cleanup (after the counter reaches 152/152)
-- [ ] Delete `tests/e2e/page_object/` (incl. `base_components.py`), `tests/e2e/helpers/helper.py`, `helpers/fixtures.py`, `helpers/date_time_format.py` if unused, `tools/tag_name_finder.py`
-- [ ] Strip `tests/e2e/conftest.py` of `driver`, the autouse `browser`, `login`, `page_*`/`filters` fixtures, `create_session`, and `screenshot_path`/`download_path` if unused. Keep the DB/cache autouse fixtures and `live_server_with_static`.
-- [ ] Remove the "Existing raw Selenium tests…" note from `SELENIUM_E2E_PATTERNS.md`, update `tests/e2e/README.md`
-- [ ] Check CI / tox / compose files (`compose.selenium.yml`, `.github/workflows`) for paths to old dirs
+- [x] Delete `tests/e2e/page_object/` (incl. `base_components.py`), `tests/e2e/helpers/helper.py`, `helpers/fixtures.py`, `helpers/date_time_format.py`, `tools/tag_name_finder.py`, and the old suite's X11 container (`tools/Dockerfile`, `tools/docker-compose.yml`). `helpers/date_picker.py` and the data files in `helpers/` stay: the new suite uses them
+- [x] Strip `tests/e2e/conftest.py` of `driver`, the autouse `browser`, `login`, `create_session`, `screenshot_path`/`download_path`/`clear_downloaded_files`, the screenshot/`attach` report hook, and the unused `--mapping` option, `get_redis_host` and `dedup_engine_stub`. Kept the DB/cache autouse fixtures, the seed data and `live_server_with_static`.
+- [x] Remove the "Existing raw Selenium tests…" note from `SELENIUM_E2E_PATTERNS.md`, update `tests/e2e/README.md`
+- [x] Check CI / tox / compose files (`compose.selenium.yml`, `.github/workflows`) for paths to old dirs: the CI artifact uploaded `tests/e2e/output_data/`, which nothing writes, and now uploads `latest_logs/` (SeleniumBase failure screenshots) and `tests/build/report/`; `test_durations.json` lost its 163 entries for deleted tests
 - [ ] Final: `tox -e tests -- pytest --no-migrations --create-db --headless tests/e2e`, `tox -e lint`, `tox -e mypy` green; the recount command prints 0

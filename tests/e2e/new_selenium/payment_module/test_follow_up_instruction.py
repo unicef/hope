@@ -25,9 +25,12 @@ def _fill_date(browser: HopeTestBrowser, name: str, value: str) -> None:
     browser.fill_date(f'input[name="{name}"]', value)
 
 
-def _confirm_workflow_button(browser: HopeTestBrowser, button_cy: str) -> None:
+def _confirm_workflow_button(browser: HopeTestBrowser, button_cy: str, expected_status: str) -> None:
     browser.wait_for_element_clickable(f'[data-cy="{button_cy}"]').click()
     browser.wait_for_element_clickable(f'[data-cy="{button_cy}-confirm"]').click()
+    # The new status shows only after the action request and the detail refetch both finish;
+    # authorize also re-checks the exchange rate, which on CI can take longer than the default 7s.
+    browser.assert_exact_text(expected_status, 'div[data-cy="instruction-status"]', timeout=20)
 
 
 def _save_xlsx_with_deliveries(
@@ -133,24 +136,21 @@ def test_follow_up_instruction_full_flow(
     login.wait_for_element_visible('[data-cy="button-abort"]')
 
     # --- Approve ---
-    _confirm_workflow_button(login, "button-approve")
-    login.assert_exact_text("IN AUTHORIZATION", 'div[data-cy="instruction-status"]')
+    _confirm_workflow_button(login, "button-approve", "IN AUTHORIZATION")
     login.wait_for_element_absent('[data-cy="button-approve"]')
     login.wait_for_element_visible('[data-cy="button-authorize"]')
     login.wait_for_element_visible('[data-cy="button-reject"]')
     login.wait_for_element_visible('[data-cy="button-abort"]')
 
     # --- Authorize ---
-    _confirm_workflow_button(login, "button-authorize")
-    login.assert_exact_text("IN REVIEW", 'div[data-cy="instruction-status"]')
+    _confirm_workflow_button(login, "button-authorize", "IN REVIEW")
     login.wait_for_element_absent('[data-cy="button-authorize"]')
     login.wait_for_element_visible('[data-cy="button-mark-as-released"]')
     login.wait_for_element_visible('[data-cy="button-reject"]')
     login.wait_for_element_visible('[data-cy="button-abort"]')
 
     # --- Mark as released → Accepted: both child plans mirror instruction status ---
-    _confirm_workflow_button(login, "button-mark-as-released")
-    login.assert_exact_text("ACCEPTED", 'div[data-cy="instruction-status"]')
+    _confirm_workflow_button(login, "button-mark-as-released", "ACCEPTED")
     login.wait_for_element_visible('[data-cy="button-reconciliation-export"]')
     login.wait_for_element_visible('[data-cy="button-reconciliation-import"]')
     login.wait_for_element_absent('[data-cy="button-mark-as-released"]')
