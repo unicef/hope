@@ -6,6 +6,7 @@ import CreateTargetPopulationHeader from '@components/targeting/CreateTargetPopu
 import Exclusions from '@components/targeting/CreateTargetPopulation/Exclusions';
 import { PaperContainer } from '@components/targeting/PaperContainer';
 import AddFilterTargetingCriteriaDisplay from '@components/targeting/TargetingCriteriaDisplay/AddFilterTargetingCriteriaDisplay';
+import { useEnteredIdsConfirmation } from '@components/targeting/useEnteredIdsConfirmation';
 import { useBaseUrl } from '@hooks/useBaseUrl';
 import { usePermissions } from '@hooks/usePermissions';
 import { useSnackbar } from '@hooks/useSnackBar';
@@ -81,6 +82,7 @@ const CreateTargetPopulationPage = (): ReactElement => {
       },
     });
   const { showMessage } = useSnackbar();
+  const confirmEnteredIds = useEnteredIdsConfirmation();
   const permissions = usePermissions();
   const navigate = useNavigate();
 
@@ -155,6 +157,9 @@ const CreateTargetPopulationPage = (): ReactElement => {
     };
 
     try {
+      if (!(await confirmEnteredIds(values.criterias, values.excludedIds))) {
+        return;
+      }
       const res = await createTargetPopulation({
         requestBody,
       });
@@ -171,13 +176,13 @@ const CreateTargetPopulationPage = (): ReactElement => {
       validationSchema={validationSchema}
       onSubmit={handleSubmit}
     >
-      {({ submitForm, values, setFieldValue, errors }) => {
+      {({ submitForm, values, setFieldValue, errors, isSubmitting }) => {
         return (
           <Form>
             <AutoSubmitFormOnEnter />
             <CreateTargetPopulationHeader
               handleSubmit={submitForm}
-              loading={loadingCreate}
+              loading={loadingCreate || isSubmitting}
               values={values}
               baseUrl={baseUrl}
               permissions={permissions}
