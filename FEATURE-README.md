@@ -77,3 +77,55 @@ In HOPE we put logic into services. Since biographic deduplication for country w
 2. `src/hope/apps/registration_data/services/deduplication_engine.py` - storing deduplication statistics in both RDI and Individual attributes.
 3. `src/hope/apps/registration_data/tasks/rdi_merge.py` - wire logic in merge.
 4.
+
+## Branch `346504-export-population-to-hde-es`
+
+### Summary
+
+`export_population_to_hde_es` is a one-off management command that copies the merged population of a business area into HDE's biographic Elasticsearch, so new CW registrations are deduplicated against people registered before the BA switched to CW. It writes straight to that ES. It does not call the HDE API and computes no findings.
+
+```
+HDE_ELASTICSEARCH_HOST=https://user:pass@hde-es:9200 HDE_ELASTICSEARCH_PREFIX=<HDE's ELASTICSEARCH_PREFIX> \
+  manage.py export_population_to_hde_es --business-area afghanistan [ukraine ...] [--program abcd] [--no-dry-run] [--chunk-size 2000]
+```
+
+A dry run is the default: it checks the template and the indexes, and lists per program the index to create or reuse and how many individuals would be written. `--no-dry-run` creates the missing indexes and writes.
+
+### Document contract
+
+Follows HDE `apps/biographic/search/index.py` and `schemas.py` on `feature/324-biographic-dedup` (PR #341, not merged).
+
+- Index `{prefix}hope_biographic_{ba_slug}.{program_code}`, lowercase, one per program, so the command loops over the BA's programs. `{prefix}` is HDE's `ELASTICSEARCH_PREFIX`.
+- HDE installs the index template `{prefix}hope_biographic` (pattern `{prefix}hope_biographic_*`, `dynamic: strict`) on every deploy. Its mapping carries `_meta = {"owner": "hope", "contract": 1}`; HDE searches only indexes carrying it and bumps `contract` when the template changes.
+- `reference_pk = country_workspace_id`, with no fallback: HOPE resolves biographic findings by it. Individuals registered before the BA moved to CW have none, so HOPE assigns them a `uuid4` before the export (not implemented yet). The plan reports every program with individuals lacking one (`NULL` or `""`), and the command stops.
+- `_id = reference_pk`, `dataset_id = "hope"`, `status = "approved"`, as in HDE `docs/src/biographic/integration/hope-population.md`.
+- Payload: `given_name`, `family_name`, `full_name`, `middle_name`, `birth_date` (ISO), `phone_no`, `phone_no_alternative` (E164, empty as `""`), `sex`, `relationship`.
+
+### Behaviour
+
+- HOPE creates the index with no body, and Elasticsearch builds it from HDE's template; HOPE never copies HDE's settings or mapping. Before creating or writing anything, the command checks every program: the template exists with the expected `_meta`, an existing index carries it, and a new index would get it (`simulate_index_template`, since only the matching template with the highest priority applies). Any problem stops the run, also when several business areas are given, and all problems are reported at once. Without the template, ES would create the index with a dynamic mapping, without HDE's analyzers or similarity script.
+- A created index is checked again; if it lacks the `_meta` (the templates changed since the check), it is deleted and the command stops. Programs written before it keep their indexes, and a rerun reuses them.
+- Population: `Individual.available_objects` (merged, not removed) of `ACTIVE` programs. Programs without a population are skipped and their index is neither checked nor created.
+- Withdrawn individuals are exported too. HOPE stores pairs against them and `BusinessArea.deduplication_ignore_withdraw` filters them on read, as in legacy dedup (PR #6552; until this branch has it, the lookup still skips withdrawn individuals).
+- A withdrawn individual releases its `country_workspace_id` (`country_workspace_id_ind_unique_constraint`), so CW can push the same person again and several individuals share one `_id`. They are written in the order HOPE resolves findings in (`_resolve_id_to_hope_pk`: the live one, or else the newest withdrawn one, is written last), so the document kept is the one findings resolve to.
+
+### Blockers / open questions
+
+For HDE. The document contract comes from PR #341, which is not merged and has changed once already (`dataset_id` from `long` to `keyword`).
+
+1. **Phone format.** Phones are sent in E164, as in HOPE's own index, and HDE matches them exactly. If CW sends phones to HDE in another format, they will not match. What format do CW payloads use?
+
+Access:
+
+2. HOPE's ES user needs `create`, `write` and `delete` on `{prefix}hope_biographic_*` only, with the same prefix as HDE. Which ES host and user, can HOPE pods reach that ES, and how is the command run on prod (job or pod)?
+
+Procedure:
+
+3. **Order against the switch to `COUNTRY_WORKSPACE_ONLY`.** Exported before the switch, legacy RDIs merged after the export do not reach HDE. Exported after it, CW individuals merged in between are already in HDE under their set and are exported again into HOPE's index.
+4. **Deploy order.** HDE installs the template on deploy, so HDE has to be deployed before the first export.
+
+### For reviewers
+
+1. The export is a snapshot. Later changes in HOPE (withdrawals, grievance updates) do not reach HDE.
+2. Individuals with only `full_name` (empty `given_name`/`family_name`) do not match CW records by name: the query compares `full_name` only when the CW record lacks `given_name` or `family_name`. HOPE's legacy dedup does the same (`deduplicate.py`), but CW sends split names, so these individuals are matched only by birth date, sex and phones. To discuss with HDE.
+3. `*/management/commands/*` is omitted in `.coveragerc`, so patch coverage does not count the command. It is covered by `tests/unit/apps/registration_data/test_export_population_to_hde_es_command.py`.
