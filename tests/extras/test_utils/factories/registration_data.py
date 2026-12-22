@@ -10,6 +10,7 @@ from hope.models import (
     BiographicDedupeSimilarityPair,
     BiometricDedupeSimilarityPair,
     BusinessArea,
+    HdeIndividualChange,
     ImportData,
     KoboImportData,
     RegistrationDataImport,
@@ -89,6 +90,15 @@ class BiometricDeduplicationEngineSimilarityPairFactory(_DeduplicationEngineSimi
         model = BiometricDedupeSimilarityPair
 
     status_code = BiometricDedupeSimilarityPair.StatusCode.STATUS_200
+
+
+class HdeIndividualChangeFactory(DjangoModelFactory):
+    class Meta:
+        model = HdeIndividualChange
+
+    program = factory.SubFactory(ProgramFactory)
+    country_workspace_id = factory.Sequence(lambda n: f"cw-{n}")
+    operation = HdeIndividualChange.UPSERT
 
 
 class BiographicDeduplicationEngineSimilarityPairFactory(_DeduplicationEngineSimilarityPairFactory):

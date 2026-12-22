@@ -37,6 +37,7 @@ from hope.models.follow_up_instruction import *  # noqa: F403
 from hope.models.fsp_name_mapping import *  # noqa: F403
 from hope.models.fsp_xlsx_template_per_delivery_mechanism import *  # noqa: F403
 from hope.models.grant import *  # noqa: F403
+from hope.models.hde_individual_change import *  # noqa: F403
 from hope.models.household import *  # noqa: F403
 from hope.models.import_data import *  # noqa: F403
 from hope.models.incompatible_roles import *  # noqa: F403

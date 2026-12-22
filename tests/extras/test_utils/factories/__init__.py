@@ -113,6 +113,7 @@ from .program import ProgramCycleFactory, ProgramFactory
 from .registration_data import (
     BiographicDeduplicationEngineSimilarityPairFactory,
     BiometricDeduplicationEngineSimilarityPairFactory,
+    HdeIndividualChangeFactory,
     ImportDataFactory,
     KoboImportDataFactory,
     RegistrationDataImportFactory,
@@ -187,6 +188,7 @@ __all__ = [
     "GrievanceDocumentFactory",
     "GrievanceTicketFactory",
     "MyTasksTrackingFactory",
+    "HdeIndividualChangeFactory",
     "HouseholdCollectionFactory",
     "SensitiveGrievanceTicketWithoutExtrasFactory",
     "TicketAddIndividualDetailsFactory",
