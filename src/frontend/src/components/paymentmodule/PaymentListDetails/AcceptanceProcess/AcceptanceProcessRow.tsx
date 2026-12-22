@@ -117,7 +117,10 @@ export function AcceptanceProcessRow({
                   p: 3,
                 }}
               >
-                {t('Closed by')} {closure.closedBy}
+                {t('Closed by')}{' '}
+                <span data-cy="finance-closure-closed-by">
+                  {closure.closedBy}
+                </span>
                 <Box
                   sx={{
                     ml: 1,

@@ -115,7 +115,10 @@ export const ProgrammeTimeSeriesFields = ({
                     </TableCell>
                     <TableCell align="right">{row.roundNumber}</TableCell>
                     <TableCell align="left">{row.roundName}</TableCell>
-                    <TableCell align="left">
+                    <TableCell
+                      align="left"
+                      data-cy={`time-series-value-${row.fieldName}-${row.roundNumber}`}
+                    >
                       {typeof row.value == 'boolean'
                         ? row.value
                           ? 'YES'

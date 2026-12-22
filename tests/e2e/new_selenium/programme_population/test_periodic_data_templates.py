@@ -9,11 +9,6 @@ from hope.models import FlexibleAttribute, Individual, PDUXlsxTemplate, Program
 
 pytestmark = pytest.mark.django_db()
 
-NEW_TEMPLATE = 'a[data-cy="new-template-button"]'
-DETAIL_MODAL = 'div[data-cy="periodic-data-update-detail"]'
-RDI_FILTER = 'div[data-cy="filters-registration-data-import"]'
-SUBMIT = 'button[data-cy="submit-button"]'
-
 
 def template_cell(column: str, template: PDUXlsxTemplate) -> str:
     return f'td[data-cy="template-{column}-{template.pk}"]'
@@ -65,7 +60,7 @@ def test_export_and_download_template(
     template_to_export: PDUXlsxTemplate, program: Program, login: HopeTestBrowser
 ) -> None:
     open_pdu_tab(login, program, "offline-templates")
-    login.assert_text("To export", template_cell("status", template_to_export))
+    login.assert_exact_text("To export", template_cell("status", template_to_export))
 
     login.click(export_button(template_to_export))
 
@@ -79,15 +74,15 @@ def test_template_list_shows_template(
 
     login.assert_exact_text(str(exported_template_without_file.pk), template_cell("id", exported_template_without_file))
     login.assert_exact_text("10", template_cell("records", exported_template_without_file))
-    login.assert_text(
+    login.assert_exact_text(
         f"{exported_template_without_file.created_at:%-d %b %Y}",
         template_cell("created-at", exported_template_without_file),
     )
-    login.assert_text(
+    login.assert_exact_text(
         exported_template_without_file.created_by.get_full_name(),
         template_cell("created-by", exported_template_without_file),
     )
-    login.assert_text("Exported", template_cell("status", exported_template_without_file))
+    login.assert_exact_text("Exported", template_cell("status", exported_template_without_file))
     login.assert_element_visible(download_button(exported_template_without_file))
 
 
@@ -101,10 +96,10 @@ def test_template_details_shows_rounds(
 
     login.click(f"{template_cell('details-btn', template_to_export)} button")
 
-    login.wait_for_element_visible(DETAIL_MODAL)
-    login.assert_text("Test String Attribute", 'td[data-cy="template-field-0"]')
+    login.wait_for_element_visible('div[data-cy="periodic-data-update-detail"]')
+    login.assert_exact_text("Test String Attribute", 'td[data-cy="template-field-0"]')
     login.assert_exact_text("1", 'td[data-cy="template-round-number-0"]')
-    login.assert_text("Round 1", 'td[data-cy="template-round-name-0"]')
+    login.assert_exact_text("Round 1", 'td[data-cy="template-round-name-0"]')
     login.assert_exact_text("0", 'td[data-cy="template-number-of-individuals-0"]')
 
 
@@ -116,16 +111,16 @@ def test_create_and_download_template(
 ) -> None:
     open_pdu_tab(login, program, "offline-templates")
 
-    login.click(NEW_TEMPLATE)
-    login.click(RDI_FILTER)
+    login.click('a[data-cy="new-template-button"]')
+    login.click('div[data-cy="filters-registration-data-import"]')
     login.select_listbox_element(individual.registration_data_import.name)
-    login.click(SUBMIT)
+    login.click('button[data-cy="submit-button"]')
     login.check_checkbox(f'span[data-cy="checkbox-{string_attribute.name}"]')
-    login.click(SUBMIT)
+    login.click('button[data-cy="submit-button"]')
     # The template name step is optional.
-    login.click(SUBMIT)
+    login.click('button[data-cy="submit-button"]')
 
-    login.wait_for_element_visible(NEW_TEMPLATE)
+    login.wait_for_element_visible('a[data-cy="new-template-button"]')
     template = PDUXlsxTemplate.objects.get(program=program)
     login.assert_exact_text(str(template.pk), template_cell("id", template))
     download_template(login, template)

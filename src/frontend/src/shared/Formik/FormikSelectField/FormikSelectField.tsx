@@ -51,7 +51,6 @@ export function FormikSelectField({
 
   const isValue = checkValue(otherProps.value || field.value);
 
-
   const choices = otherProps.choices ?? [];
 
   const showX = isValue && !disableClearable && !otherProps.disabled;
@@ -160,7 +159,9 @@ export function FormikSelectField({
         ))}
       </Select>
       {isInvalid && (
-        <FormHelperText>{get(form.errors, field.name)}</FormHelperText>
+        <FormHelperText data-cy={`helper-text-${field.name}`}>
+          {get(form.errors, field.name)}
+        </FormHelperText>
       )}
     </FormControl>
   );

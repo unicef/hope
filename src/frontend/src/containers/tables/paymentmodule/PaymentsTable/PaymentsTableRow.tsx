@@ -115,7 +115,12 @@ export function PaymentsTableRow({
   // Removed unused navigate
 
   return (
-    <ClickableTableRow hover role="checkbox" key={payment.id}>
+    <ClickableTableRow
+      hover
+      role="checkbox"
+      key={payment.id}
+      data-cy={`payment-row-${payment.unicefId}`}
+    >
       <TableCell align="left">
         {(payment.paymentListHardConflicted ||
           payment.paymentListSoftConflicted) && (
@@ -130,7 +135,7 @@ export function PaymentsTableRow({
           />
         )}
       </TableCell>
-      <TableCell align="left">
+      <TableCell data-cy="payment-id-cell" align="left">
         {canViewDetails ? (
           <BlackLink
             to={paymentDetailsPath}
@@ -230,7 +235,7 @@ export function PaymentsTableRow({
         />
       </TableCell>
       {showIneligibilityCauses && (
-        <TableCell>
+        <TableCell data-cy="ineligibility-causes-cell">
           {'conflicted' in payment && (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               {payment.conflicted && (

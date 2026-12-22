@@ -135,6 +135,7 @@ export const BlackLink = (props: BlackLinkProps): ReactElement => {
         'aria-labelledby',
         'aria-describedby',
         'aria-current',
+        'data-cy',
         'ref',
         'fullWidth',
       ].includes(key)

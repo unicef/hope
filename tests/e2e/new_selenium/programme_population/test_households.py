@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_exact_texts, open_from_menu
+from e2e.new_selenium.programme_population.conftest import assert_labels, label, open_from_menu
 from extras.test_utils.factories import (
     HouseholdFactory,
     IndividualFactory,
@@ -14,29 +14,6 @@ from hope.apps.household.const import REFUGEE
 from hope.models import Area, BusinessArea, Country, Household, Program
 
 pytestmark = pytest.mark.django_db()
-
-TABLE_TITLE = 'h6[data-cy="table-title"]'
-TABLE_PAGINATION = 'div[data-cy="table-pagination"]'
-HOUSEHOLD_ROW = 'tr[data-cy="household-table-row"]'
-ID_CELL = f"{HOUSEHOLD_ROW} td:nth-child(2)"
-HEAD_CELL = f"{HOUSEHOLD_ROW} td:nth-child(4)"
-SIZE_CELL = f"{HOUSEHOLD_ROW} td:nth-child(5)"
-RESIDENCE_STATUS_CELL = f"{HOUSEHOLD_ROW} td:nth-child(7)"
-LIST_COLUMNS = {
-    'th[data-cy="household-id"]': "Items Group ID",
-    'th[data-cy="status"]': "Status",
-    'th[data-cy="household-head-name"]': "Head of Items Group",
-    'th[data-cy="household-size"]': "Items Group Size",
-    'th[data-cy="household-location"]': "Administrative Level 2",
-    'th[data-cy="household-residence-status"]': "Residence Status",
-    'th[data-cy="household-total-cash-received"]': "Total Cash Received",
-    'th[data-cy="household-registration-date"]': "Registration Date",
-}
-
-
-def label(name: str) -> str:
-    return f'div[data-cy="label-{name}"]'
-
 
 DETAILS_LABELS = {
     "Items Group Size": "3",
@@ -59,17 +36,6 @@ DETAILS_LABELS = {
     "Cash received": "USD 0.00",
     "Total Cash Received": "USD 0.00",
 }
-DETAILS = {label(name): value for name, value in DETAILS_LABELS.items()}
-STATUS_CONTAINER = 'div[data-cy="status-container"]'
-MEMBERS_ROW = 'tr[data-cy="household-members-row"]'
-MEMBER_ID_CELL = f"{MEMBERS_ROW} td:nth-child(1)"
-MEMBER_NAME_CELL = f"{MEMBERS_ROW} td:nth-child(2)"
-PAYMENTS_TABLE_BODY = '//h6[@data-cy="table-title"][text()="Payments"]/following::tbody[1]'
-TABLE_LABEL = 'span[data-cy="table-label"]'
-KNOWN_AFFECTED_BENEFICIARIES = '[data-cy="known-affected-beneficiaries"]'
-ROW_0_5 = '[data-cy="row05"]'
-KAB_SIZE = '[data-cy="kab-size"] div[data-cy="label-Size"]'
-KAB_INFO = '[data-cy="kab-info"]'
 
 
 @pytest.fixture
@@ -111,37 +77,46 @@ def household(program: Program, business_area: BusinessArea) -> Household:
 def test_households_list_shows_household(household: Household, program: Program, login: HopeTestBrowser) -> None:
     open_from_menu(login, program, "Main Menu", "Items Groups")
 
-    login.assert_text("Items Groups", TABLE_TITLE)
-    login.assert_text("1–1 of 1", TABLE_PAGINATION)
-    login.assert_exact_text(household.unicef_id, ID_CELL)
-    login.assert_exact_text("Agata Kowalska", HEAD_CELL)
-    login.assert_exact_text("7", SIZE_CELL)
-    login.assert_exact_text("Displaced | Refugee / Asylum Seeker", RESIDENCE_STATUS_CELL)
-    assert_exact_texts(login, LIST_COLUMNS)
+    login.assert_exact_text("Items Groups", 'h6[data-cy="table-title"]')
+    login.assert_exact_text("Rows per page:\n10\n1–1 of 1", 'div[data-cy="table-pagination"]')
+    login.assert_exact_text(household.unicef_id, 'tr[data-cy="household-table-row"] td:nth-child(2)')
+    login.assert_exact_text("Agata Kowalska", 'tr[data-cy="household-table-row"] td:nth-child(4)')
+    login.assert_exact_text("7", 'tr[data-cy="household-table-row"] td:nth-child(5)')
+    login.assert_exact_text("Displaced | Refugee / Asylum Seeker", 'tr[data-cy="household-table-row"] td:nth-child(7)')
+    login.assert_exact_text(
+        "Items Group ID\nStatus\nHead of Items Group\nItems Group Size\nAdministrative Level 2\nResidence Status\n"
+        "Total Cash Received\nRegistration Date\nFacility Name",
+        "thead tr",
+    )
 
 
 def test_household_details_shows_household(household: Household, program: Program, login: HopeTestBrowser) -> None:
     rdi = household.registration_data_import
     open_from_menu(login, program, "Main Menu", "Items Groups")
 
-    login.click(HOUSEHOLD_ROW)
+    login.click('tr[data-cy="household-table-row"]')
 
     login.assert_exact_text(f"Items Group: {household.unicef_id}", 'h5[data-cy="page-header-title"]')
-    assert_exact_texts(login, DETAILS)
-    login.assert_text("ACTIVE", STATUS_CONTAINER)
-    login.assert_text("Items Group Members", TABLE_TITLE)
-    login.assert_text("Item ID", TABLE_LABEL)
-    login.assert_exact_text(household.head_of_household.unicef_id, MEMBER_ID_CELL)
-    login.assert_exact_text("Agata Kowalska", MEMBER_NAME_CELL)
-    login.assert_text("No results", PAYMENTS_TABLE_BODY)
+    assert_labels(login, DETAILS_LABELS)
+    login.assert_exact_text("ACTIVE", 'div[data-cy="status-container"]')
+    login.assert_exact_text("Items Group Members", 'h6[data-cy="table-title"]')
+    login.assert_exact_text("Item ID", 'span[data-cy="table-label"]')
+    login.assert_exact_text(
+        household.head_of_household.unicef_id, 'tr[data-cy="household-members-row"] td:nth-child(1)'
+    )
+    login.assert_exact_text("Agata Kowalska", 'tr[data-cy="household-members-row"] td:nth-child(2)')
+    login.assert_exact_text(
+        "No results\nTry adjusting your search or your filters to find what you are looking for.",
+        '[data-cy="payments-household-table"] tbody',
+    )
     login.assert_exact_text(rdi.data_source, label("Source"))
     login.assert_exact_text(rdi.name, label("Import name"))
     login.assert_exact_text(household.last_registration_date.strftime("%-d %b %Y"), label("Registration Date"))
     login.assert_exact_text("importer@example.com", label("User name"))
     # The "Main Menu" beneficiary group labels members as "Items".
-    login.assert_text("Items Reported by Data Subjects", KNOWN_AFFECTED_BENEFICIARIES)
+    login.assert_exact_text("Items Reported by Data Subjects", 'h6[data-cy="kab-title"]')
     # age group, females, with disability, pregnant, (spacer), males, with disability;
     # both the unset male disabled counter and the zero male counter render as "-"
-    assert login.get_text(ROW_0_5).split() == ["0", "-", "5", "2", "1", "-", "-", "-"]
-    login.assert_exact_text("3", KAB_SIZE)
-    login.assert_element_visible(KAB_INFO)
+    login.assert_exact_text("0 - 5 2 1 - - -", '[data-cy="row05"]')
+    login.assert_exact_text("3", '[data-cy="kab-size"] div[data-cy="label-Size"]')
+    login.assert_element_visible('[data-cy="kab-info"]')

@@ -179,7 +179,7 @@ def test_global_choices_returns_choices_for_user_without_any_role(api_client_use
 def test_global_choices_denies_anonymous_access() -> None:
     response = APIClient().get(reverse("api:choices-payments"))
 
-    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_count_endpoint(

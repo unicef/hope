@@ -1,3 +1,16 @@
+import {
+  isUnauthenticatedResponse,
+  pendingForever,
+  redirectToLogin,
+} from '@utils/auth';
+
+// Expired session: redirect to login. The caller then never settles instead of rendering an error.
+const isSessionExpired = (response: Response): boolean => {
+  if (!isUnauthenticatedResponse(response.status)) return false;
+  redirectToLogin();
+  return true;
+};
+
 export const api = {
   baseURL: '/api/rest/',
   headers: {
@@ -46,6 +59,8 @@ export const api = {
       headers,
     });
 
+    if (isSessionExpired(response)) return pendingForever<never>();
+
     if (response.status === 304) {
       return cached.data;
     }
@@ -89,6 +104,8 @@ export const api = {
 
     const response = await fetch(`${this.baseURL}${url}`, fetchOptions);
 
+    if (isSessionExpired(response)) return pendingForever<never>();
+
     if (!response.ok) {
       const error = Error(`Error posting data to ${url}`) as Error & {
         data?: unknown;
@@ -119,6 +136,8 @@ export const api = {
       body: JSON.stringify(data),
     });
 
+    if (isSessionExpired(response)) return pendingForever<never>();
+
     if (!response.ok) {
       const error = Error(`Error puting data to ${url}`) as Error & {
         data?: unknown;
@@ -146,6 +165,8 @@ export const api = {
         'Content-Type': 'application/json',
       },
     });
+
+    if (isSessionExpired(response)) return pendingForever<void>();
 
     if (!response.ok) {
       throw new Error(`Error deleting data from ${url}`);

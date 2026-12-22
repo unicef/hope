@@ -60,17 +60,17 @@ def test_xlsx_import_goes_to_review_and_merges(
         browser.choose_file(
             'input[data-cy="file-input"]', f"{pytest.SELENIUM_PATH}/helpers/rdi_import_50_hh_50_ind.xlsx"
         )
-        browser.assert_text("50 Items Groups available to import", '[data-cy="number-of-households"]', timeout=60)
-        browser.assert_text("208 Items available to import", '[data-cy="number-of-individuals"]')
+        browser.assert_exact_text("50 Items Groups available to import", '[data-cy="number-of-households"]', timeout=60)
+        browser.assert_exact_text("208 Items available to import", '[data-cy="number-of-individuals"]')
         browser.type('input[data-cy="input-name"]', "XLSX e2e import")
         browser.wait_for_element_clickable('button[data-cy="button-import-rdi"]').click()
 
-        browser.assert_text("IN REVIEW", 'div[data-cy="label-status"]', timeout=60)
-        browser.assert_text("50", '[data-cy="label-Total Number of Items Groups"]')
-        browser.assert_text("208", '[data-cy="label-Total Number of Items"]')
+        browser.assert_exact_text("IN REVIEW", 'div[data-cy="label-status"]', timeout=60)
+        browser.assert_exact_text("50", '[data-cy="label-Total Number of Items Groups"]')
+        browser.assert_exact_text("208", '[data-cy="label-Total Number of Items"]')
         browser.wait_for_element_clickable('button[data-cy="button-merge-rdi"]').click()
         browser.wait_for_element_clickable('button[data-cy="button-merge"]').click()
-        browser.assert_text("MERGED", 'div[data-cy="label-status"]', timeout=60)
+        browser.assert_exact_text("MERGED", 'div[data-cy="label-status"]', timeout=60)
 
     rdi = RegistrationDataImport.objects.get(program=rdi_program, name="XLSX e2e import")
     assert rdi.status == RegistrationDataImport.MERGED, rdi.error_message
@@ -100,9 +100,9 @@ def test_refuse_import_with_reason_removes_its_population(
         browser.wait_for_element_clickable('button[data-cy="button-refuse-rdi"]').click()
         browser.type('textarea[data-cy="input-refuseReason"]', "Duplicate data")
         browser.click('button[data-cy="button-save"]')
-        browser.assert_text("RDI refused")
-        browser.assert_text("REFUSED", 'div[data-cy="label-status"]')
-        browser.assert_text("Duplicate data", '[data-cy="label-Refuse Reason"]')
+        browser.assert_exact_text("RDI refused", 'div[data-cy="snackbar"]')
+        browser.assert_exact_text("REFUSED", 'div[data-cy="label-status"]')
+        browser.assert_exact_text("Duplicate data", '[data-cy="label-Refuse Reason"]')
 
     in_review_rdi.refresh_from_db()
     assert in_review_rdi.status == RegistrationDataImport.REFUSED_IMPORT
@@ -121,7 +121,7 @@ def test_refuse_button_needs_merge_permission_too(
     ):
         browser.login(username="noperm_user")
         browser.open(rdi_details_url(in_review_rdi))
-        browser.assert_text("IN REVIEW", 'div[data-cy="label-status"]')
+        browser.assert_exact_text("IN REVIEW", 'div[data-cy="label-status"]')
         browser.assert_elements_absent('button[data-cy="button-refuse-rdi"]', 'button[data-cy="button-merge-rdi"]')
 
 
@@ -161,7 +161,7 @@ def test_import_from_another_programme_population(
         browser.click('[data-cy="autocomplete-import-from-program"] input')
         browser.select_listbox_element(source_program.name)
         browser.click('button[data-cy="button-import-rdi"]')
-        browser.assert_text("IN REVIEW", 'div[data-cy="label-status"]', timeout=60)
+        browser.assert_exact_text("IN REVIEW", 'div[data-cy="label-status"]', timeout=60)
 
     rdi = RegistrationDataImport.objects.get(program=rdi_program, name="Population e2e import")
     assert rdi.status == RegistrationDataImport.IN_REVIEW, rdi.error_message
