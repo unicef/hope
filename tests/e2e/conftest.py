@@ -1,6 +1,4 @@
-from contextlib import suppress
 import copy
-from datetime import datetime
 import logging
 import os
 from pathlib import Path
@@ -8,18 +6,11 @@ import re
 import time
 from typing import Any, Generator
 
-from _pytest.nodes import Item
-from _pytest.runner import CallInfo
 from django.conf import settings
 from django.contrib.staticfiles.handlers import StaticFilesHandler
 from django.test import override_settings
 from flags.models import FlagState
 import pytest
-from pytest_html import extras
-import responses
-from selenium.common.exceptions import TimeoutException
-from selenium.webdriver import Chrome
-from selenium.webdriver.chrome.options import Options
 
 from extras.test_utils.factories import (
     BeneficiaryGroupFactory,
@@ -29,10 +20,8 @@ from extras.test_utils.factories import (
     UserFactory,
 )
 from extras.test_utils.factories.geo import generate_small_areas_for_afghanistan_only
-from extras.test_utils.selenium import CLEAR_BROWSER_STORAGE_JS, reset_browser, session_cookie_for
 from hope.apps.account.permissions import Permissions
 from hope.apps.core.management.commands.demo_data.core import CURRENCIES
-from hope.config.env import env
 from hope.models import (
     BusinessArea,
     Country,
@@ -54,21 +43,6 @@ BUILD_ROOT.mkdir(exist_ok=True)
 
 REPORT_DIRECTORY = BUILD_ROOT / "report"
 REPORT_DIRECTORY.mkdir(parents=True, exist_ok=True)
-
-DOWNLOAD_DIRECTORY = BUILD_ROOT / "downloads"
-DOWNLOAD_DIRECTORY.mkdir(parents=True, exist_ok=True)
-
-SCREENSHOT_DIRECTORY = BUILD_ROOT / "screenshot"
-SCREENSHOT_DIRECTORY.mkdir(parents=True, exist_ok=True)
-
-
-def pytest_addoption(parser) -> None:  # type: ignore
-    parser.addoption("--mapping", action="store_true", default=False, help="Enable mapping mode")
-
-
-def get_redis_host() -> str:
-    regex = "\\/\\/(.*):"
-    return re.search(regex, env("CACHE_LOCATION")).group(1)
 
 
 @pytest.fixture(autouse=True)
@@ -207,78 +181,11 @@ def pytest_configure(config) -> None:  # type: ignore
     _patch_sync_apps_for_no_migrations()
     _retry_flush_on_deadlock()
 
-    SCREENSHOT_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    for file in SCREENSHOT_DIRECTORY.iterdir():
-        if file.is_file():
-            file.unlink()
-
     from django.conf import settings  # noqa
 
     settings.DATABASES["read_only"]["TEST"] = {"MIRROR": "default"}
     logging.disable(logging.CRITICAL)
     pytest.SELENIUM_PATH = os.path.dirname(__file__)
-
-
-def create_session(host: str, username: str, password: str, csrf: str = "") -> object:
-    if (not pytest.SESSION_ID) and (not pytest.CSRF):
-        pytest.session.get(f"{host}")
-        pytest.CSRF = csrf or pytest.session.cookies.get_dict()["csrftoken"]
-    headers = {
-        "X-CSRFToken": pytest.CSRF,
-        "Cookie": f"csrftoken={pytest.CSRF}",
-        "Content-Type": "application/x-www-form-urlencoded",
-    }
-    data = {"username": username, "password": password}
-    pytest.session.post(f"{host}/api/{settings.ADMIN_PANEL_URL}/login/", data=data, headers=headers)
-    pytest.SESSION_ID = pytest.session.cookies.get_dict()["sessionid"]
-    return pytest.session
-
-
-@pytest.fixture(scope="session")
-def download_path(worker_id: str) -> str:
-    try:
-        assert worker_id is not None
-        path = DOWNLOAD_DIRECTORY / worker_id
-    except (AssertionError, TimeoutException):
-        path = DOWNLOAD_DIRECTORY
-    return str(path)
-
-
-@pytest.fixture(scope="session")
-def screenshot_path(worker_id: str) -> str:
-    try:
-        assert worker_id is not None
-        path = SCREENSHOT_DIRECTORY / worker_id
-    except (AssertionError, TimeoutException):
-        path = SCREENSHOT_DIRECTORY
-    return str(path)
-
-
-@pytest.fixture(scope="session")
-def driver(download_path: str) -> Generator[Chrome, None, None]:
-    # One Chrome per xdist worker: starting and quitting it per test cost about 2s a test.
-    # `browser` puts it back to a clean state between tests.
-    chrome_options = Options()
-    chrome_options.add_argument("--headless")
-    chrome_options.add_argument("--no-sandbox")
-    chrome_options.add_argument("--disable-extensions")
-    chrome_options.add_argument("--disable-plugins")
-    # No --disable-images: it is not a real Chrome flag, so it never did anything, and
-    # the pref that does work breaks the grievance tests that click photo thumbnails.
-    chrome_options.add_argument("--disable-notifications")
-    chrome_options.add_argument("--disable-gpu")
-    chrome_options.add_argument("--window-size=1920,1080")
-    chrome_options.add_argument("--disable-dev-shm-usage")
-
-    with suppress(FileExistsError):
-        os.makedirs(download_path)
-
-    prefs = {"download.default_directory": download_path}
-    chrome_options.add_experimental_option("prefs", prefs)
-
-    chrome = Chrome(options=chrome_options)
-    yield chrome
-    chrome.quit()
 
 
 @pytest.fixture
@@ -295,62 +202,6 @@ def live_server_with_static(live_server, settings):
     # Wrap the existing live_server with static files handler
     live_server._static_handler = StaticFilesHandler(live_server._live_server_modified_settings)
     return live_server
-
-
-@pytest.fixture(autouse=True)
-def browser(driver: Chrome, live_server_with_static) -> Chrome:
-    """
-    Provide a Chrome driver bound to Django's static live server.
-    """
-    try:
-        driver.live_server = live_server_with_static
-        yield driver
-    finally:
-        reset_browser(driver)
-
-
-@pytest.fixture
-def dedup_engine_stub(monkeypatch: pytest.MonkeyPatch) -> Any:
-    # Minimal happy-path stub for the external deduplication engine.
-    # Opt-in: tests that talk to the engine declare `dedup_engine_stub` in
-    # their signature. Selenium/live_server calls are unaffected (they don't
-    # go through the `requests` library). Tests that need a non-default
-    # response for a specific endpoint can call `.add(...)` on the yielded
-    # RequestsMock to override.
-    stub_url = "http://dedup-engine-stub.test/"
-    monkeypatch.setenv("DEDUPLICATION_ENGINE_API_URL", stub_url)
-    monkeypatch.setenv("DEDUPLICATION_ENGINE_API_KEY", "test")
-
-    base = re.escape(stub_url)
-    sets = rf"{base}deduplication_sets/[^/]+"
-    set_groups = rf"{base}deduplication_sets/[^/]+"
-
-    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
-        rsps.add(responses.POST, re.compile(rf"{base}deduplication_sets/$"), json={}, status=200)
-        rsps.add(responses.GET, re.compile(rf"{sets}/$"), json={"state": "Ready", "error": ""}, status=200)
-        rsps.add(responses.DELETE, re.compile(rf"{sets}/$"), json={}, status=200)
-        rsps.add(responses.POST, re.compile(rf"{sets}/process/$"), json={}, status=200)
-        rsps.add(responses.POST, re.compile(rf"{sets}/images_bulk/$"), json=[], status=200)
-        rsps.add(responses.DELETE, re.compile(rf"{sets}/images_bulk/clear/$"), json={}, status=200)
-        rsps.add(responses.GET, re.compile(rf"{sets}/duplicates/$"), json={"results": [], "next": None}, status=200)
-        rsps.add(responses.POST, re.compile(rf"{sets}/ignored/filenames/$"), json={}, status=200)
-        # Ticket 306312: new set_groups resource family.
-        rsps.add(responses.GET, re.compile(rf"{set_groups}/findings/$"), json={"findings": []}, status=200)
-        yield rsps
-
-
-@pytest.fixture
-def login(browser: Chrome) -> Chrome:
-    # Log in by cookie instead of the admin form; test_login.py covers the form itself.
-    browser.get(f"{browser.live_server.url}/_health")
-    browser.execute_script(CLEAR_BROWSER_STORAGE_JS)
-    browser.add_cookie(session_cookie_for("superuser"))
-    browser.get(f"{browser.live_server.url}/")
-
-    from django.core.cache import cache
-
-    cache.clear()
-    return browser
 
 
 @pytest.fixture
@@ -375,15 +226,6 @@ def business_area(create_unicef_partner: Any, create_role_with_all_permissions: 
         required=False,
     )
     return business_area
-
-
-@pytest.fixture
-def clear_downloaded_files(download_path: str) -> None:
-    for file in os.listdir(download_path):
-        os.remove(os.path.join(download_path, file))
-    yield
-    for file in os.listdir(download_path):
-        os.remove(os.path.join(download_path, file))
 
 
 @pytest.fixture(autouse=True)
@@ -531,48 +373,6 @@ def create_super_user(business_area: BusinessArea) -> User:
     DocumentType.objects.update_or_create(key="national_id", pk="227fcbc0-297a-4d85-8390-7de189278321")
     DocumentType.objects.update_or_create(key="national_passport", pk="012a3ecb-0d6e-440f-9c68-83e5bf1ccddf")
     return user
-
-
-# set up a hook to be able to check if a test has failed
-@pytest.hookimpl(tryfirst=True, hookwrapper=True)
-def pytest_runtest_makereport(item: Item, call: CallInfo[None]) -> None:
-    outcome = yield
-    report = outcome.get_result()
-    setattr(item, "rep_" + report.when, report)
-
-    if report.when == "call" and report.failed:
-        extra = getattr(report, "extra", [])
-        item._html_extra_list = extra
-        report.extra = extra
-
-
-def attach(data=None, path=None, name="attachment", mime_type=None, request=None):
-    """Drop-in replacement for pytest_html_reporter's attach()."""
-    if request is None:  # fallback: can't attach without test context
-        return
-
-    item = request.nod
-    if not hasattr(item, "_html_extra_list"):
-        return
-
-    extra_list = item._html_extra_list
-    if path:
-        extra_list.append(extras.file(path, name=name, mime_type=mime_type))
-    elif isinstance(data, bytes):
-        extra_list.append(extras.image(data, name=name))
-    else:
-        extra_list.append(extras.text(str(data), name=name))
-
-
-# make a screenshot with a name of the test, date and time
-def screenshot(driver: Chrome, node_id: str) -> None:
-    SCREENSHOT_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    file_name = f"{node_id.rsplit('::', maxsplit=1)[-1]}_{datetime.today().strftime('%Y-%m-%d_%H.%M')}.png".replace(
-        "/", "_"
-    ).replace("::", "__")
-    file_path = SCREENSHOT_DIRECTORY / file_name
-    driver.get_screenshot_as_file(str(file_path))
-    attach(data=driver.get_screenshot_as_png())
 
 
 def _collect_migration_sql_statements() -> tuple[set[str], list]:
