@@ -167,12 +167,6 @@ class BiometricDeduplicationEngineService:
             deduplication_pairs.exclude(status_code__in=photo_error_codes), rdi
         )
         create_biometrics_photo_data_change_tickets(deduplication_pairs.filter(status_code__in=photo_error_codes), rdi)
-        logger.warning(
-            "#### HOPE biometric tickets created rdi=%s country_workspace_id=%s pairs=%s",
-            rdi.id,
-            rdi.country_workspace_id,
-            deduplication_pairs.count(),
-        )
 
     def get_rdi_biometric_findings(self, rdi_country_workspace_id: str) -> list[dict]:
         return self.api.get_rdi_biometric_findings(rdi_country_workspace_id)
@@ -331,9 +325,3 @@ class BiographicDeduplicationEngineService:
             rdi, rdi_merged=True
         ).select_related("individual1__household__admin2", "individual2__household__admin2")
         create_needs_adjudication_tickets_for_biographic(deduplication_pairs, rdi)
-        logger.warning(
-            "#### HOPE biographic tickets created rdi=%s country_workspace_id=%s pairs=%s",
-            rdi.id,
-            rdi.country_workspace_id,
-            deduplication_pairs.count(),
-        )

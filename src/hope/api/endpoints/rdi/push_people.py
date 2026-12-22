@@ -1,4 +1,3 @@
-import logging
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -52,8 +51,6 @@ from hope.models import (
 
 if TYPE_CHECKING:
     from rest_framework.request import Request
-
-logger = logging.getLogger(__name__)
 
 INDIVIDUAL_FLEX_FIELD_SUFFIX = "_i_f"
 
@@ -298,12 +295,6 @@ class PushPeopleToRDIView(HOPEAPIBusinessAreaView, PeopleUploadMixin, HOPEAPIVie
         )
         if serializer.is_valid():
             people_ids = self.save_people(self.selected_rdi, serializer.validated_data)
-            logger.warning(
-                "#### HOPE people pushed rdi=%s country_workspace_id=%s people=%s",
-                self.selected_rdi.pk,
-                self.selected_rdi.country_workspace_id,
-                len(people_ids),
-            )
 
             response = {
                 "id": self.selected_rdi.id,

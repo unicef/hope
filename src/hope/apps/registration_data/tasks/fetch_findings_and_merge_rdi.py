@@ -45,11 +45,6 @@ class FetchFindingsAndMergeRdi:
                 self._store_biometric_deduplication_results(locked_rdi, dedupe_service, findings)
                 self._store_biographic_similarity_pairs(locked_rdi, biographic_service, biographic_findings)
                 RdiMergeTask().execute(str(locked_rdi.id))
-                logger.warning(
-                    "#### HOPE merge done rdi=%s country_workspace_id=%s",
-                    locked_rdi.id,
-                    locked_rdi.country_workspace_id,
-                )
         except Exception:
             logger.exception(
                 f"RDI:{registration_data_import_id} failed during merge, removing Elasticsearch documents."
@@ -82,12 +77,6 @@ class FetchFindingsAndMergeRdi:
             dedupe_service = BiometricDeduplicationEngineService()
             findings = dedupe_service.get_rdi_biometric_findings(cast("str", rdi.country_workspace_id))
             logger.info(f"RDI:{rdi.id} fetched {len(findings)} biometric findings from Deduplication Engine")
-            logger.warning(
-                "#### HOPE biometric findings fetched rdi=%s country_workspace_id=%s findings=%s",
-                rdi.id,
-                rdi.country_workspace_id,
-                len(findings),
-            )
         return dedupe_service, findings
 
     def _fetch_biographic_findings(
@@ -95,12 +84,6 @@ class FetchFindingsAndMergeRdi:
     ) -> list[dict]:
         findings = dedupe_service.get_rdi_biographic_findings(cast("str", rdi.country_workspace_id))
         logger.info(f"RDI:{rdi.id} fetched {len(findings)} biographic findings from Deduplication Engine")
-        logger.warning(
-            "#### HOPE biographic findings fetched rdi=%s country_workspace_id=%s findings=%s",
-            rdi.id,
-            rdi.country_workspace_id,
-            len(findings),
-        )
         return findings
 
     def _lock_rdi(self, registration_data_import_id: str) -> RegistrationDataImport | None:
@@ -138,15 +121,6 @@ class FetchFindingsAndMergeRdi:
             logger.info(f"RDI:{registration_data_import_id} parsed {len(hde_findings)} biometric findings")
             dedupe_service.store_rdi_deduplication_statistics(rdi)
             logger.info(f"RDI:{registration_data_import_id} stored biometric deduplication statistics")
-            logger.warning(
-                "#### HOPE biometric pairs+stats stored rdi=%s country_workspace_id=%s findings=%s "
-                "dedup_engine_batch_duplicates=%s dedup_engine_golden_record_duplicates=%s",
-                rdi.id,
-                rdi.country_workspace_id,
-                len(hde_findings),
-                rdi.dedup_engine_batch_duplicates,
-                rdi.dedup_engine_golden_record_duplicates,
-            )
 
     def _store_biographic_similarity_pairs(
         self,
@@ -157,24 +131,8 @@ class FetchFindingsAndMergeRdi:
         hde_findings = dedupe_service.parse_findings(findings)
         dedupe_service.store_biographic_similarity_pairs(rdi.program, hde_findings)
         logger.info(f"RDI:{rdi.id} parsed {len(hde_findings)} biographic findings")
-        logger.warning(
-            "#### HOPE biographic pairs stored rdi=%s country_workspace_id=%s findings=%s",
-            rdi.id,
-            rdi.country_workspace_id,
-            len(hde_findings),
-        )
         dedupe_service.store_biographic_deduplication_statistics(rdi)
         logger.info(f"RDI:{rdi.id} stored biographic deduplication statistics")
-        logger.warning(
-            "#### HOPE biographic stats stored rdi=%s country_workspace_id=%s batch_duplicates=%s batch_unique=%s "
-            "golden_record_duplicates=%s golden_record_unique=%s",
-            rdi.id,
-            rdi.country_workspace_id,
-            rdi.batch_duplicates,
-            rdi.batch_unique,
-            rdi.golden_record_duplicates,
-            rdi.golden_record_unique,
-        )
 
     def _reset_rdi_state_for_cw_retry(self, rdi: RegistrationDataImport) -> None:
         rdi.error_message = ""
