@@ -185,12 +185,13 @@ def findings_per_status_code(individuals_per_status_code: dict[str, tuple[Indivi
 
 def _biographic_finding(first_pk: str, second_pk: str) -> dict:
     return {
-        "first": {"reference_pk": first_pk},
-        "second": {"reference_pk": second_pk},
+        "reference_pk": first_pk,
+        "matched_reference_pk": second_pk,
+        "scope": "batch",
         "score": 12.5,
         "proximity_to_score": 2.5,
-        "config": "default",
-        "updated_at": "2026-04-29T00:00:00Z",
+        "matched_full_name": "Maria Gonzalez",
+        "matched_birth_date": None,
     }
 
 

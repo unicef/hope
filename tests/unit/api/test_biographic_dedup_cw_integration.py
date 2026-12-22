@@ -199,26 +199,26 @@ def push_people_payload(social_program: Program) -> list[dict[str, Any]]:
 @pytest.fixture
 def hde_biographic_findings() -> list[dict[str, Any]]:
     pairs = [
-        ("cw-rdi-single", "cw-pop-single", 0.95, 0.15),
-        ("cw-rdi-multi", "cw-pop-multi-name", 0.90, 0.10),
-        ("cw-rdi-multi", "cw-pop-multi-phone", 0.85, 0.05),
-        ("cw-rdi-batch-1", "cw-rdi-batch-2", 0.95, 0.15),
-        ("cw-rdi-mixed", "cw-pop-mixed", 0.90, 0.10),
-        ("cw-rdi-mixed", "cw-rdi-mixed-partner", 0.85, 0.05),
-        ("cw-rdi-swallowed", "cw-pop-swallowed-a", 0.95, 0.15),
-        ("cw-rdi-swallowed", "cw-pop-swallowed-b", 0.95, 0.15),
+        ("cw-rdi-single", "cw-pop-single", "population", 0.95, 0.15),
+        ("cw-rdi-multi", "cw-pop-multi-name", "population", 0.90, 0.10),
+        ("cw-rdi-multi", "cw-pop-multi-phone", "population", 0.85, 0.05),
+        ("cw-rdi-batch-1", "cw-rdi-batch-2", "batch", 0.95, 0.15),
+        ("cw-rdi-mixed", "cw-pop-mixed", "population", 0.90, 0.10),
+        ("cw-rdi-mixed", "cw-rdi-mixed-partner", "batch", 0.85, 0.05),
+        ("cw-rdi-swallowed", "cw-pop-swallowed-a", "population", 0.95, 0.15),
+        ("cw-rdi-swallowed", "cw-pop-swallowed-b", "population", 0.95, 0.15),
     ]
     return [
         {
-            "first": {"reference_pk": first},
-            "second": {"reference_pk": second},
+            "reference_pk": first,
+            "matched_reference_pk": second,
+            "scope": scope,
             "score": score,
             "proximity_to_score": proximity_to_score,
-            "status_code": "200",
-            "config": "default",
-            "updated_at": "2026-10-14T00:00:00Z",
+            "matched_full_name": "",
+            "matched_birth_date": None,
         }
-        for first, second, score, proximity_to_score in pairs
+        for first, second, scope, score, proximity_to_score in pairs
     ]
 
 
