@@ -22,16 +22,16 @@ BA_PURPOSE_NAME = "BA Purpose"
 SECOND_BA_PURPOSE_NAME = "Second BA Purpose"
 OTHER_BA_PURPOSE_NAME = "Other BA Purpose"
 TEN_PURPOSE_NAMES = (
-    "Purpose 1",
-    "Purpose 2",
-    "Purpose 3",
-    "Purpose 4",
-    "Purpose 5",
-    "Purpose 6",
-    "Purpose 7",
-    "Purpose 8",
-    "Purpose 9",
-    "Purpose 10",
+    "Max Purpose 1",
+    "Max Purpose 2",
+    "Max Purpose 3",
+    "Max Purpose 4",
+    "Max Purpose 5",
+    "Max Purpose 6",
+    "Max Purpose 7",
+    "Max Purpose 8",
+    "Max Purpose 9",
+    "Max Purpose 10",
 )
 
 
@@ -79,9 +79,8 @@ def ten_ba_purposes() -> list[PaymentPlanPurpose]:
 
 @pytest.fixture
 def program_with_ten_purposes(business_area: BusinessArea, ten_ba_purposes: list[PaymentPlanPurpose]) -> Program:
-    prog = ProgramFactory(business_area=business_area, status=Program.DRAFT)
-    prog.payment_plan_purposes.set(ten_ba_purposes)
-    return prog
+    # Pass the purposes in: without them ProgramFactory adds a "Purpose <n>" one of its own.
+    return ProgramFactory(business_area=business_area, status=Program.DRAFT, payment_plan_purposes=ten_ba_purposes)
 
 
 def days_from_today(days: int) -> date:

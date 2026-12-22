@@ -327,6 +327,7 @@ def test_create_programme_max_ten_purposes_enforced(
         browser.select_chip_options(TEN_PURPOSE_NAMES, '[data-cy="input-payment-plan-purposes"]')
 
         # With 10 purposes selected, the input is disabled — clicking it does not open the listbox
+        browser.assert_element('[data-cy="input-payment-plan-purposes"] input:disabled')
         browser.click('[data-cy="input-payment-plan-purposes"]')
         browser.assert_element_absent('ul[role="listbox"]')
 
