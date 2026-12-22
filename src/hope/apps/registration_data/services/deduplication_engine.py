@@ -1,7 +1,6 @@
 from collections import defaultdict
 from collections.abc import Iterable
 import logging
-from typing import Any
 from uuid import UUID
 
 from django.db.models import Count, Q, QuerySet
@@ -40,20 +39,6 @@ PERSISTED_BIOMETRIC_FINDINGS_STATUS_CODES = (
 )
 
 
-def _hde_finding_kwargs(finding: dict) -> dict[str, Any] | None:
-    # Fields shared by biometric and biographic findings; None when the finding has no individual to store.
-    first = finding["first"].get("reference_pk") or None
-    second = finding["second"].get("reference_pk") or None
-    if not (first or second):
-        logger.warning("Dedup Engine Findings, finding with both reference_pks empty")
-        return None
-    return {
-        "score": finding["score"],
-        "first": str(first) if first else None,
-        "second": str(second) if second else None,
-    }
-
-
 class BiometricDeduplicationEngineService:
     class DeduplicationEngineServiceError(Exception):
         pass
@@ -68,8 +53,19 @@ class BiometricDeduplicationEngineService:
             if status_code not in PERSISTED_BIOMETRIC_FINDINGS_STATUS_CODES:
                 logger.debug(f"Dedup Engine Findings, skipping non-persisted status_code={status_code}")
                 continue
-            if (kwargs := _hde_finding_kwargs(finding)) is not None:
-                hde_findings.append(BiometricHDEFinding(**kwargs, status_code=status_code))
+            first = finding["first"].get("reference_pk") or None
+            second = finding["second"].get("reference_pk") or None
+            if not (first or second):
+                logger.warning("Dedup Engine Findings, finding with both reference_pks empty")
+                continue
+            hde_findings.append(
+                BiometricHDEFinding(
+                    score=finding["score"],
+                    status_code=status_code,
+                    first=str(first) if first else None,
+                    second=str(second) if second else None,
+                )
+            )
         return hde_findings
 
     def store_biometric_similarity_pairs(
@@ -203,8 +199,8 @@ class BiographicDeduplicationEngineService:
     ) -> None:
         BiographicDedupeSimilarityPair.bulk_add_pairs(program, hde_findings, id_field_name="country_workspace_id")
 
-    def get_rdi_biographic_findings(self, dataset_id: str) -> list[dict]:
-        return self.api.get_rdi_biographic_findings(dataset_id)
+    def get_rdi_biographic_findings(self, rdi_country_workspace_id: str) -> list[dict]:
+        return self.api.get_rdi_biographic_findings(rdi_country_workspace_id)
 
     def store_biographic_deduplication_statistics(self, rdi: RegistrationDataImport) -> None:
         # Setup

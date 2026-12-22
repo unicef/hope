@@ -74,12 +74,7 @@ class DeduplicationEngineAPI(BaseAPI):
         )
         return self._get_paginated(url, params=params)
 
-    def get_rdi_biographic_findings(self, dataset_id: str) -> list[dict]:
-        """Return the findings of the biographic dataset Country Workspace created for the RDI.
-
-        Each match is listed once from each side: `reference_pk` and `matched_reference_pk` are
-        `country_workspace_id`s.
-        """
+    def get_rdi_biographic_findings(self, rdi_country_workspace_id: str) -> list[dict]:
         return self._get_paginated(
-            self.get_url(self.Endpoints.GET_RDI_BIOGRAPHIC_FINDINGS.format(dataset_id=dataset_id))
+            self.get_url(self.Endpoints.GET_RDI_BIOGRAPHIC_FINDINGS.format(dataset_id=rdi_country_workspace_id))
         )
