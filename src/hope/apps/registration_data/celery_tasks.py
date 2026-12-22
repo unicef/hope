@@ -665,3 +665,19 @@ def rdi_dispatcher_task(program: Program) -> None:
         group_key="registration_data",
         description=f"Advance Country Workspace merge queue for program {program.id}",
     )
+
+
+def push_hde_individual_changes_async_task_action(job: AsyncRetryJob) -> None:
+    from hope.apps.registration_data.tasks.push_hde_individual_changes import PushHdeIndividualChanges
+
+    PushHdeIndividualChanges().execute()
+
+
+def push_hde_individual_changes_async_task() -> None:
+    AsyncRetryJob.queue_task(
+        job_name=push_hde_individual_changes_async_task.__name__,
+        action="hope.apps.registration_data.celery_tasks.push_hde_individual_changes_async_task_action",
+        config={},
+        group_key="registration_data",
+        description="Push individual changes to the Deduplication Engine",
+    )

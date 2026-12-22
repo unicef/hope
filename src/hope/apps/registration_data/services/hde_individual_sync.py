@@ -1,22 +1,15 @@
 """Tell the Deduplication Engine (HDE) about changes to individuals it holds as approved population.
 
-Stub: messages are only logged. RabbitMQ publishing will replace the body of `_publish`.
+Changes are stored in an outbox (`HdeIndividualChange`) in the caller's transaction. Once it commits,
+`PushHdeIndividualChanges` sends everything waiting there in batches.
 """
 
-from collections import defaultdict
-from functools import partial
-import logging
 from typing import cast
 
-from django.db import transaction
 from django.db.models import QuerySet
 
-from hope.models import Individual
-
-logger = logging.getLogger(__name__)
-
-UPSERT = "upsert"
-DELETE = "delete"
+from hope.apps.registration_data.celery_tasks import push_hde_individual_changes_async_task
+from hope.models import HdeIndividualChange, Individual
 
 
 def notify_individuals_updated(individuals: QuerySet[Individual]) -> None:
@@ -24,7 +17,7 @@ def notify_individuals_updated(individuals: QuerySet[Individual]) -> None:
 
     Soft-deleted individuals are skipped: an update would bring a deleted person back in HDE.
     """
-    _notify(UPSERT, individuals.filter(is_removed=False))
+    _store_and_push(HdeIndividualChange.UPSERT, individuals.filter(is_removed=False))
 
 
 def notify_individuals_deleted(individuals: QuerySet[Individual]) -> None:
@@ -32,25 +25,18 @@ def notify_individuals_deleted(individuals: QuerySet[Individual]) -> None:
 
     Pass an `all_objects` queryset if soft-deleted individuals are being deleted too.
     """
-    _notify(DELETE, individuals)
+    _store_and_push(HdeIndividualChange.DELETE, individuals)
 
 
-def _notify(operation: str, individuals: QuerySet[Individual]) -> None:
-    cw_ids_by_program: dict[tuple[str, str], list[str]] = defaultdict(list)
+def _store_and_push(operation: str, individuals: QuerySet[Individual]) -> None:
     known_to_hde = individuals.filter(rdi_merge_status=Individual.MERGED, country_workspace_id__isnull=False).exclude(
         country_workspace_id=""
     )
-    for business_area, program_code, cw_id in known_to_hde.values_list(
-        "business_area__slug", "program__code", "country_workspace_id"
-    ):
-        cw_ids_by_program[business_area, program_code].append(cast("str", cw_id))
-
-    # HDE takes one message per program.
-    for (business_area, program_code), cw_ids in cw_ids_by_program.items():
-        transaction.on_commit(partial(_publish, operation, business_area, program_code, cw_ids))
-
-
-def _publish(operation: str, business_area: str, program_code: str, cw_ids: list[str]) -> None:
-    logger.info(
-        "[HDE sync stub] %s %s/%s: %s individual(s) %s", operation, business_area, program_code, len(cw_ids), cw_ids
-    )
+    changes = [
+        HdeIndividualChange(program_id=program_id, country_workspace_id=cast("str", cw_id), operation=operation)
+        for program_id, cw_id in known_to_hde.values_list("program_id", "country_workspace_id")
+    ]
+    if not changes:
+        return
+    HdeIndividualChange.objects.bulk_create(changes, batch_size=1000)
+    push_hde_individual_changes_async_task()
