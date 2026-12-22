@@ -93,7 +93,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 8 | `targeting` | 66 | 0 | 🟡 in review |
 | 9a | `grievance`: `test_feedback.py`, `test_my_tasks.py`, `test_grievance_dashboard.py` | 68 | 0 | 🟡 in review |
 | 9b | `grievance`: `conftest.py` and the ticket files | 63 | 1 | 🟡 in review |
-| 10 | shared helpers (`assert_labels`, `label`, `open_from_menu`) → `extras/test_utils` | | | ⬜ |
+| 10 | shared helpers (`assert_labels`, `label`, `open_from_menu`) → `extras/test_utils` | | | 🟡 in review |
 
 ## Notes per module
 
@@ -112,7 +112,7 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
     plans render an extra `tbody` row, so the value is matched within the table.
 
 ### PR 2: `people` + `programme_population` (done)
-- Detail pages are checked with `assert_labels(browser, {"Label": "value"})` from `programme_population/conftest.py`:
+- Detail pages are checked with `browser.assert_labels({"Label": "value"})` (on `HopeTestBrowser` since PR 10):
   the dict holds label names (data), and the helper builds `div[data-cy="label-<name>"]` and asserts each value exactly.
   Use it instead of `{selector: text}` dicts in the remaining modules.
 - Table headers: some lists render `thead tr` text joined with spaces, others with newlines (households). Run the test
@@ -286,8 +286,15 @@ is split in two: 9a (feedback, My Tasks, dashboard: 68) and 9b (`conftest.py` an
   the ticket while the operator is deciding is the scenario, so it can't move into a fixture.
 - `browser = login` alias removed.
 
-### PR 10: shared helpers
-- Raised in review of PR #6655. `assert_labels`, `label` and `open_from_menu` live in
-  `programme_population/conftest.py` and are imported by `people`, `program_details`, `payment_module` and
-  `payment_verification`. `docs/guide-dev/testing.md` says utils belong in `extras/test_utils`: move them to
-  `HopeTestBrowser` / `extras/test_utils/selenium.py`.
+### PR 10: shared helpers (done)
+- Raised in review of PR #6655. `assert_labels`, `label` and `open_from_menu` lived in
+  `programme_population/conftest.py` and were imported by `people`, `program_details`, `payment_module`,
+  `payment_verification`, `targeting` and `grievance`. `docs/guide-dev/testing.md` says utils belong in
+  `extras/test_utils`, so they moved to `extras/test_utils/selenium.py`: `browser.assert_labels({...})` and
+  `browser.open_from_menu(program, *path)` are `HopeTestBrowser` methods, and `label(name)` is a module-level selector
+  builder next to `ui_date`.
+- `grievance/test_ticket_details.py` had its own copy of `assert_labels`; it is gone.
+- A pure move: no test checks anything different.
+- Kept in `programme_population/conftest.py`: the PDU helpers (`open_pdu_tab`, `upload_xlsx`, `prepare_xlsx_file`,
+  `update_cell`, `rounds_data`, `create_pdu_attribute`) that `people` also imports. They drive the periodic data update
+  screens, which both modules have, and aren't generic browser helpers.

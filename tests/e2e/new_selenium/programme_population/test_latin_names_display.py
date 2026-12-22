@@ -1,8 +1,7 @@
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import label
 from extras.test_utils.factories import HouseholdFactory
-from extras.test_utils.selenium import HopeTestBrowser
+from extras.test_utils.selenium import HopeTestBrowser, label
 from hope.models import BusinessArea, Household, Program
 
 pytestmark = pytest.mark.django_db()

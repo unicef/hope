@@ -4,7 +4,6 @@ import datetime as dt
 from dateutil.relativedelta import relativedelta
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.factories import (
     CurrencyFactory,
     DataCollectingTypeFactory,
@@ -171,7 +170,7 @@ def test_save_exclusion_updates_payment_list_summary(
     household = excluded_household(payment_list)
     login.open(payment_list_url(payment_list))
     login.assert_exact_text("LOCKED", 'div[data-cy="status-container"]')
-    assert_labels(login, before)
+    login.assert_labels(before)
 
     login.wait_for_element_clickable('button[data-cy="button-create-exclusions"]').click()
     login.type('textarea[data-cy="input-exclusionReason"]', "Reason e2e Test")
@@ -179,7 +178,7 @@ def test_save_exclusion_updates_payment_list_summary(
     login.wait_for_element_clickable('button[data-cy="button-apply-exclusions"]').click()
     login.wait_for_element_clickable('button[data-cy="button-save-exclusions"]').click()
 
-    assert_labels(login, after)
+    login.assert_labels(after)
     payment_list.refresh_from_db()
     assert payment_list.exclusion_reason == "Reason e2e Test"
     assert list(payment_list.payment_items.filter(excluded=True).values_list("household", flat=True)) == [household.pk]

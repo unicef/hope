@@ -3,7 +3,6 @@ from django.utils import timezone
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser, ui_date
 from hope.apps.account.permissions import Permissions
 from hope.models import BusinessArea, PaymentPlanPurpose, Program, User
@@ -50,8 +49,7 @@ def test_create_programme_mandatory_fields_only(
 
         browser.assert_exact_text("Test Programme", 'h5[data-cy="page-header-title"]')
         browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
-        assert_labels(
-            browser,
+        browser.assert_labels(
             {
                 "START DATE": "1 May 2023",
                 "END DATE": "12 Dec 2033",
@@ -110,8 +108,7 @@ def test_create_programme_all_fields(
 
     browser.assert_exact_text("Full Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
-    assert_labels(
-        browser,
+    browser.assert_labels(
         {
             "START DATE": "1 Jan 2022",
             "END DATE": "1 Feb 2035",
@@ -201,8 +198,7 @@ def test_create_programme_time_series_fields(
 
     browser.assert_exact_text("TSF Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
-    assert_labels(
-        browser,
+    browser.assert_labels(
         {
             "START DATE": "1 May 2023",
             "END DATE": "12 Dec 2033",
@@ -371,8 +367,7 @@ def test_create_programme_keeps_values_when_going_back(
 
     browser.assert_exact_text("New Programme", 'h5[data-cy="page-header-title"]')
     browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
-    assert_labels(
-        browser,
+    browser.assert_labels(
         {
             "START DATE": "1 Jan 2022",
             "END DATE": "1 Feb 2032",
@@ -407,4 +402,4 @@ def test_create_programme_dates_chosen_in_calendar(browser: HopeTestBrowser, pur
     browser.click('button[data-cy="button-save"]')
 
     browser.wait_for_text("Test Programme", 'h5[data-cy="page-header-title"]')
-    assert_labels(browser, {"START DATE": ui_date(start_date), "END DATE": ui_date(end_date)})
+    browser.assert_labels({"START DATE": ui_date(start_date), "END DATE": ui_date(end_date)})

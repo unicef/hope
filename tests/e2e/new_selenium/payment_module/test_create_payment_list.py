@@ -1,6 +1,5 @@
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser, ui_date
 from hope.models import PaymentList, PaymentPlan, Program, Rule
 
@@ -34,7 +33,7 @@ def test_new_payment_list_form_shows_fields(login: HopeTestBrowser, payment_list
     # MUI renders the required-field asterisk after a thin space (U+2009).
     login.assert_exact_text("Target Population *", 'div[data-cy="input-target-population"] label')
     # Currency and dispersion dates belong to the payment plan; the form only displays them.
-    assert_labels(login, {"Dispersion Start Date": "-", "Dispersion End Date": "-", "Currency": "-"})
+    login.assert_labels({"Dispersion Start Date": "-", "Dispersion End Date": "-", "Currency": "-"})
 
 
 def test_saving_empty_payment_list_form_shows_required_errors(
@@ -59,8 +58,7 @@ def test_create_payment_list_and_take_its_payment_plan_to_accepted(
 
     login.click('div[data-cy="input-target-population"]')
     login.select_listbox_element(TARGET_POPULATION_NAME)
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Dispersion Start Date": payment_plan.dispersion_start_date.isoformat(),
             "Dispersion End Date": payment_plan.dispersion_end_date.isoformat(),
@@ -70,8 +68,7 @@ def test_create_payment_list_and_take_its_payment_plan_to_accepted(
     login.click('button[data-cy="button-save-payment-list"]')
 
     login.assert_exact_text("OPEN", 'div[data-cy="status-container"]')
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Currency": "AFN",
             "Dispersion Start Date": ui_date(payment_plan.dispersion_start_date),

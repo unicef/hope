@@ -134,21 +134,11 @@ def individuals_url(program: Program) -> str:
     return f"/{program.business_area.slug}/programs/{program.code}/population/individuals"
 
 
-def open_from_menu(browser: HopeTestBrowser, program: Program, *path: str) -> None:
-    """Open the programme and follow the side menu: the last item of `path` is a link, the others are sections."""
-    *sections, link = path
-    browser.open(f"/{program.business_area.slug}/programs/{program.code}/details/{program.code}")
-    browser.assert_exact_text(program.name, 'h5[data-cy="page-header-title"]')
-    for section in sections:
-        browser.open_nav_section(section)
-    browser.click(f'a[data-cy="nav-{link}"]')
-
-
 def open_pdu_tab(
     browser: HopeTestBrowser, program: Program, subtab: str, menu: tuple[str, ...] = INDIVIDUALS_MENU
 ) -> None:
     """Open the periodic data updates tab of the `menu` page on `subtab` (offline-templates, offline-edits, ...)."""
-    open_from_menu(browser, program, *menu)
+    browser.open_from_menu(program, *menu)
     browser.click('button[data-cy="tab-periodic-data-updates"]')
     browser.click(f'button[data-cy="pdu-{subtab}"]')
     browser.wait_for_element_visible(f'button[data-cy="pdu-{subtab}"][aria-selected="true"]')
@@ -167,14 +157,3 @@ def upload_xlsx(
     browser.assert_exact_text("IMPORT", 'button[data-cy="button-import-submit"]')
     browser.choose_file('input[data-cy="file-input"]', str(path))
     browser.click('button[data-cy="button-import-submit"]')
-
-
-def label(name: str) -> str:
-    """The value element of a `LabelizedField` (it holds the value only, not the label)."""
-    return f'div[data-cy="label-{name}"]'
-
-
-def assert_labels(browser: HopeTestBrowser, expected: dict[str, str]) -> None:
-    """Assert each labelled field named in `expected` shows exactly its value."""
-    for name, value in expected.items():
-        browser.assert_exact_text(value, label(name))

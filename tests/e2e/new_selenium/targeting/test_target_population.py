@@ -1,7 +1,6 @@
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
 from hope.models import (
@@ -86,8 +85,7 @@ def test_tp_details_shows_summary(
         browser.assert_exact_text("OPEN", 'div[data-cy="target-population-status"]')
         browser.assert_exact_text("CREATED BY\nAnna Creator", 'div[data-cy="labelized-field-container-created-by"]')
         browser.assert_exact_text(f"PROGRAMME\n{program.name}", 'div[data-cy="labelized-field-container-program-name"]')
-        assert_labels(
-            browser,
+        browser.assert_labels(
             {
                 "Status": "OPEN",
                 "Female Children": "3",
@@ -142,7 +140,7 @@ def test_tp_details_shows_group_and_purpose(
         browser.login(username="noperm_user")
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/{targeting_tp.id}")
         browser.wait_for_text(targeting_tp.name, 'h5[data-cy="page-header-title"]')
-        assert_labels(browser, {"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME})
+        browser.assert_labels({"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME})
 
 
 def test_create_tp_with_group_and_purpose(
@@ -190,7 +188,7 @@ def test_create_tp_with_group_and_purpose(
 
         browser.wait_for_element_clickable('[data-cy="button-target-population-create"]').click()
         browser.assert_exact_text("E2E Create TP", 'h5[data-cy="page-header-title"]', timeout=20)
-        assert_labels(browser, {"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME})
+        browser.assert_labels({"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME})
 
 
 def test_create_tp_dropdowns_show_only_relevant_options(
@@ -269,7 +267,7 @@ def test_edit_tp_shows_group_and_purpose(
 
         # Wait for edit form to disappear (navigate to detail page on success)
         browser.wait_for_element_absent('[data-cy="edit-target-population-form"]', timeout=20)
-        assert_labels(browser, {"Payment Plan": "Edited Group", "Purposes": PURPOSE_NAME})
+        browser.assert_labels({"Payment Plan": "Edited Group", "Purposes": PURPOSE_NAME})
 
 
 def test_duplicate_tp_with_group_and_purpose(
@@ -307,8 +305,8 @@ def test_duplicate_tp_with_group_and_purpose(
         browser.wait_for_element_clickable('[role="dialog"] [data-cy="button-target-population-duplicate"]').click()
 
         browser.assert_exact_text("E2E Duplicate TP", 'h5[data-cy="page-header-title"]')
-        assert_labels(
-            browser, {"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME, "Status": "OPEN", "Programme": program.name}
+        browser.assert_labels(
+            {"Payment Plan": GROUP_NAME, "Purposes": PURPOSE_NAME, "Status": "OPEN", "Programme": program.name}
         )
         # The copy re-runs the same criteria, so it targets what the original does.
         browser.wait_for_exact_text(

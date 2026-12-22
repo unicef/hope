@@ -3,7 +3,6 @@ from datetime import date, timedelta
 import pytest
 
 from e2e.new_selenium.payment_verification.conftest import PROGRAM_NAME
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser, ui_date
 from hope.models import PaymentVerification
 
@@ -64,8 +63,7 @@ def test_verification_details_shows_payment_list_and_verification_plan(
     login.assert_exact_text("EDIT", 'button[data-cy="button-edit-plan"]')
     login.assert_exact_text("ACTIVATE", 'button[data-cy="button-activate-plan"]')
     login.assert_exact_text("PENDING", 'div[data-cy="verification-plan-status"]')
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "PROGRAMME NAME": PROGRAM_NAME,
             "PAYMENT RECORDS": "1",
