@@ -100,18 +100,25 @@ def biometric_persisted_findings() -> list[dict]:
 
 @pytest.fixture
 def biographic_findings() -> list[dict]:
+    # Deduplication Engine's flat, directional shape.
     return [
         {
-            "first": {"reference_pk": "CW-001"},
-            "second": {"reference_pk": "CW-002"},
+            "reference_pk": "CW-001",
+            "matched_reference_pk": "CW-002",
+            "scope": "batch",
             "score": 12.5,
             "proximity_to_score": 2.5,
+            "matched_full_name": "Maria Gonzalez",
+            "matched_birth_date": None,
         },
         {
-            "first": {"reference_pk": "CW-003"},
-            "second": {"reference_pk": "CW-004"},
+            "reference_pk": "CW-003",
+            "matched_reference_pk": "CW-004",
+            "scope": "population",
             "score": 8.0,
             "proximity_to_score": -2.0,
+            "matched_full_name": "Ahmed Hassan",
+            "matched_birth_date": "1990-01-01",
         },
     ]
 
@@ -142,14 +149,7 @@ def biometric_finding_with_both_reference_pks_empty() -> list[dict]:
 
 @pytest.fixture
 def biographic_finding_with_both_reference_pks_empty() -> list[dict]:
-    return [
-        {
-            "first": {"reference_pk": None},
-            "second": {"reference_pk": ""},
-            "score": 12.5,
-            "proximity_to_score": 2.5,
-        }
-    ]
+    return [{"reference_pk": None, "matched_reference_pk": "", "score": 12.5, "proximity_to_score": 2.5}]
 
 
 @pytest.fixture
@@ -166,14 +166,7 @@ def biometric_finding_with_empty_second_reference_pk() -> list[dict]:
 
 @pytest.fixture
 def biographic_finding_with_empty_second_reference_pk() -> list[dict]:
-    return [
-        {
-            "first": {"reference_pk": "CW-001"},
-            "second": {"reference_pk": ""},
-            "score": 12.5,
-            "proximity_to_score": 2.5,
-        }
-    ]
+    return [{"reference_pk": "CW-001", "matched_reference_pk": "", "score": 12.5, "proximity_to_score": 2.5}]
 
 
 @pytest.fixture
@@ -366,12 +359,12 @@ def test_biometric_parse_findings_normalises_empty_reference_pk_to_none(
     assert pairs == [BiometricHDEFinding(score=0.5, status_code="200", first="CW-001", second=None)]
 
 
-def test_biographic_parse_findings_normalises_empty_reference_pk_to_none(
+def test_biographic_parse_findings_drops_finding_without_a_match(
     biographic_finding_with_empty_second_reference_pk: list[dict],
 ) -> None:
-    pairs = BiographicDeduplicationEngineService().parse_findings(biographic_finding_with_empty_second_reference_pk)
-
-    assert pairs == [BiographicHDEFinding(score=12.5, first="CW-001", second=None, proximity_to_score=2.5)]
+    assert (
+        BiographicDeduplicationEngineService().parse_findings(biographic_finding_with_empty_second_reference_pk) == []
+    )
 
 
 @pytest.mark.parametrize("service_class", [BiometricDeduplicationEngineService, BiographicDeduplicationEngineService])
