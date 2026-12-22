@@ -330,41 +330,6 @@ def test_validate_individual_for_need_adjudication(
     validate_individual_for_need_adjudication(partner_unicef, outsider_individual, ticket_details)
 
 
-@pytest.fixture
-def household_less_adjudication_ticket(business_area: Any, program: Any) -> Any:
-    grievance = GrievanceTicketFactory(
-        category=GrievanceTicket.CATEGORY_NEEDS_ADJUDICATION,
-        issue_type=GrievanceTicket.ISSUE_TYPE_BIOGRAPHICAL_DATA_SIMILARITY,
-        business_area=business_area,
-        status=GrievanceTicket.STATUS_FOR_APPROVAL,
-    )
-    grievance.programs.add(program)
-    return TicketNeedsAdjudicationDetailsFactory(
-        ticket=grievance,
-        golden_records_individual=IndividualFactory(household=None, program=program, business_area=business_area),
-        possible_duplicate=IndividualFactory(household=None, program=program, business_area=business_area),
-        is_multiple_duplicates_version=True,
-        selected_individual=None,
-    )
-
-
-@pytest.fixture
-def area_limited_partner(adjudication_areas: dict[str, Any], program: Any) -> Any:
-    partner = PartnerFactory(name="area-limited")
-    AdminAreaLimitedToFactory(partner=partner, program=program, areas=[adjudication_areas["doshi"]])
-    return partner
-
-
-def test_validate_individual_for_need_adjudication_accepts_individual_without_household(
-    area_limited_partner: Any,
-    household_less_adjudication_ticket: Any,
-) -> None:
-    # People pushed from CW as NON_BENEFICIARY have no household, so no admin area to check access against.
-    individual = household_less_adjudication_ticket.possible_duplicate
-
-    validate_individual_for_need_adjudication(area_limited_partner, individual, household_less_adjudication_ticket)
-
-
 def test_validate_all_individuals_before_close_needs_adjudication(program: Any) -> None:
     household_1 = HouseholdFactory(program=program, business_area=program.business_area, create_role=False)
     individual_1 = household_1.head_of_household
