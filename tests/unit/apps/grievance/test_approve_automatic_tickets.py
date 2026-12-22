@@ -21,6 +21,7 @@ from extras.test_utils.factories import (
 )
 from hope.apps.account.permissions import Permissions
 from hope.apps.grievance.models import GrievanceTicket
+from hope.apps.household.const import NON_BENEFICIARY
 from hope.models import Area, BusinessArea, Program, User
 
 pytestmark = pytest.mark.django_db
@@ -423,3 +424,78 @@ def test_approve_needs_adjudication_new_input_fields(
     grievance_ticket.refresh_from_db()
     assert grievance_ticket.ticket_details.selected_distinct.count() == 0
     assert grievance_ticket.ticket_details.selected_individuals.count() == 1
+
+
+@pytest.fixture
+def external_collectors_ticket(business_area: BusinessArea, program_one: Program) -> GrievanceTicket:
+    # External collectors are imported as NON_BENEFICIARY and have no household.
+    collector = IndividualFactory(
+        household=None, relationship=NON_BENEFICIARY, business_area=business_area, program=program_one
+    )
+    duplicated_collector = IndividualFactory(
+        household=None, relationship=NON_BENEFICIARY, business_area=business_area, program=program_one
+    )
+    ticket = GrievanceTicketFactory(
+        category=GrievanceTicket.CATEGORY_NEEDS_ADJUDICATION,
+        issue_type=GrievanceTicket.ISSUE_TYPE_BIOGRAPHICAL_DATA_SIMILARITY,
+        admin2=None,
+        business_area=business_area,
+        status=GrievanceTicket.STATUS_FOR_APPROVAL,
+    )
+    ticket.programs.set([program_one])
+    ticket_details = TicketNeedsAdjudicationDetailsFactory(
+        ticket=ticket,
+        golden_records_individual=collector,
+        possible_duplicate=None,
+        is_multiple_duplicates_version=True,
+        selected_individual=None,
+    )
+    ticket_details.possible_duplicates.add(duplicated_collector)
+    return ticket
+
+
+@pytest.mark.parametrize(
+    ("request_field", "response_field"),
+    [
+        ("duplicate_individual_ids", "selected_duplicates"),
+        ("distinct_individual_ids", "selected_distinct"),
+    ],
+)
+def test_approve_needs_adjudication_individual_without_household_is_marked_by_area_limited_partner(
+    authenticated_client: Any,
+    user: User,
+    business_area: BusinessArea,
+    program_one: Program,
+    admin_area_1: Area,
+    external_collectors_ticket: GrievanceTicket,
+    create_user_role_with_permissions: Callable,
+    request_field: str,
+    response_field: str,
+) -> None:
+    create_user_role_with_permissions(
+        user,
+        [Permissions.GRIEVANCES_APPROVE_FLAG_AND_DEDUPE],
+        business_area,
+        program_one,
+        areas=[admin_area_1],
+    )
+    duplicated_collector = external_collectors_ticket.ticket_details.possible_duplicates.get()
+
+    response = authenticated_client.post(
+        reverse(
+            "api:grievance-tickets:grievance-tickets-global-approve-needs-adjudication",
+            kwargs={
+                "business_area_slug": business_area.slug,
+                "pk": str(external_collectors_ticket.id),
+            },
+        ),
+        {
+            request_field: [str(duplicated_collector.id)],
+            "version": external_collectors_ticket.version,
+        },
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED
+    selected = response.json()["ticket_details"][response_field]
+    assert [individual["id"] for individual in selected] == [str(duplicated_collector.id)]
