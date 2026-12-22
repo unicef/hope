@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 
+from django.db import transaction
 from django.utils import timezone
 import pytest
 
@@ -9,7 +10,7 @@ from hope.apps.registration_data.services.hde_individual_sync import (
     notify_individuals_deleted,
     notify_individuals_updated,
 )
-from hope.models import HdeIndividualChange, Individual, Program
+from hope.models import AsyncRetryJob, HdeIndividualChange, Individual, Program
 
 pytestmark = pytest.mark.django_db
 
@@ -86,6 +87,31 @@ def test_notify_individuals_updated_pushes_changes_after_commit(
         notify_individuals_updated(Individual.objects.filter(id=individual.id))
 
     assert "[HDE sync stub] afghanistan/abc1: 1 change(s) {'cw-1': 'upsert'}" in caplog.messages
+    assert not HdeIndividualChange.objects.exists()
+
+
+def test_notify_called_repeatedly_in_one_transaction_queues_one_push(
+    individual: Individual, individual_in_other_program: Individual, django_capture_on_commit_callbacks: Any
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        notify_individuals_updated(Individual.objects.filter(id=individual.id))
+        notify_individuals_updated(Individual.objects.filter(id=individual_in_other_program.id))
+        notify_individuals_deleted(Individual.objects.filter(id=individual.id))
+
+    assert AsyncRetryJob.objects.filter(job_name="push_hde_individual_changes_async_task").count() == 1
+    assert not HdeIndividualChange.objects.exists()
+
+
+def test_notify_after_rolled_back_savepoint_still_queues_push(
+    individual: Individual, individual_in_other_program: Individual, django_capture_on_commit_callbacks: Any
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        with transaction.atomic():
+            notify_individuals_updated(Individual.objects.filter(id=individual.id))
+            transaction.set_rollback(True)
+        notify_individuals_updated(Individual.objects.filter(id=individual_in_other_program.id))
+
+    assert AsyncRetryJob.objects.filter(job_name="push_hde_individual_changes_async_task").count() == 1
     assert not HdeIndividualChange.objects.exists()
 
 

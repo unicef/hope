@@ -6,6 +6,7 @@ Changes are stored in an outbox (`HdeIndividualChange`) in the caller's transact
 
 from typing import cast
 
+from django.db import connection, transaction
 from django.db.models import QuerySet
 
 from hope.apps.registration_data.celery_tasks import push_hde_individual_changes_async_task
@@ -17,7 +18,7 @@ def notify_individuals_updated(individuals: QuerySet[Individual]) -> None:
 
     Soft-deleted individuals are skipped: an update would bring a deleted person back in HDE.
     """
-    _store_and_push(HdeIndividualChange.UPSERT, individuals.filter(is_removed=False))
+    _store(HdeIndividualChange.UPSERT, individuals.filter(is_removed=False))
 
 
 def notify_individuals_deleted(individuals: QuerySet[Individual]) -> None:
@@ -25,10 +26,10 @@ def notify_individuals_deleted(individuals: QuerySet[Individual]) -> None:
 
     Pass an `all_objects` queryset if soft-deleted individuals are being deleted too.
     """
-    _store_and_push(HdeIndividualChange.DELETE, individuals)
+    _store(HdeIndividualChange.DELETE, individuals)
 
 
-def _store_and_push(operation: str, individuals: QuerySet[Individual]) -> None:
+def _store(operation: str, individuals: QuerySet[Individual]) -> None:
     known_to_hde = individuals.filter(rdi_merge_status=Individual.MERGED, country_workspace_id__isnull=False).exclude(
         country_workspace_id=""
     )
@@ -39,4 +40,14 @@ def _store_and_push(operation: str, individuals: QuerySet[Individual]) -> None:
     if not changes:
         return
     HdeIndividualChange.objects.bulk_create(changes, batch_size=1000)
-    push_hde_individual_changes_async_task()
+    _push_after_commit()
+
+
+def _push_after_commit() -> None:
+    """Queue one push per transaction, however many times changes were stored in it."""
+    # Django drops callbacks of rolled back savepoints from this list, so a push found here will really run.
+    already_scheduled = any(
+        callback[1] is push_hde_individual_changes_async_task for callback in connection.run_on_commit
+    )
+    if not already_scheduled:
+        transaction.on_commit(push_hde_individual_changes_async_task)
