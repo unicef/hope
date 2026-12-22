@@ -3,6 +3,7 @@
 import datetime as dt
 from typing import Any, Callable
 
+from freezegun import freeze_time
 import pytest
 from rest_framework import status
 from rest_framework.reverse import reverse
@@ -301,3 +302,26 @@ def test_finish_program_with_reconciled_payment_lists(
 
     program.refresh_from_db()
     assert program.status == Program.FINISHED
+
+
+@freeze_time("2026-12-18 10:00:00")
+def test_finish_program_sets_finished_at(
+    authenticated_client: Any,
+    user: User,
+    afghanistan: BusinessArea,
+    program: Program,
+    finish_url: str,
+    create_user_role_with_permissions: Callable,
+) -> None:
+    create_user_role_with_permissions(
+        user,
+        [Permissions.PROGRAMME_FINISH],
+        afghanistan,
+        whole_business_area_access=True,
+    )
+
+    response = authenticated_client.post(finish_url)
+
+    assert response.status_code == status.HTTP_200_OK
+    program.refresh_from_db()
+    assert program.finished_at == dt.datetime(2026, 12, 18, 10, 0, tzinfo=dt.UTC)

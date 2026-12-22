@@ -14,6 +14,7 @@ from django.db import models
 from django.db.models import Q, QuerySet, Value
 from django.db.models.constraints import UniqueConstraint
 from django.db.models.functions import Concat
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from model_utils.models import SoftDeletableModel
 from strategy_field.fields import StrategyField
@@ -245,6 +246,9 @@ class Program(
     is_visible = models.BooleanField(default=True, help_text="Program is visible in UI [sys]")
     household_count = models.PositiveIntegerField(default=0, help_text="Program household count [sys]")
     individual_count = models.PositiveIntegerField(default=0, help_text="Program individual count [sys]")
+    finished_at = models.DateTimeField(
+        null=True, blank=True, help_text="When the program was last finished; empty unless finished [sys]"
+    )
 
     sanction_lists = models.ManyToManyField(
         SanctionList,
@@ -325,6 +329,10 @@ class Program(
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         self.clean()
+        if self.status != Program.FINISHED:
+            self.finished_at = None
+        elif self.finished_at is None:
+            self.finished_at = timezone.now()
         if not self.code:
             self.code = self.generate_code()
         if self.data_collecting_type_id is None and self.data_collecting_type:

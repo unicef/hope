@@ -73,6 +73,14 @@ UNICEF’s efforts to advance its commitment to Accountability to Affected Popul
 1. Once the ticket is closed the status of the ticket will change from for approval to for closed.
     ![Image](_screenshots/grievance/g_48.png)
 
+## Automatic closure after a Programme is finished
+
+Once a week HOPE closes every ticket that is still open six months after its Programme was finished. A ticket linked to
+several Programmes is closed only when all of them were finished more than six months ago. Only the status changes:
+requested data changes, payment verifications, adjudications and sanction list flags are not applied or resolved. Each
+ticket gets the note "Closed automatically: the programme was finished more than 6 months ago." and an entry in its
+activity log. Reactivating a Programme does not reopen its tickets.
+
 ## The Grievance Dashboard
 
 The grievance dashboard displays a summary of grievance tickets within the Programme. It includes a table with the total
