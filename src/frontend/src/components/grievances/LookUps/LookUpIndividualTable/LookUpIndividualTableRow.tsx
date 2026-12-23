@@ -45,10 +45,7 @@ export function LookUpIndividualTableRow({
           slotProps={{ input: { 'aria-label': individual.id } }}
         />
       </TableCell>
-      <TableCell
-        align="left"
-        data-cy={`individual-id-${individual.unicefId}`}
-      >
+      <TableCell align="left" data-cy={`individual-id-${individual.unicefId}`}>
         {!isAllPrograms ? (
           <BlackLink to={`/${baseUrl}/population/individuals/${individual.id}`}>
             {individual.unicefId}
@@ -57,7 +54,9 @@ export function LookUpIndividualTableRow({
           <span>{individual.unicefId || '-'}</span>
         )}
       </TableCell>
-      <TableCell align="left">{displayNameWithLatin(individual, 'fullName')}</TableCell>
+      <TableCell align="left">
+        {displayNameWithLatin(individual, 'fullName')}
+      </TableCell>
       {!isSocialDctType && (
         <TableCell align="left">
           {individual.household ? individual.household.unicefId : '-'}
