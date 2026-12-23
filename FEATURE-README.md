@@ -76,4 +76,85 @@ In HOPE we put logic into services. Since biographic deduplication for country w
    I could use none of them, because we had PAIRS from HDE and have to create GROUPED tickets.
 2. `src/hope/apps/registration_data/services/deduplication_engine.py` - storing deduplication statistics in both RDI and Individual attributes.
 3. `src/hope/apps/registration_data/tasks/rdi_merge.py` - wire logic in merge.
-4.
+
+## Branch `individual-updates-deletes-to-hde`
+
+### Summary
+
+In order to make HDE generating biographic deduplication results it needs to be synced when individuals are changed / deleted in HOPE. This will be done through Rabbit MQ
+
+## Inventory of places where individuals got changed and deleted
+
+Below are all the places where individuals got updated or deleted. **This is first important reviewing point: look for missing spots where HDE must be updated about individual updates**.
+
+### DELETES
+
+| ID | Code | HDE to be notified? | Comment | Test |
+|---|---|---|---|---|
+| D1 | `apps/grievance/services/data_change/individual_delete_service.py:47` → `Individual.withdraw()` | NO | HDE keeps withdrawn records; HOPE filters them per `deduplication_ignore_withdraw` | — |
+| D2 | `apps/grievance/services/data_change/household_delete_service.py:49` → `HouseholdBulkWithdrawService.withdraw` | NO | Withdraw, same as D1. | — |
+| D3 | `admin/household.py:174` → `HouseholdBulkWithdrawService.withdraw` | NO | Withdraw, same as D1. | — |
+| D4 | `apps/household/celery_tasks.py:240` → `HouseholdBulkWithdrawService.withdraw` | NO | Withdraw, same as D1. | — |
+| D5 | `apps/grievance/services/needs_adjudication_ticket_services.py:485` → `mark_as_duplicate()` | NO | HDE keys on `country_workspace_id`, not `unicef_id`; legacy doesn't filter `duplicate=True` either. | — |
+| D6 | `apps/grievance/services/system_ticket_service.py:24` (sanction list confirmed match) | NO | No delete needed; legacy never filters on sanction flags. A role reassignment on this ticket does change relationships: covered by subtask 14 U7. | — |
+| D7 | `apps/program/collision_detectors.py:224` (`relationship` → `REMOVED_BY_COLLISION`), `:232` (`withdraw(notify=False)`) | NO | ~~**Yes**. `relationship` is in HDE `PAYLOAD_FIELDS`. The withdraw itself and the role deletion (`:227`, `IndividualRoleInHousehold`) need nothing.~~ Collisions never notify HDE (Decision taken by Nikkola on Daily). | — |
+| D8 | `apps/program/collision_detectors.py:157` `household_source.delete(soft=False)` | NO | Deletes only the incoming copy. Its CW ID now belongs to the kept individual, so a delete would remove a live person from HDE. The old CW ID stays orphaned in HDE | — |
+| D9 | `admin/individual.py`, Django default `delete_view` → `Individual.delete()` → `SoftDeletableMergeStatusModel.delete` (`models/utils.py:123`, `soft=True`) | NO | Soft delete. | — |
+| D9b | `admin/utils.py:189` "Delete selected" (root only) → `all_objects` qs `.delete()` | YES | Merged only. Hard delete. Override `IndividualAdmin.delete_queryset` (see below). | - |
+| D10 | `admin/household.py:605` → `Household.erase()` → `Individual.erase()` (`models/individual.py:840`) | YES | GDPR erase; HDE must not keep the person's PII. ~~Arch D14 table row needs fixing (No → Yes).~~  | - |
+| D11 | `api/endpoints/rdi/base.py:326` → `apps/registration_data/tasks/rdi_removal_async.py:67` → `remove_rdi_population(delete_rdi=True)` | NO | Reset refuses MERGED RDIs and the merge is atomic, so only PENDING individuals are deleted. Davit: HOPE informs HDE only for merged (approved) individuals. | — |
+| D12 | `apps/registration_data/api/views.py:147` `erase` → `remove_rdi_population(delete_rdi=False)` | NO | Erase is allowed only for IMPORT_ERROR / MERGE_ERROR / DEDUPLICATION_FAILED, and the merge is atomic (`apps/registration_data/tasks/rdi_merge.py:186`), so only pending individuals are deleted. | — |
+| D13 | `admin/registration_data.py:268` `_delete_merged_rdi` | YES | Collect via `Individual.all_objects` (the `rdi.delete()` cascade also removes soft-deleted individuals). | - |
+| D14 | `admin/registration_data.py:174` `_delete_rdi` | NO | Not enabled for MERGED / MERGING RDIs, so only pending individuals are deleted. | — |
+| D15 | `admin/household.py:634` `logical_delete` → `household.delete()` (soft) | NO | Soft delete of the household only; individuals untouched. See open question 1. | — |
+| D16 | `apps/core/management/commands/dedup_teardown.py:112` | NO | Dev/test tooling only. | — |
+
+**Notes**
+1. **D9, D15**: We don't notify HDE about soft deletes because a soft delete only hides the person: HOPE keeps the record and can restore it. Deleting them from HDE would mean need of re-creating them there on restore, which is not a part of the plan.
+2. **D1, D2, D3, D4**: We don't notify HDE about withdrawns, because withdrawn can be reverted (same as soft delete problem).
+
+### UPDATES
+
+**Attributes used by deduplication**
+
+HDE stores exactly these (`PAYLOAD_FIELDS`, `hope_dedup_engine/apps/biographic/schemas.py:15` on HDE branch `feature/324-biographic-dedup`). Only a change to one of them needs an HDE update. `withdrawn` and `location` are **not** stored in HDE.
+
+| Attribute | Source in HOPE | Role in dedup |
+|---|---|---|
+| `given_name` | `Individual.given_name` | scoring (fuzzy + phonetic, paired with family_name) |
+| `family_name` | `Individual.family_name` | scoring (fuzzy + phonetic, paired with given_name) |
+| `middle_name` | `Individual.middle_name` | scoring (boost 1) |
+| `full_name` | `Individual.full_name` | scoring fallback when given/family name is empty (boost 8); display |
+| `birth_date` | `Individual.birth_date` | scoring (boost 2); display (`dob`) |
+| `phone_no` | `Individual.phone_no` | scoring, exact (boost 2) |
+| `phone_no_alternative` | `Individual.phone_no_alternative` | scoring, exact (boost 2) |
+| `sex` | `Individual.sex` | scoring (boost 1) |
+| `relationship` | `Individual.relationship` | scoring (boost 1) |
+
+**Inventory**
+
+| ID | Code | HDE to be notified? | Comment | Test |
+|---|---|---|---|---|
+| U1 | Grievance "Individual Data Update" ticket closed: `apps/grievance/services/data_change/individual_data_update_service.py:367` (qs `.update()`, no signal) | YES | If any approved field is one of the attributes above AND the Individual has `country_workspace_id`, send an update. | - |
+| U2 | Django admin Individual change form: `admin/individual.py:200` `save_model` | YES | Change goes to `save_model` (check `form.changed_data` against the attributes). | - |
+| U3 | Admin XLSX individual update: `apps/household/services/individual_xlsx_update.py:92` `Individual.objects.bulk_update` (from `admin/xlsupdate.py`) | YES | Notification must be sent after the `bulk_update`, when the file's columns include any of the attributes. | - |
+| U4 | Universal Update Script: `apps/universal_update_script/universal_individual_update_service/universal_individual_update_service.py:436` `bulk_update` in `batch_update` | YES | Notification must be sent per batch, when `individual_fields_to_update` includes any of the attributes. | - |
+| U5 | RDI merge collision, existing member updated from incoming record: `apps/program/collision_detectors.py:352` → `_update_individual` → `_update_db_instance` (`:188`, qs `.update(**data)`) | NO | Collision detection is disabled for Country Workspace Business Areas (Nikkolas decision from Daily) | — |
+| U6 | RDI merge collision, removed member: `apps/program/collision_detectors.py:225` (`relationship` → `REMOVED_BY_COLLISION`) | NO | Collision detection is disabled for Country Workspace Business Areas (Nikkolas decision from Daily) | — |
+| U7 | Grievance role reassignment / new HoH: `apps/grievance/services/reassign_roles_services.py:155, 188, 237` (others → UNKNOWN, qs `.update()`) and `:207, :238` (new HoH → HEAD, `save()`) | YES | Relationship changes must be synced with HDE. | - |
+| U8 | Grievance "Add Individual", other members: `apps/grievance/services/data_change/add_individual_service.py:136` (relationship → UNKNOWN, qs `.update()`) | YES | Update needed. | - |
+| U9 | Household admin "GDPR remove": `admin/household.py:605` → `Household.erase()` → `Individual.erase()` (`models/individual.py:840`) | YES | Sent as a delete, not an update. Covered by D10. | - |
+| U10 | Individual admin changelist, adminactions "Mass update": registered site-wide at `urls.py:26` (`actions.add_to_site`); lib `adminactions/mass_update.py:344` (qs `.update()`), `:368` (`save()`). `IndividualAdmin` sets no `mass_update_fields` / `mass_update_exclude` | NO |  `django-adminactions` never notifies HDE (Decision taken by Nikkola on Daily) | — |
+| U11 | Individual admin changelist, adminactions "Bulk update" (CSV/XLS upload): same registration; lib `adminactions/bulk_update.py:324` | NO | Same as U10 | — |
+| U12 | Individual admin changelist, adminactions "Merge" and "Update by rows": same registration; lib `adminactions/api.py:139`, `adminactions/byrows_update.py:74` | NO | Same as U10 | — |
+
+## Rabbit MQ on U2 example
+
+![How an individual update in HOPE reaches HDE through RabbitMQ](./hope_rabbitmq_hde_update_flow.svg)
+
+- **Outbox:** Each change is stored as an `HdeIndividualChange` row in the same transaction as the edit. If the edit rolls back, nothing is sent. If RabbitMQ is down, the row waits, so no change is lost.
+- **Push:** After the commit, a Celery job publishes waiting rows and deletes them once RabbitMQ confirms. If it fails, it retries three times, a minute apart. A periodic job pushes anything left every 15 minutes.
+- **Message:** One message holds up to 1,000 changes from one programme. **An update always carries all nine biographic fields, because HDE clears any that are missing.** <- **this one to be checked** A delete carries only the CW ID and version.
+- **Version:** Every change gets a microsecond timestamp from Postgres as its version. HDE remembers the last version applied per person and ignores older ones, so late or repeated messages can't overwrite newer data.
+- **Shared CW ID:** A withdrawn and an active individual can share one CW ID. HDE then gets the active person's data, and a delete is skipped while another merged, non-removed individual still holds that ID.
+- **Configuration:** `DEDUPLICATION_ENGINE_BROKER_URL` points to HDE's RabbitMQ. If it isn't set, changes stay in the outbox and a warning is logged. HOPE never creates the exchange; HDE must have set it up first.

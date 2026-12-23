@@ -12,6 +12,7 @@ from extras.test_utils.factories import (
     CurrencyFactory,
     FacilityFactory,
     HouseholdFactory,
+    IndividualFactory,
     ProgramFactory,
 )
 from hope.apps.universal_update_script.universal_individual_update_service.universal_individual_update_service import (
@@ -38,6 +39,7 @@ from hope.models import (
     Facility,
     FinancialInstitution,
     FlexibleAttribute,
+    HdeIndividualChange,
     Household,
     Individual,
     Program,
@@ -1361,3 +1363,61 @@ def test_handle_update_rejects_an_individual_without_a_household(
 
     with pytest.raises(ValueError, match=f"Household not found for individual with unicef_id {individual.unicef_id}"):
         service.handle_update(ws, ["unicef_id"])
+
+
+@pytest.fixture
+def individuals_in_hde(program: Program) -> list[Individual]:
+    household = HouseholdFactory(business_area=program.business_area, program=program)
+    return [
+        IndividualFactory(
+            household=household,
+            business_area=program.business_area,
+            program=program,
+            registration_data_import=household.registration_data_import,
+            country_workspace_id=country_workspace_id,
+        )
+        for country_workspace_id in ("cw-1", "cw-2", "cw-3")
+    ]
+
+
+@pytest.fixture
+def update_of_individuals_in_hde(
+    request: pytest.FixtureRequest, program: Program, individuals_in_hde: list[Individual]
+) -> UniversalUpdate:
+    """Update setting one field, given as (name, value), for everyone in `individuals_in_hde`."""
+    field, value = request.param
+    universal_update = UniversalUpdate.objects.create(program=program, individual_fields=[field])
+    wb = openpyxl.Workbook()
+    wb.active.append(["unicef_id", field])
+    for individual in individuals_in_hde:
+        wb.active.append([individual.unicef_id, value])
+    output = BytesIO()
+    wb.save(output)
+    universal_update.update_file.save("update.xlsx", ContentFile(output.getvalue()))
+    return universal_update
+
+
+@override_config(IS_ELASTICSEARCH_ENABLED=True)
+@pytest.mark.parametrize("update_of_individuals_in_hde", [("given_name", "Renamed")], indirect=True)
+def test_update_biographic_field_stores_updates_for_hde_from_every_batch(
+    program: Program, individuals_in_hde: list[Individual], update_of_individuals_in_hde: UniversalUpdate
+) -> None:
+    UniversalIndividualUpdateService(update_of_individuals_in_hde, batch_size=2).execute()
+
+    assert Individual.objects.filter(program=program, given_name="Renamed").count() == 3
+    assert sorted(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (program.id, "cw-1", "upsert"),
+        (program.id, "cw-2", "upsert"),
+        (program.id, "cw-3", "upsert"),
+    ]
+
+
+@override_config(IS_ELASTICSEARCH_ENABLED=True)
+@pytest.mark.parametrize("update_of_individuals_in_hde", [("email", "new@example.com")], indirect=True)
+def test_update_non_biographic_field_stores_nothing_for_hde(
+    program: Program, individuals_in_hde: list[Individual], update_of_individuals_in_hde: UniversalUpdate
+) -> None:
+    UniversalIndividualUpdateService(update_of_individuals_in_hde).execute()
+
+    assert Individual.objects.filter(program=program, email="new@example.com").count() == 3
+    assert not HdeIndividualChange.objects.exists()

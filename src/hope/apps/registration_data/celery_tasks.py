@@ -17,7 +17,7 @@ from hope.apps.registration_data.tasks.rdi_program_population_create import (
     RdiProgramPopulationCreateTask,
 )
 from hope.apps.utils.sentry import set_sentry_business_area_tag
-from hope.models import AsyncRetryJob, Document, Program, RegistrationDataImport
+from hope.models import AsyncRetryJob, Document, PeriodicAsyncJob, Program, RegistrationDataImport
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
@@ -664,4 +664,31 @@ def rdi_dispatcher_task(program: Program) -> None:
         config={"program_id": str(program.id)},
         group_key="registration_data",
         description=f"Advance Country Workspace merge queue for program {program.id}",
+    )
+
+
+def push_hde_individual_changes_async_task_action(job: AsyncRetryJob | PeriodicAsyncJob) -> None:
+    from hope.apps.registration_data.tasks.push_hde_individual_changes import PushHdeIndividualChanges
+
+    PushHdeIndividualChanges().execute()
+
+
+def push_hde_individual_changes_async_task() -> None:
+    AsyncRetryJob.queue_task(
+        job_name=push_hde_individual_changes_async_task.__name__,
+        action="hope.apps.registration_data.celery_tasks.push_hde_individual_changes_async_task_action",
+        config={},
+        group_key="registration_data",
+        description="Push individual changes to the Deduplication Engine",
+    )
+
+
+@app.task()
+def periodic_push_hde_individual_changes_async_task() -> None:
+    """Send changes left in the outbox after a push gave up."""
+    PeriodicAsyncJob.queue_task(
+        job_name=periodic_push_hde_individual_changes_async_task.__name__,
+        action="hope.apps.registration_data.celery_tasks.push_hde_individual_changes_async_task_action",
+        group_key="registration_data",
+        description="Push individual changes left in the outbox to the Deduplication Engine",
     )

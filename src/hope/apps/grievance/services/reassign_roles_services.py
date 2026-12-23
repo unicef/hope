@@ -4,6 +4,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
@@ -13,6 +14,7 @@ from hope.apps.household.const import (
     ROLE_ALTERNATE,
     ROLE_PRIMARY,
 )
+from hope.apps.registration_data.services.hde_individual_sync import notify_individuals_updated
 from hope.apps.utils.exceptions import log_and_raise
 from hope.apps.utils.querysets import evaluate_qs
 from hope.models import Household, Individual, IndividualRoleInHousehold, log_create
@@ -153,6 +155,7 @@ def _proccesing_role_reassign_data(
                 user,
             )
             household.individuals.exclude(id=new_individual.id).update(relationship=RELATIONSHIP_UNKNOWN)
+            notify_individuals_updated(household.individuals.all())
             continue
 
         role_to_update, role_to_delete = _handle_collector_reassignment(
@@ -237,6 +240,8 @@ def _process_disable_role_reassignment(
             household.individuals.exclude(id=new_individual.id).update(relationship=RELATIONSHIP_UNKNOWN)
         new_individual.relationship = HEAD
         new_individual.save()
+        # The new head may belong to another household: nothing above refuses that.
+        notify_individuals_updated(Individual.objects.filter(Q(household=household) | Q(id=new_individual.id)))
         _program_arg = getattr(program_or_qs, "pk", None) if isinstance(program_or_qs, UUID) else program_or_qs
         log_create(
             Individual.ACTIVITY_LOG_MAPPING,

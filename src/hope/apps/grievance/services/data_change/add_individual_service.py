@@ -30,6 +30,7 @@ from hope.apps.household.const import (
 )
 from hope.apps.household.services.household_recalculate_data import recalculate_data
 from hope.apps.periodic_data_update.utils import populate_pdu_with_null_values
+from hope.apps.registration_data.services.hde_individual_sync import notify_individuals_updated
 from hope.apps.utils.querysets import evaluate_qs
 from hope.models import Document, Household, Individual, IndividualIdentity, log_create
 from hope.models.utils import MergeStatusModel
@@ -134,6 +135,7 @@ class AddIndividualService(DataChangeService):
                     household.individuals.exclude(id=individual.id).select_for_update().order_by("pk")
                 )
                 household_individuals.update(relationship=RELATIONSHIP_UNKNOWN)
+                notify_individuals_updated(household.individuals.exclude(id=individual.id))
                 household.save(update_fields=["head_of_household"])
 
             if not household.size:

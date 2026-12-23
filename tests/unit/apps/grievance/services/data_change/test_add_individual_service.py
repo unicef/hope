@@ -19,7 +19,7 @@ from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.grievance.services.data_change.add_individual_service import AddIndividualService
 from hope.apps.grievance.services.data_change.utils import handle_add_identity
 from hope.apps.household.const import HEAD, RELATIONSHIP_UNKNOWN, SINGLE
-from hope.models import Document, Individual, IndividualIdentity, Program, User
+from hope.models import Document, HdeIndividualChange, Individual, IndividualIdentity, Program, User
 
 pytestmark = [
     pytest.mark.usefixtures("mock_elasticsearch"),
@@ -338,3 +338,58 @@ def test_close_with_head_relationship_replaces_head_of_household(
     assert household.head_of_household == new_head
     previous_head.refresh_from_db()
     assert previous_head.relationship == RELATIONSHIP_UNKNOWN
+
+
+@pytest.fixture
+def add_head_to_household_in_hde(head_add_individual_context: dict[str, Any]) -> dict[str, Any]:
+    household = head_add_individual_context["household"]
+    household.head_of_household.country_workspace_id = "cw-head"
+    household.head_of_household.save(update_fields=["country_workspace_id"])
+    IndividualFactory(
+        household=household,
+        program=household.program,
+        business_area=household.business_area,
+        registration_data_import=household.registration_data_import,
+        country_workspace_id="cw-member",
+    )
+    return head_add_individual_context
+
+
+@pytest.fixture
+def add_member_to_household_in_hde(add_individual_context: dict[str, Any]) -> dict[str, Any]:
+    household = add_individual_context["household"]
+    household.head_of_household.country_workspace_id = "cw-head"
+    household.head_of_household.save(update_fields=["country_workspace_id"])
+    IndividualFactory(
+        household=household,
+        program=household.program,
+        business_area=household.business_area,
+        registration_data_import=household.registration_data_import,
+        country_workspace_id="cw-member",
+    )
+    return add_individual_context
+
+
+def test_close_with_new_head_stores_updates_for_hde_for_existing_members(
+    add_head_to_household_in_hde: dict[str, Any], user: User
+) -> None:
+    household = add_head_to_household_in_hde["household"]
+
+    AddIndividualService(add_head_to_household_in_hde["ticket"], {}).close(user)
+
+    assert household.individuals.filter(relationship=RELATIONSHIP_UNKNOWN).count() == 2
+    assert sorted(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (household.program_id, "cw-head", "upsert"),
+        (household.program_id, "cw-member", "upsert"),
+    ]
+
+
+def test_close_with_new_member_who_is_not_head_stores_nothing_for_hde(
+    add_member_to_household_in_hde: dict[str, Any], user: User
+) -> None:
+    household = add_member_to_household_in_hde["household"]
+
+    AddIndividualService(add_member_to_household_in_hde["ticket"], {}).close(user)
+
+    assert household.individuals.count() == 3
+    assert not HdeIndividualChange.objects.exists()

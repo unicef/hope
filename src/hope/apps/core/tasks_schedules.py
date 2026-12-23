@@ -103,6 +103,11 @@ TASKS_SCHEDULES = {
         "schedule": crontab(minute=0, hour=2),
         "options": periodic_queue_options(),
     },
+    "periodic_push_hde_individual_changes_async_task": {
+        "task": "hope.apps.registration_data.celery_tasks.periodic_push_hde_individual_changes_async_task",
+        "schedule": crontab(minute="*/15"),
+        "options": periodic_queue_options(),
+    },
     "interval_recalculate_population_fields_async_task": {
         "task": "hope.apps.household.celery_tasks.interval_recalculate_population_fields_async_task",
         "schedule": crontab(minute=0, hour=0),

@@ -16,8 +16,8 @@ from hope.apps.grievance.services.reassign_roles_services import (
     _validate_role_reassignment,
     reassign_roles_on_marking_as_duplicate_individual_service,
 )
-from hope.apps.household.const import RELATIONSHIP_UNKNOWN, ROLE_ALTERNATE, ROLE_PRIMARY
-from hope.models import Individual, IndividualRoleInHousehold
+from hope.apps.household.const import HEAD, RELATIONSHIP_UNKNOWN, ROLE_ALTERNATE, ROLE_PRIMARY
+from hope.models import HdeIndividualChange, Household, Individual, IndividualRoleInHousehold
 
 pytestmark = pytest.mark.django_db
 
@@ -478,3 +478,65 @@ def test_validate_role_reassignment_passes_when_all_conditions_met():
 
     # Should not raise
     _validate_role_reassignment(["loser-id"], ROLE_PRIMARY, new_individual, individual_which_loses_role)
+
+
+@pytest.fixture
+def household_in_hde(base_context: dict[str, Any]) -> Household:
+    for key, country_workspace_id in (
+        ("primary_collector_individual", "cw-old-head"),
+        ("alternate_collector_individual", "cw-other-member"),
+        ("no_role_individual", "cw-new-head"),
+    ):
+        base_context[key].country_workspace_id = country_workspace_id
+        base_context[key].save(update_fields=["country_workspace_id"])
+    return base_context["household"]
+
+
+def test_reassign_head_on_marking_as_duplicate_stores_updates_for_hde_for_whole_household(
+    base_context: dict[str, Any], household_in_hde: Household
+) -> None:
+    old_head = base_context["primary_collector_individual"]
+    new_head = base_context["no_role_individual"]
+    reassignment = {
+        "new_individual": str(new_head.id),
+        "household": str(household_in_hde.id),
+        "individual": str(old_head.id),
+    }
+    role_reassign_data = {
+        HEAD: {"role": HEAD, **reassignment},
+        ROLE_PRIMARY: {"role": ROLE_PRIMARY, **reassignment},
+    }
+
+    reassign_roles_on_marking_as_duplicate_individual_service(
+        role_reassign_data, base_context["user"], Individual.objects.filter(id=old_head.id)
+    )
+
+    new_head.refresh_from_db()
+    assert new_head.relationship == HEAD
+    assert sorted(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (household_in_hde.program_id, "cw-new-head", "upsert"),
+        (household_in_hde.program_id, "cw-old-head", "upsert"),
+        (household_in_hde.program_id, "cw-other-member", "upsert"),
+    ]
+
+
+def test_reassign_only_collector_on_marking_as_duplicate_stores_nothing_for_hde(
+    base_context: dict[str, Any], household_in_hde: Household
+) -> None:
+    old_collector = base_context["alternate_collector_individual"]
+    new_collector = base_context["no_role_individual"]
+    role_reassign_data = {
+        ROLE_ALTERNATE: {
+            "role": ROLE_ALTERNATE,
+            "new_individual": str(new_collector.id),
+            "household": str(household_in_hde.id),
+            "individual": str(old_collector.id),
+        }
+    }
+
+    reassign_roles_on_marking_as_duplicate_individual_service(
+        role_reassign_data, base_context["user"], Individual.objects.filter(id=old_collector.id)
+    )
+
+    assert household_in_hde.individuals_and_roles.get(role=ROLE_ALTERNATE).individual == new_collector
+    assert not HdeIndividualChange.objects.exists()

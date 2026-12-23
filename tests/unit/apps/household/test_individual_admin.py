@@ -1,5 +1,7 @@
 """Tests for IndividualAdmin configuration and button links."""
 
+from datetime import date
+
 from django.contrib.admin.sites import AdminSite
 from django.contrib.messages import get_messages
 from django.forms.models import modelform_factory
@@ -17,7 +19,7 @@ from extras.test_utils.factories import (
 )
 from hope.admin.individual import IndividualAdmin
 from hope.apps.household.services.household_recalculate_data import recalculate_data
-from hope.models import AsyncJob, Individual
+from hope.models import AsyncJob, HdeIndividualChange, Individual
 
 pytestmark = pytest.mark.django_db
 
@@ -146,3 +148,99 @@ def test_admin_editing_unrelated_field_skips_recalculation(household_with_member
         )
 
     assert not AsyncJob.objects.filter(job_name="adjust_program_size_async_task").exists()
+
+
+@pytest.fixture
+def individual_in_hde():
+    program = ProgramFactory()
+    return IndividualFactory(
+        household=None,
+        program=program,
+        business_area=program.business_area,
+        country_workspace_id="cw-1",
+        given_name="Jane",
+        birth_date=date(1990, 1, 1),
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("given_name", "Renamed", id="text-field"),
+        pytest.param("birth_date", "1991-02-03", id="birth-date"),
+    ],
+)
+def test_admin_editing_biographic_field_stores_update_for_hde(individual_in_hde, field, value):
+    form = modelform_factory(Individual, fields=[field])({field: value}, instance=individual_in_hde)
+    assert form.is_valid()
+
+    IndividualAdmin(Individual, AdminSite()).save_model(
+        RequestFactory().post("/"), form.save(commit=False), form, change=True
+    )
+
+    change = HdeIndividualChange.objects.get()
+    assert (change.program_id, change.country_workspace_id, change.operation) == (
+        individual_in_hde.program_id,
+        "cw-1",
+        "upsert",
+    )
+
+
+def test_admin_editing_non_biographic_field_stores_nothing_for_hde(individual_in_hde):
+    form = modelform_factory(Individual, fields=["withdrawn"])({"withdrawn": True}, instance=individual_in_hde)
+    assert form.is_valid()
+
+    IndividualAdmin(Individual, AdminSite()).save_model(
+        RequestFactory().post("/"), form.save(commit=False), form, change=True
+    )
+
+    individual_in_hde.refresh_from_db()
+    assert individual_in_hde.withdrawn is True
+    assert not HdeIndividualChange.objects.exists()
+
+
+@pytest.fixture
+def members_in_hde():
+    """Two members who may be deleted; HOPE refuses to delete the head."""
+    household = HouseholdFactory(create_role=False)
+    return [
+        IndividualFactory(
+            household=household,
+            program=household.program,
+            business_area=household.business_area,
+            registration_data_import=household.registration_data_import,
+            country_workspace_id=country_workspace_id,
+            is_removed=is_removed,
+        )
+        for country_workspace_id, is_removed in (("cw-active", False), ("cw-soft-deleted", True))
+    ]
+
+
+def test_delete_selected_individuals_stores_deletes_for_hde(admin_client, enable_is_root, members_in_hde):
+    active, soft_deleted = members_in_hde
+
+    admin_client.post(
+        reverse("admin:household_individual_changelist"),
+        {"action": "delete_selected", "_selected_action": [active.pk, soft_deleted.pk], "post": "yes"},
+    )
+
+    assert not Individual.all_objects.filter(pk__in=[active.pk, soft_deleted.pk]).exists()
+    assert sorted(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (active.program_id, "cw-active", "delete"),
+        (active.program_id, "cw-soft-deleted", "delete"),
+    ]
+
+
+def test_delete_selected_individuals_confirmation_page_stores_nothing_for_hde(
+    admin_client, enable_is_root, members_in_hde
+):
+    active, _ = members_in_hde
+
+    response = admin_client.post(
+        reverse("admin:household_individual_changelist"),
+        {"action": "delete_selected", "_selected_action": [active.pk]},
+    )
+
+    assert response.status_code == 200
+    assert Individual.objects.filter(pk=active.pk).exists()
+    assert not HdeIndividualChange.objects.exists()

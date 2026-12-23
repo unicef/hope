@@ -38,6 +38,7 @@ from hope.apps.utils.elasticsearch_utils import ensure_index_ready
 from hope.models import (
     BusinessArea,
     Document,
+    HdeIndividualChange,
     Household,
     Individual,
     PendingDocument,
@@ -424,3 +425,119 @@ def test_delete_rdi_merged(
 
     assert Document.objects.count() == 0
     assert Document.objects.filter(id=document.id).first() is None
+
+
+@pytest.fixture
+def merged_rdi_in_hde(afghanistan: BusinessArea, program: Program) -> RegistrationDataImport:
+    """Merged RDI whose deletion removes a head, a soft-deleted member and a member who came from another RDI."""
+    rdi = RegistrationDataImportFactory(
+        business_area=afghanistan, program=program, status=RegistrationDataImport.MERGED
+    )
+    other_rdi = RegistrationDataImportFactory(
+        business_area=afghanistan, program=program, status=RegistrationDataImport.MERGED
+    )
+    household = HouseholdFactory(
+        business_area=afghanistan, program=program, registration_data_import=rdi, create_role=False
+    )
+    household.head_of_household.country_workspace_id = "cw-head"
+    household.head_of_household.save(update_fields=["country_workspace_id"])
+    IndividualFactory(
+        household=household,
+        business_area=afghanistan,
+        program=program,
+        registration_data_import=rdi,
+        country_workspace_id="cw-soft-deleted",
+        is_removed=True,
+    )
+    IndividualFactory(
+        household=household,
+        business_area=afghanistan,
+        program=program,
+        registration_data_import=other_rdi,
+        country_workspace_id="cw-from-other-rdi",
+    )
+    return rdi
+
+
+@pytest.fixture
+def individual_outside_merged_rdi(merged_rdi_in_hde: RegistrationDataImport) -> Individual:
+    household = HouseholdFactory(
+        business_area=merged_rdi_in_hde.business_area, program=merged_rdi_in_hde.program, create_role=False
+    )
+    individual = household.head_of_household
+    individual.country_workspace_id = "cw-outside"
+    individual.save(update_fields=["country_workspace_id"])
+    return individual
+
+
+def test_delete_merged_rdi_stores_deletes_for_hde_for_everyone_removed(
+    admin_client: Client,
+    enable_is_root: Any,
+    program: Program,
+    merged_rdi_in_hde: RegistrationDataImport,
+    individual_outside_merged_rdi: Individual,
+) -> None:
+    url = reverse("admin:registration_data_registrationdataimport_delete_merged_rdi", args=[merged_rdi_in_hde.pk])
+
+    admin_client.post(url)
+
+    assert list(Individual.all_objects.all()) == [individual_outside_merged_rdi]
+    assert sorted(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (program.id, "cw-from-other-rdi", "delete"),
+        (program.id, "cw-head", "delete"),
+        (program.id, "cw-soft-deleted", "delete"),
+    ]
+
+
+def test_delete_merged_rdi_confirmation_page_stores_nothing_for_hde(
+    admin_client: Client, enable_is_root: Any, merged_rdi_in_hde: RegistrationDataImport
+) -> None:
+    url = reverse("admin:registration_data_registrationdataimport_delete_merged_rdi", args=[merged_rdi_in_hde.pk])
+
+    response = admin_client.get(url)
+
+    assert response.status_code == 200
+    assert RegistrationDataImport.objects.filter(pk=merged_rdi_in_hde.pk).exists()
+    assert not HdeIndividualChange.objects.exists()
+
+
+@pytest.fixture
+def merged_rdi_headed_by_outside_individual(
+    afghanistan: BusinessArea, program: Program, individual_outside_merged_rdi: Individual
+) -> RegistrationDataImport:
+    """Merged RDI whose only household is headed by a person who lives in another RDI's household."""
+    rdi = RegistrationDataImportFactory(
+        business_area=afghanistan, program=program, status=RegistrationDataImport.MERGED
+    )
+    outside_household = individual_outside_merged_rdi.household
+    outside_head = IndividualFactory(
+        household=outside_household,
+        business_area=afghanistan,
+        program=program,
+        registration_data_import=outside_household.registration_data_import,
+        country_workspace_id="cw-outside-head",
+    )
+    HouseholdFactory(
+        business_area=afghanistan,
+        program=program,
+        registration_data_import=rdi,
+        head_of_household=outside_head,
+        create_role=False,
+    )
+    # The factory moves the head into the new household.
+    outside_head.household = outside_household
+    outside_head.save(update_fields=["household"])
+    return rdi
+
+
+def test_delete_merged_rdi_stores_nothing_for_hde_for_head_who_is_only_soft_deleted(
+    admin_client: Client, enable_is_root: Any, merged_rdi_headed_by_outside_individual: RegistrationDataImport
+) -> None:
+    rdi = merged_rdi_headed_by_outside_individual
+    url = reverse("admin:registration_data_registrationdataimport_delete_merged_rdi", args=[rdi.pk])
+
+    admin_client.post(url)
+
+    assert not RegistrationDataImport.objects.filter(pk=rdi.pk).exists()
+    assert Individual.all_objects.get(country_workspace_id="cw-outside-head").is_removed is True
+    assert not HdeIndividualChange.objects.exists()
