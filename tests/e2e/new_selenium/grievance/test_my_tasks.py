@@ -262,10 +262,12 @@ def _open_url(browser: HopeTestBrowser, url: str) -> None:
 def _wait_for_rows(browser: HopeTestBrowser, *tickets: GrievanceTicket) -> None:
     """Wait until the list holds exactly ``tickets``.
 
-    The rows of the previous query stay on screen while the next one loads, so the pagination
-    count - refetched with every query - is what says the new page has arrived. MUI writes it
-    with an en dash.
+    The rows of the previous query stay on screen under a progress bar while the next one loads,
+    so the bar going away is what says the new rows have arrived - the count alone can be the
+    same before and after. The count comes from a separate query, hence its own wait. MUI writes
+    it with an en dash.
     """
+    browser.wait_for_element_absent('[data-cy="table-fetching-progress"]', timeout=30)
     browser.assert_exact_text(f"Rows per page:\n10\n1–{len(tickets)} of {len(tickets)}", '[data-cy="table-pagination"]')
     # The ID is the second cell: the first holds the checkbox.
     shown = [cell.text for cell in browser.find_elements('tbody tr[role="checkbox"] td:nth-child(2)')]
