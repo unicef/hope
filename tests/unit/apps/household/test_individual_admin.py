@@ -197,3 +197,50 @@ def test_admin_editing_non_biographic_field_stores_nothing_for_hde(individual_in
     individual_in_hde.refresh_from_db()
     assert individual_in_hde.withdrawn is True
     assert not HdeIndividualChange.objects.exists()
+
+
+@pytest.fixture
+def members_in_hde():
+    """Two members who may be deleted; HOPE refuses to delete the head."""
+    household = HouseholdFactory(create_role=False)
+    return [
+        IndividualFactory(
+            household=household,
+            program=household.program,
+            business_area=household.business_area,
+            registration_data_import=household.registration_data_import,
+            country_workspace_id=country_workspace_id,
+            is_removed=is_removed,
+        )
+        for country_workspace_id, is_removed in (("cw-active", False), ("cw-soft-deleted", True))
+    ]
+
+
+def test_delete_selected_individuals_stores_deletes_for_hde(admin_client, enable_is_root, members_in_hde):
+    active, soft_deleted = members_in_hde
+
+    admin_client.post(
+        reverse("admin:household_individual_changelist"),
+        {"action": "delete_selected", "_selected_action": [active.pk, soft_deleted.pk], "post": "yes"},
+    )
+
+    assert not Individual.all_objects.filter(pk__in=[active.pk, soft_deleted.pk]).exists()
+    assert sorted(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (active.program_id, "cw-active", "delete"),
+        (active.program_id, "cw-soft-deleted", "delete"),
+    ]
+
+
+def test_delete_selected_individuals_confirmation_page_stores_nothing_for_hde(
+    admin_client, enable_is_root, members_in_hde
+):
+    active, _ = members_in_hde
+
+    response = admin_client.post(
+        reverse("admin:household_individual_changelist"),
+        {"action": "delete_selected", "_selected_action": [active.pk]},
+    )
+
+    assert response.status_code == 200
+    assert Individual.objects.filter(pk=active.pk).exists()
+    assert not HdeIndividualChange.objects.exists()

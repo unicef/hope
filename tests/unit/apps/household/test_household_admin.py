@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.http import HttpRequest
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 import pytest
 
 from extras.test_utils.factories import (
@@ -23,7 +24,7 @@ from hope.admin.household import HouseholdAdmin, HouseholdWithdrawnMixin
 from hope.apps.grievance.models import GrievanceTicket, TicketComplaintDetails, TicketIndividualDataUpdateDetails
 from hope.apps.household.api.caches import get_household_list_program_key, get_individual_list_program_key
 from hope.apps.household.services.bulk_withdraw import HouseholdBulkWithdrawService
-from hope.models import Document, Household
+from hope.models import Document, HdeIndividualChange, Household, Individual
 
 pytestmark = pytest.mark.django_db
 
@@ -853,3 +854,45 @@ def test_household_admin_withdrawn_is_read_only() -> None:
     household_admin = HouseholdAdmin(Household, AdminSite())
 
     assert "withdrawn" in household_admin.readonly_fields
+
+
+@pytest.fixture
+def erasable_household_in_hde(business_area, programs):
+    household = HouseholdFactory(business_area=business_area, program=programs["program"], create_role=False)
+    household.head_of_household.country_workspace_id = "cw-head"
+    household.head_of_household.save(update_fields=["country_workspace_id"])
+    IndividualFactory(
+        household=household,
+        business_area=business_area,
+        program=household.program,
+        registration_data_import=household.registration_data_import,
+        country_workspace_id="cw-member",
+    )
+    household.withdrawn = household.is_removed = True
+    household.withdrawn_date = household.removed_date = timezone.now()
+    household.save(update_fields=["withdrawn", "withdrawn_date", "is_removed", "removed_date"])
+    return household
+
+
+def test_gdpr_remove_household_stores_deletes_for_hde(admin_http_client, enable_is_root, erasable_household_in_hde):
+    url = reverse("admin:household_household_gdpr_remove", args=[erasable_household_in_hde.pk])
+
+    admin_http_client.post(url)
+
+    assert Individual.all_objects.filter(full_name="GDPR REMOVED", is_removed=True).count() == 2
+    assert sorted(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (erasable_household_in_hde.program_id, "cw-head", "delete"),
+        (erasable_household_in_hde.program_id, "cw-member", "delete"),
+    ]
+
+
+def test_gdpr_remove_household_confirmation_page_stores_nothing_for_hde(
+    admin_http_client, enable_is_root, erasable_household_in_hde
+):
+    url = reverse("admin:household_household_gdpr_remove", args=[erasable_household_in_hde.pk])
+
+    response = admin_http_client.get(url)
+
+    assert response.status_code == 200
+    assert erasable_household_in_hde.individuals.count() == 2
+    assert not HdeIndividualChange.objects.exists()
