@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 from random import randint
 from typing import Any, cast
 from uuid import UUID
@@ -35,6 +36,7 @@ from hope.apps.household.const import MALE, ROLE_ALTERNATE, ROLE_PRIMARY
 from hope.apps.payment.flows import PaymentListFlow
 from hope.apps.payment.services.payment_list_services import PaymentListService
 from hope.apps.payment.utils import to_decimal
+from hope.contrib.vision.choices import VisionStatus
 from hope.models import (
     AccountType,
     Approval,
@@ -713,6 +715,88 @@ def generate_reconciliation_overdue_payment_plans() -> None:
                 },
             )
         payment_list.update_population_count_fields()
+
+
+def generate_vision_closure_payment_plan() -> None:
+    """Reconciled plan already accepted by Vision and ready for closure: closing it sends the reconciliation to Vision.
+
+    The Vision identifiers are fake on purpose, so the plan can never match a real one in a Vision test environment.
+    """
+    afghanistan = BusinessArea.objects.get(slug="afghanistan")
+    root = User.objects.get(username="root")
+    now = timezone.now()
+    program = Program.objects.get(business_area=afghanistan, name="Test Program")
+    program_cycle = program.cycles.first()
+    dm_cash = DeliveryMechanism.objects.get(code="cash")
+    afn = CurrencyFactory(code="AFN", name="Afghan Afghani")
+    household = Household.objects.get(pk=UUID("aa000000-0000-0000-0000-000000000001"))
+    fsp = FinancialServiceProvider.objects.filter(
+        vision_vendor_number="VISION-DEMO"
+    ).first() or FinancialServiceProviderFactory(
+        name="Vision Demo FSP", vision_vendor_number="VISION-DEMO", delivery_mechanisms=[dm_cash]
+    )
+    name = "Vision Closure Payment Plan"
+    payment_plan, _ = PaymentPlan.objects.update_or_create(
+        cycle=program_cycle,
+        name=name,
+        defaults={
+            "currency": afn,
+            "financial_service_provider": fsp,
+            "exchange_rate": Decimal("65.937"),
+            "dispersion_start_date": now,
+            "dispersion_end_date": now + timedelta(days=14),
+            "status": PaymentPlan.Status.READY_FOR_CLOSURE,
+            "status_date": now,
+            "internal_data": {
+                "vision": {
+                    "status": VisionStatus.RELEASED.value,
+                    "sent": True,
+                    "vision_id": "999999",
+                    "fc_numbers": [],
+                    "log": [],
+                }
+            },
+        },
+    )
+    payment_list = PaymentList.objects.update_or_create(
+        pk=UUID("00000000-feed-beef-0000-0000000e0003"),
+        defaults={
+            "name": name,
+            "business_area": afghanistan,
+            "status_date": now,
+            "status": PaymentList.Status.READY_FOR_CLOSURE,
+            "created_by": root,
+            "program_cycle": program_cycle,
+            "payment_plan": payment_plan,
+            "plan_type": PaymentList.PlanType.REGULAR,
+            "delivery_mechanism": dm_cash,
+            "total_entitled_quantity": Decimal("200.00"),
+            "total_entitled_quantity_usd": Decimal("3.03"),
+            "total_delivered_quantity": Decimal("200.00"),
+            "total_delivered_quantity_usd": Decimal("3.03"),
+        },
+    )[0]
+    payment_list.payment_plan_purposes.add(program.payment_plan_purposes.first())
+    Payment.objects.get_or_create(
+        parent=payment_list,
+        household=household,
+        defaults={
+            "business_area": afghanistan,
+            "currency": afn,
+            "collector": household.head_of_household,
+            "delivery_type": dm_cash,
+            "financial_service_provider": fsp,
+            "status_date": now,
+            "status": Payment.STATUS_DISTRIBUTION_SUCCESS,
+            "entitlement_quantity": Decimal("200.00"),
+            "entitlement_quantity_usd": Decimal("3.03"),
+            "delivered_quantity": Decimal("200.00"),
+            "delivered_quantity_usd": Decimal("3.03"),
+            "delivery_date": now,
+            "program": program,
+        },
+    )
+    payment_list.update_population_count_fields()
 
 
 ALT_COLLECTOR_DEMO_FLEX_FIELD = "payee_note_i_f"

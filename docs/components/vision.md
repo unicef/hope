@@ -163,7 +163,7 @@ Closing a payment plan that was sent to Vision queues a reconciliation notificat
 `POST /ps/ezcash/PaymentPlan` once the local closure has committed. The payload extends the payment plan creation
 payload with the Vision Payment Plan code (`visionPayplanSno`, the `vision_id` stored from the Vision callback),
 the amount reconciled (`reconAmt`, the sum of the payment lists' `total_delivered_quantity`), and the reconciliation
-date (`reconDate`, the payment plan's `status_date` set when it was closed, formatted as `YYYYMMDD`). Further closure
+date (`reconDate`, the payment plan's `status_date` set when it was closed, formatted as `YYYY-MM-DD`). Further closure
 payload fields are pending confirmation from Vision. The notification is non-blocking: a failure is logged under the
 payment plan's Vision log but does not roll back the closure. It is only sent for payment plans that were actually
 sent to Vision.
