@@ -251,7 +251,9 @@ is split in two: 9a (feedback, My Tasks, dashboard: 68) and 9b (`conftest.py` an
   exact on its own `data-cy`, and the row values are read from `feedback-row-<id> td:nth-child(n)`. Form errors are
   exact on `helper-text-issueType` / `helper-text-description` instead of `wait_for_text` on `main-content`.
 - "No results" rows are checked with their hint line (`No results\nTry adjusting your search…`), as in targeting.
-- My Tasks: `_wait_for_rows` checks the pagination exactly (`Rows per page:\n10\n1–N of N`) and compares the sorted
+- My Tasks: `_wait_for_rows` first waits for `table-fetching-progress` to go away (the table keeps the previous rows
+  on screen while it refetches, and the count can be the same before and after), then checks the pagination exactly
+  (`Rows per page:\n10\n1–N of N`) and compares the sorted
   IDs from `td:nth-child(2)` (the first cell holds the checkbox) instead of looking for each ID in `tbody`. The filter
   selects have no label, so their value is exact on the filter's `data-cy`.
 - The denied My Tasks page is checked on PR 8's `permission-denied-title` / `permission-denied-permission`. The page
