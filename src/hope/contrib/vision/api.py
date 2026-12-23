@@ -218,7 +218,7 @@ class VisionAPI(BaseAPI):
 
         Extend the Payment Plan creation payload with the Vision Payment Plan code (``visionPayplanSno``),
         the total amount reconciled (``reconAmt``), and the reconciliation date (``reconDate``)
-        in YYYYMMDD format.
+        in YYYY-MM-DD format.
         The attempt, including its response, is logged under the plan's Vision log in ``internal_data``;
         a failure raises and never changes Vision status.
         """
@@ -230,7 +230,7 @@ class VisionAPI(BaseAPI):
             {
                 "visionPayplanSno": vision_payment_plan_id,
                 "reconAmt": str(total_amount_reconciled),
-                "reconDate": closure_date.strftime("%Y%m%d"),
+                "reconDate": closure_date.strftime("%Y-%m-%d"),
             }
         )
         # TODO: Add any further closure payload fields once Vision defines them.

@@ -642,7 +642,7 @@ def test_notify_payment_plan_closure_posts_reconciliation_to_payment_plan_endpoi
         "type": "FAM",
         "visionPayplanSno": "V12345",
         "reconAmt": "8500.50",
-        "reconDate": "20261109",
+        "reconDate": "2026-11-09",
     }
     assert closure_payment_plan.vision_status == VisionStatus.RELEASED.value
     entry = closure_payment_plan.vision_data["log"][0]

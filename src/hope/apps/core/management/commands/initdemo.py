@@ -90,6 +90,7 @@ from hope.apps.core.management.commands.demo_data.payment import (
     generate_payment_list_large,
     generate_reconciled_payment_list,
     generate_reconciliation_overdue_payment_plans,
+    generate_vision_closure_payment_plan,
     update_fsps,
 )
 from hope.apps.core.management.commands.demo_data.pdu import generate_pdu_data
@@ -176,6 +177,8 @@ class Command(BaseCommand):
         generate_reconciled_payment_list()
         self.stdout.write("Generating reconciliation overdue payment plans...")
         generate_reconciliation_overdue_payment_plans()
+        self.stdout.write("Generating Vision closure payment plan...")
+        generate_vision_closure_payment_plan()
         self.stdout.write("Generating alternate collector payment plan...")
         generate_alternate_collector_payment_plan()
         if os.getenv("INITDEMO_LARGE_PAYMENT_LIST"):
