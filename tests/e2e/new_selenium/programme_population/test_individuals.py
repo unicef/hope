@@ -3,13 +3,12 @@ from datetime import date
 from dateutil.relativedelta import relativedelta
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels, label, open_from_menu
 from extras.test_utils.factories import (
     HouseholdFactory,
     IndividualFactory,
     RegistrationDataImportFactory,
 )
-from extras.test_utils.selenium import HopeTestBrowser
+from extras.test_utils.selenium import HopeTestBrowser, label
 from hope.apps.household.const import FEMALE, HEAD, MARRIED
 from hope.models import BusinessArea, Household, Program
 
@@ -79,7 +78,7 @@ def household(program: Program, business_area: BusinessArea) -> Household:
 
 def test_individuals_list_shows_individual(household: Household, program: Program, login: HopeTestBrowser) -> None:
     head = household.head_of_household
-    open_from_menu(login, program, "Main Menu", "Items")
+    login.open_from_menu(program, "Main Menu", "Items")
 
     login.assert_exact_text("Items", 'h6[data-cy="table-title"]')
     login.assert_exact_text("Rows per page:\n10\n1–1 of 1", 'div[data-cy="table-pagination"]')
@@ -96,11 +95,11 @@ def test_individuals_list_shows_individual(household: Household, program: Progra
 
 def test_individual_details_shows_individual(household: Household, program: Program, login: HopeTestBrowser) -> None:
     head = household.head_of_household
-    open_from_menu(login, program, "Main Menu", "Items")
+    login.open_from_menu(program, "Main Menu", "Items")
 
     login.click('tr[data-cy="individual-table-row"]')
 
     login.assert_exact_text(f"Item ID: {head.unicef_id}", 'h5[data-cy="page-header-title"]')
-    assert_labels(login, DETAILS_LABELS)
+    login.assert_labels(DETAILS_LABELS)
     login.assert_exact_text(household.unicef_id, label("Items Group ID"))
     login.assert_exact_text(f"{household.unicef_id} -Primary collector", label("Linked Items Groups"))

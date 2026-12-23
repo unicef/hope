@@ -1,6 +1,5 @@
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.grievance.models import GrievanceTicket, TicketNote
 from hope.models import User
@@ -39,8 +38,7 @@ def test_referral_details(
     login.assert_exact_text("EDIT", 'a[data-cy="button-edit"]')
     login.assert_exact_text("SEND BACK", 'button[data-cy="button-send-back"]')
     login.assert_exact_text("CLOSE TICKET", 'button[data-cy="button-close-ticket"]')
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Status": "For Approval",
             "Priority": "Medium",
@@ -58,7 +56,7 @@ def test_referral_details(
             "Description": "Test 4",
         },
     )
-    assert_labels(login, {label: unicef_ids[target] for label, target in id_labels.items()})
+    login.assert_labels({label: unicef_ids[target] for label, target in id_labels.items()})
     login.assert_exact_text("", 'textarea[data-cy="input-newNote"]')
     login.assert_exact_text("ADD NEW NOTE", 'button[data-cy="button-add-note"]')
 
@@ -74,8 +72,7 @@ def test_ticket_details_in_social_worker_programme(
 
     login.assert_exact_text("EDIT", 'a[data-cy="button-edit"]')
     login.assert_exact_text("ASSIGN", 'button[data-cy="button-assign"]')
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Status": "New",
             "Priority": "High",
@@ -113,9 +110,9 @@ def test_activity_log_shows_status_change(
 
     login.click('button[data-cy="button-assign"]')
     login.click('button[data-cy="button-confirm-assign"]')
-    assert_labels(login, {"Status": "Assigned"})
+    login.assert_labels({"Status": "Assigned"})
     login.click('button[data-cy="button-set-to-in-progress"]')
-    assert_labels(login, {"Status": "In Progress"})
+    login.assert_labels({"Status": "In Progress"})
     login.refresh()
     login.click('button[data-cy="expand-collapse-button"]')
     # a status change also stamps user_modified, so the entry lists several changes and opens on click

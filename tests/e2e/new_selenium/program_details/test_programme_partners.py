@@ -1,7 +1,6 @@
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import label
-from extras.test_utils.selenium import HopeTestBrowser
+from extras.test_utils.selenium import HopeTestBrowser, label
 from hope.models import Area, Partner, PaymentPlanPurpose, Program, User
 
 from .conftest import choose_partner, open_create_programme_partners_step

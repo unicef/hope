@@ -2,14 +2,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels, label, open_from_menu
 from extras.test_utils.factories import (
     HouseholdFactory,
     IndividualFactory,
     RegistrationDataImportFactory,
     UserFactory,
 )
-from extras.test_utils.selenium import HopeTestBrowser
+from extras.test_utils.selenium import HopeTestBrowser, label
 from hope.apps.household.const import REFUGEE
 from hope.models import Area, BusinessArea, Country, Household, Program
 
@@ -75,7 +74,7 @@ def household(program: Program, business_area: BusinessArea) -> Household:
 
 
 def test_households_list_shows_household(household: Household, program: Program, login: HopeTestBrowser) -> None:
-    open_from_menu(login, program, "Main Menu", "Items Groups")
+    login.open_from_menu(program, "Main Menu", "Items Groups")
 
     login.assert_exact_text("Items Groups", 'h6[data-cy="table-title"]')
     login.assert_exact_text("Rows per page:\n10\n1–1 of 1", 'div[data-cy="table-pagination"]')
@@ -92,12 +91,12 @@ def test_households_list_shows_household(household: Household, program: Program,
 
 def test_household_details_shows_household(household: Household, program: Program, login: HopeTestBrowser) -> None:
     rdi = household.registration_data_import
-    open_from_menu(login, program, "Main Menu", "Items Groups")
+    login.open_from_menu(program, "Main Menu", "Items Groups")
 
     login.click('tr[data-cy="household-table-row"]')
 
     login.assert_exact_text(f"Items Group: {household.unicef_id}", 'h5[data-cy="page-header-title"]')
-    assert_labels(login, DETAILS_LABELS)
+    login.assert_labels(DETAILS_LABELS)
     login.assert_exact_text("ACTIVE", 'div[data-cy="status-container"]')
     login.assert_exact_text("Items Group Members", 'h6[data-cy="table-title"]')
     login.assert_exact_text("Item ID", 'span[data-cy="table-label"]')

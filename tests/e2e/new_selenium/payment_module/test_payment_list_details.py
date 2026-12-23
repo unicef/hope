@@ -1,6 +1,5 @@
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser, ui_date
 from hope.models import PaymentList
 
@@ -40,8 +39,7 @@ def test_payment_list_details_shows_summary(
     login.assert_exact_text("EXPORT XLSX", 'button[data-cy="button-export-xlsx"]')
     login.assert_exact_text("CREATE", 'button[data-cy="button-create-exclusions"]')
     login.assert_element_present('div[data-cy="chart-container"]')
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Currency": "USD",
             "Dispersion Start Date": ui_date(payment_list.dispersion_start_date),

@@ -1,7 +1,6 @@
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser, ui_date
 from hope.apps.account.permissions import Permissions
 from hope.models import BusinessArea, ProgramCycle, User
@@ -63,8 +62,7 @@ def test_program_cycle_details_shows_status_and_dates(
 
         browser.assert_exact_text("Test Programme Cycle 001", 'h5[data-cy="page-header-title"]')
         browser.assert_exact_text("Active", 'div[data-cy="status-container"]')
-        assert_labels(
-            browser,
+        browser.assert_labels(
             {"Start Date": ui_date(active_cycle.start_date), "End Date": ui_date(active_cycle.end_date)},
         )
         # Without PM_VIEW_LIST the payment plans table is hidden instead of the page.
