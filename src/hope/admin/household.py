@@ -50,6 +50,7 @@ from hope.apps.household.forms import (
     WithdrawForm,
     WithdrawHouseholdsForm,
 )
+from hope.apps.registration_data.services.hde_individual_sync import notify_individuals_deleted
 from hope.apps.utils.security import is_root
 from hope.models import (
     BusinessArea,
@@ -602,6 +603,7 @@ class HouseholdAdmin(
         if request.method == "POST":
             try:
                 with transaction.atomic():
+                    notify_individuals_deleted(household.individuals.all())
                     household.erase()
                 self.message_user(
                     request,

@@ -9,7 +9,7 @@ from adminfilters.depot.widget import DepotManager
 from adminfilters.querystring import QueryStringFilter
 from adminfilters.value import ValueFilter
 from django.contrib import admin, messages
-from django.db import Error
+from django.db import Error, transaction
 from django.db.models import Count, QuerySet
 from django.db.models.fields.related import ForeignKey
 from django.forms import ModelChoiceField
@@ -38,7 +38,11 @@ from hope.apps.household.services.household_recalculate_data import (
     recalculate_data,
 )
 from hope.apps.program.signals import adjust_program_size
-from hope.apps.registration_data.services.hde_individual_sync import BIOGRAPHIC_FIELDS, notify_individuals_updated
+from hope.apps.registration_data.services.hde_individual_sync import (
+    BIOGRAPHIC_FIELDS,
+    notify_individuals_deleted,
+    notify_individuals_updated,
+)
 from hope.apps.utils.security import is_root
 from hope.models import (
     Account,
@@ -208,6 +212,12 @@ class IndividualAdmin(
         if obj.household:
             recalculate_data(obj.household)
         adjust_program_size(obj.program)
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet) -> None:
+        # The admin action opens no transaction. Unit tests don't show that: the `db` fixture is already in one.
+        with transaction.atomic():
+            notify_individuals_deleted(queryset)
+            super().delete_queryset(request, queryset)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet:
         return (
