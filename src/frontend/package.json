@@ -84,7 +84,7 @@
     "prettier": "3.9.10",
     "ts-prune": "^0.10.3",
     "typescript": "6.0.3",
-    "vite": "^8.3.5",
+    "vite": "^8.3.7",
     "vite-plugin-csp-guard": "4.0.1",
     "vite-tsconfig-paths": "6.1.1",
     "vitest": "4.1.12"
@@ -102,7 +102,8 @@
     "postcss": "^8.5.26",
     "js-yaml": "^4.3.2",
     "handlebars": "^4.7.10",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "parse5": "^8.1.1"
   },
   "trustedDependencies": []
 }
