@@ -36,10 +36,12 @@ export function LookUpButton({
   title,
   handleClick,
   placeholder,
+  dataCy = 'look-up-button',
 }: {
   title: string;
   handleClick?: () => void;
   placeholder?: boolean;
+  dataCy?: string;
 }): ReactElement {
   return placeholder ? (
     <LookUpPlaceholder onClick={() => null}>
@@ -49,7 +51,7 @@ export function LookUpButton({
       <span>{title}</span>
     </LookUpPlaceholder>
   ) : (
-    <LookUp data-cy="look-up-button" onClick={handleClick}>
+    <LookUp data-cy={dataCy} onClick={handleClick}>
       <MarginRightSpan>
         <SearchIcon />
       </MarginRightSpan>

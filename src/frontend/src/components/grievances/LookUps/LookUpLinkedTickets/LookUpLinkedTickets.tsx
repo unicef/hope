@@ -32,6 +32,7 @@ export function LookUpLinkedTickets({
         !isEditTicket && (
           <LookUpButton
             title={t('Look up Linked Ticket')}
+            dataCy="look-up-linked-ticket"
             handleClick={() => setLookUpDialogOpen(true)}
           />
         )

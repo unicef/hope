@@ -92,7 +92,7 @@ export function LookUpHouseholdTableRow({
           />
         )}
       </TableCell>
-      <TableCell align="left">
+      <TableCell align="left" data-cy={`household-id-${household.unicefId}`}>
         {!isAllPrograms && canViewDetails ? (
           <BlackLink to={`/${baseUrl}/population/household/${household.id}`}>
             {household.unicefId}

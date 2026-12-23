@@ -90,8 +90,9 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
 | 5 | `payment_verification` | 55 | 0 | 🟡 in review |
 | 6 | `payment_module` part A (all files except B) | 96 | 0 | 🟡 in review |
 | 7 | `payment_module` part B: `test_payment_plan.py`, `test_payment_plan_lifecycle.py`, `test_top_up_payment_list.py`, `conftest.py`, plus the refactor's new `test_create_payment_list.py`, `test_payment_list_details.py`, `test_payment_list_lifecycle.py` | 26 + 30 | 0 | 🟡 in review |
-| 8 | `targeting` | 66 | | ⬜ |
-| 9 | `grievance` (after migration module 20) | 122 | | ⬜ |
+| 8 | `targeting` | 66 | 0 | 🟡 in review |
+| 9a | `grievance`: `test_feedback.py`, `test_my_tasks.py`, `test_grievance_dashboard.py` | 68 | 0 | 🟡 in review |
+| 9b | `grievance`: `conftest.py` and the ticket files | 63 | 1 | 🟡 in review |
 | 10 | shared helpers (`assert_labels`, `label`, `open_from_menu`) → `extras/test_utils` | | | ⬜ |
 
 ## Notes per module
@@ -216,21 +217,79 @@ Findings = output of `audit_new_selenium.py` on the module's files. "Before" is 
   exposed `Target Population\u2009*`, the authorize snackbar's final period, and `-` for the payment plan values
   before a target population is picked.
 
-### PR 8: `targeting`
-- Double lookups: `test_exclude_individual_ids_social_worker.py:137`, `test_target_population.py:180`.
-- Check the loop in the `select_many` helper (`conftest.py:94`).
+### PR 8: `targeting` (done)
+- Added `data-cy` hooks `permission-denied-title` and `permission-denied-permission` on the shared Permission Denied
+  page (`PermissionDenied.tsx`). Use them instead of `wait_for_text("Permission Denied")` with no selector (grievance
+  has one).
+- Detail pages use `assert_labels`; the list and household table headers are one exact `thead tr` text; status, households
+  count, criteria, page titles and snackbars ("Payment List has been rebuilt.", "Target Population Deleted") are exact.
+- Table rows have no per-row `data-cy` with the ID, so IDs are read from `td:nth-child(1)`. The households / people
+  tables are not sorted by ID: compare `sorted(...)` IDs. The list sorting test checks the first row after a header click,
+  which the backend sorts.
+- The page title of a target population that isn't built yet also shows the build status (`Test TP\n-`), so those two
+  tests only wait for the name there and assert the details exactly.
+- Exact asserts exposed texts the substring checks hid: `targeting_program` / `social_targeting_program` got a random
+  extra purpose from `ProgramFactory` ("Purpose 13"), now fixed by passing `payment_plan_purposes=[tp_purpose]`; a cycle
+  also offers its "Default Payment Plan" in the payment plan dropdown; after editing, the criteria show the factory rule
+  (`What is the Household size?: 1 - 10`) next to the new one.
+- Double lookups removed (`wait_for_element_visible` before `type` / `click` on the same element,
+  `wait_for_element_clickable(x)` + `click(x)`).
+- Kept: `select_many` loops over the given values (a DOM action over a fixed list); `HOUSEHOLD_BLOCK` /
+  `INDIVIDUAL_BLOCK` are form field names that selectors are built from, not selectors.
 
 ### PR 9: `grievance`
-- 11 XPath selectors in `test_feedback.py` (`row_with` and the household / individual row clicks).
-- `browser = login`: `test_household_data_update_admin_area.py:22`.
-- `assert_true(is_text_visible(...))` → exact asserts.
-- `ticket.save` at `test_needs_adjudication_management.py:231`: move it into a fixture. If the change made while the
-  operator is deciding *is* the scenario, keep it and explain why in the PR description.
-- Check the helper loops in `test_my_tasks.py`, `test_feedback.py` and `test_ticket_details.py`.
+Migration module 20 added files after the 2026-12-10 baseline (122), so the module had 131 findings on 2026-12-21. It
+is split in two: 9a (feedback, My Tasks, dashboard: 68) and 9b (`conftest.py` and the ticket files: 63).
+
+#### 9a (done)
+- Added `data-cy` hooks: `feedback-row-<unicefId>` on the feedback list rows, and `household-id-<unicefId>` /
+  `individual-id-<unicefId>` on the ID cell of the household / individual look-up tables. The rows keep their generic
+  `household-table-row` / `individual-table-row`, which other tests use, and are picked with
+  `tr[data-cy="household-table-row"]:has(td[data-cy="household-id-<id>"])` instead of the XPath `contains(.)`. 9b
+  uses the same hooks for `household_row` / `member_row` in `conftest.py`.
+- Feedback details and form values use `assert_labels`; the list header is one exact `thead tr` text, each filter is
+  exact on its own `data-cy`, and the row values are read from `feedback-row-<id> td:nth-child(n)`. Form errors are
+  exact on `helper-text-issueType` / `helper-text-description` instead of `wait_for_text` on `main-content`.
+- "No results" rows are checked with their hint line (`No results\nTry adjusting your search…`), as in targeting.
+- My Tasks: `_wait_for_rows` first waits for `table-fetching-progress` to go away (the table keeps the previous rows
+  on screen while it refetches, and the count can be the same before and after), then checks the pagination exactly
+  (`Rows per page:\n10\n1–N of N`) and compares the sorted
+  IDs from `td:nth-child(2)` (the first cell holds the checkbox) instead of looking for each ID in `tbody`. The filter
+  selects have no label, so their value is exact on the filter's `data-cy`.
+- The denied My Tasks page is checked on PR 8's `permission-denied-title` / `permission-denied-permission`. The page
+  joins every tab's permission list, so names repeat: the test compares the set of names.
+- Dashboard: the nine selector constants became `assert_counts(browser, section, total, system, user)`, which builds
+  the card's selectors from the section name.
+- Kept: `answer_questionnaire` loops over the given fields (a DOM action and an assert over a fixed list); `_ticket`
+  in `test_my_tasks.py` branches on its own `age` argument inside fixtures.
+
+#### 9b (done)
+- Added `data-cy` hooks: `note-author`, `note-date` and `note-description` in a ticket note (`note-name` holds the author
+  and the date together); `na-similarity-score` and `na-reassign-new-individual` on the NA Tickets Management screen;
+  `look-up-payment-record` / `look-up-linked-ticket` through a new `dataCy` prop on `LookUpButton` (default
+  `look-up-button`).
+- `:contains(...)` in `conftest.py`: `household_row` / `member_row` use 9a's id-cell hooks, and `look_up_button` is
+  gone, replaced by the two new look-up hooks.
+- Selector constants inlined, including the ones `conftest.py` exported (`PAGE_TITLE`, `NEXT`, `DIALOG_SUBMIT`,
+  `CONSENT`, `DESCRIPTION`, `LOOK_UP_HOUSEHOLD`) and `LIST_COLUMNS` in `test_ticket_list.py`. `GRIEVANCE_PROGRAM_NAME`
+  and `DOCUMENT_EXAMPLE` are data and stay.
+- `test_ticket_details.py` imports the shared `assert_labels` instead of its own copy.
+- NA comparison values are read per person from `na-comparison-row-<label> td:nth-child(2|3)`. The bulk action test
+  checks the changed column of every row exactly (Status, Priority or Urgency) instead of looking for the text anywhere
+  in the row.
+- Messages: "Changes Approved" and the NA "skipped" message are exact on `snackbar`; the Latin name error on
+  `helper-text-individualData.fullNameLatin`. The admin area test reads `td[data-cy="new-value"]` instead of the page body;
+  `table-cell-new-value` is the column header.
+- Exact asserts exposed texts the substring checks hid: the NA skipped message starts with `0 ticket(s) finalized.`; the
+  admin panel title is `<unicef_id> - grievance_ticket_1`; the activity log row reads `status\nAssigned\nIn Progress`;
+  the household members table shows the Latin name under the entered name (`Дмитро Коваль\nDmytro Koval`).
+- The note date is compared exactly with the stored `TicketNote.created_at` (UTC), not today's date.
+- Kept (1 finding): `ticket.save` in `test_na_finalize_skips_a_ticket_closed_while_the_operator_was_deciding`. Closing
+  the ticket while the operator is deciding is the scenario, so it can't move into a fixture.
+- `browser = login` alias removed.
 
 ### PR 10: shared helpers
 - Raised in review of PR #6655. `assert_labels`, `label` and `open_from_menu` live in
   `programme_population/conftest.py` and are imported by `people`, `program_details`, `payment_module` and
   `payment_verification`. `docs/guide-dev/testing.md` says utils belong in `extras/test_utils`: move them to
   `HopeTestBrowser` / `extras/test_utils/selenium.py`.
-- Drop the duplicate `assert_labels` in `grievance/test_ticket_details.py` (after PR 9).
