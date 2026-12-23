@@ -38,6 +38,7 @@ from hope.apps.household.services.household_recalculate_data import (
     recalculate_data,
 )
 from hope.apps.program.signals import adjust_program_size
+from hope.apps.registration_data.services.hde_individual_sync import BIOGRAPHIC_FIELDS, notify_individuals_updated
 from hope.apps.utils.security import is_root
 from hope.models import (
     Account,
@@ -200,6 +201,8 @@ class IndividualAdmin(
     def save_model(self, request: HttpRequest, obj: Individual, form: Any, change: bool) -> None:
         recalculation_needed = bool(RECALCULATION_INDIVIDUAL_FIELDS.intersection(form.changed_data))
         super().save_model(request, obj, form, change)
+        if BIOGRAPHIC_FIELDS.intersection(form.changed_data):
+            notify_individuals_updated(Individual.objects.filter(pk=obj.pk))
         if not recalculation_needed:
             return
         if obj.household:

@@ -2,6 +2,8 @@
 
 Changes are stored in an outbox (`HdeIndividualChange`) in the caller's transaction. Once it commits,
 `PushHdeIndividualChanges` sends everything waiting there in batches.
+
+Call these functions inside `transaction.atomic()`: they lock the individuals.
 """
 
 from typing import cast
@@ -10,7 +12,11 @@ from django.db import connection, transaction
 from django.db.models import QuerySet
 
 from hope.apps.registration_data.celery_tasks import push_hde_individual_changes_async_task
+from hope.apps.registration_data.tasks.push_hde_individual_changes import TEXT_FIELDS
 from hope.models import HdeIndividualChange, Individual
+
+# HDE needs an update only when one of these changes.
+BIOGRAPHIC_FIELDS = frozenset({*TEXT_FIELDS, "birth_date"})
 
 
 def notify_individuals_updated(individuals: QuerySet[Individual]) -> None:
@@ -33,9 +39,11 @@ def _store(operation: str, individuals: QuerySet[Individual]) -> None:
     known_to_hde = individuals.filter(rdi_merge_status=Individual.MERGED, country_workspace_id__isnull=False).exclude(
         country_workspace_id=""
     )
+    # Locked until commit, so versions of one individual grow in the order its changes are committed.
+    locked = known_to_hde.select_for_update(of=("self",)).order_by("pk")
     changes = [
         HdeIndividualChange(program_id=program_id, country_workspace_id=cast("str", cw_id), operation=operation)
-        for program_id, cw_id in known_to_hde.values_list("program_id", "country_workspace_id")
+        for program_id, cw_id in locked.values_list("program_id", "country_workspace_id")
     ]
     if not changes:
         return

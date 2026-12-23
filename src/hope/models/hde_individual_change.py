@@ -1,4 +1,12 @@
 from django.db import models
+from django.db.models.expressions import Func
+
+
+class ClockMicroseconds(Func):
+    """Microseconds since 1970 by the database clock, read at the moment the row is inserted."""
+
+    template = "(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::bigint"
+    output_field = models.BigIntegerField()
 
 
 class HdeIndividualChange(models.Model):
@@ -17,6 +25,11 @@ class HdeIndividualChange(models.Model):
         max_length=150, help_text="Kept here because the individual may be already deleted when the change is pushed."
     )
     operation = models.CharField(max_length=10, choices=OPERATION_CHOICES)
+    version = models.BigIntegerField(
+        db_default=ClockMicroseconds(),
+        editable=False,
+        help_text="HDE ignores a change with a lower version than the last one it applied to the individual.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
