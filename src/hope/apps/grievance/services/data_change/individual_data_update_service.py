@@ -50,6 +50,7 @@ from hope.apps.household.const import HEAD
 from hope.apps.household.services.household_recalculate_data import recalculate_data
 from hope.apps.household.services.locking import lock_household_then_individual
 from hope.apps.program.signals import adjust_program_size
+from hope.apps.registration_data.services.hde_individual_sync import BIOGRAPHIC_FIELDS, notify_individuals_updated
 from hope.apps.utils.phone import is_valid_phone_number
 from hope.models import Account, Area, Country, Document, Household, Individual, IndividualIdentity, log_create
 
@@ -369,6 +370,8 @@ class IndividualDataUpdateService(DataChangeService):
             **only_approved_data,
             updated_at=timezone.now(),
         )
+        if BIOGRAPHIC_FIELDS.intersection(only_approved_data):
+            notify_individuals_updated(Individual.objects.filter(id=new_individual.id))
 
         invalidate_household_and_individual_list_cache(new_individual.program_id)
         relationship_to_head_of_household = individual_data.get("relationship")

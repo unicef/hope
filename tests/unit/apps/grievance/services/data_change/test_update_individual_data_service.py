@@ -28,7 +28,7 @@ from extras.test_utils.factories import (
 from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.grievance.services.data_change.individual_data_update_service import IndividualDataUpdateService
 from hope.apps.household.api.caches import get_household_list_program_key, get_individual_list_program_key
-from hope.models import Currency, Document
+from hope.models import Currency, Document, HdeIndividualChange, Individual
 
 pytestmark = [
     pytest.mark.usefixtures("mock_elasticsearch"),
@@ -876,3 +876,53 @@ def test_close_individual_update_with_hh_fields_invalidates_household_cache(upda
         service.close(update_context["user"])
 
     assert get_household_list_program_key(program_id) > hh_cache_before
+
+
+@pytest.fixture
+def individual_in_hde(update_context: dict[str, Any]) -> Individual:
+    individual = update_context["individual"]
+    individual.country_workspace_id = "cw-1"
+    individual.given_name = "Jane"
+    individual.family_name = "Doe"
+    individual.save(update_fields=["country_workspace_id", "given_name", "family_name"])
+    return individual
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("given_name", "Renamed", id="text-field"),
+        pytest.param("birth_date", "1991-02-03", id="birth-date"),
+    ],
+)
+def test_close_with_approved_biographic_field_stores_update_for_hde(
+    update_context: dict[str, Any], individual_in_hde: Individual, field: str, value: str
+) -> None:
+    details = update_context["ticket"].individual_data_update_ticket_details
+    details.individual_data = {field: {"value": value, "approve_status": True}}
+    details.save()
+
+    IndividualDataUpdateService(update_context["ticket"], details).close(update_context["user"])
+
+    individual_in_hde.refresh_from_db()
+    assert str(getattr(individual_in_hde, field)) == value
+    assert list(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (individual_in_hde.program_id, "cw-1", "upsert")
+    ]
+
+
+def test_close_with_only_non_biographic_field_approved_stores_nothing_for_hde(
+    update_context: dict[str, Any], individual_in_hde: Individual
+) -> None:
+    details = update_context["ticket"].individual_data_update_ticket_details
+    details.individual_data = {
+        "email": {"value": "jane@example.com", "approve_status": True},
+        "given_name": {"value": "Renamed", "approve_status": False},
+    }
+    details.save()
+
+    IndividualDataUpdateService(update_context["ticket"], details).close(update_context["user"])
+
+    individual_in_hde.refresh_from_db()
+    assert (individual_in_hde.email, individual_in_hde.given_name) == ("jane@example.com", "Jane")
+    assert not HdeIndividualChange.objects.exists()

@@ -13,7 +13,7 @@ from extras.test_utils.factories import (
 )
 from hope.apps.grievance.services.reassign_roles_services import reassign_roles_on_disable_individual_service
 from hope.apps.household.const import HEAD, ROLE_ALTERNATE, ROLE_PRIMARY
-from hope.models import IndividualRoleInHousehold
+from hope.models import HdeIndividualChange, Household, Individual, IndividualRoleInHousehold
 
 pytestmark = pytest.mark.django_db
 
@@ -227,3 +227,101 @@ def test_reassign_alternate_role_to_individual_with_primary_role_in_another_hous
         individual=base_context["no_role_individual"],
     ).role
     assert external_role == ROLE_PRIMARY
+
+
+@pytest.fixture
+def household_in_hde(base_context: dict[str, Any]) -> Household:
+    for key, country_workspace_id in (
+        ("primary_collector_individual", "cw-old-head"),
+        ("alternate_collector_individual", "cw-other-member"),
+        ("no_role_individual", "cw-new-head"),
+    ):
+        base_context[key].country_workspace_id = country_workspace_id
+        base_context[key].save(update_fields=["country_workspace_id"])
+    return base_context["household"]
+
+
+def test_reassign_head_on_disable_individual_stores_updates_for_hde_for_whole_household(
+    base_context: dict[str, Any], household_in_hde: Household
+) -> None:
+    new_head = base_context["no_role_individual"]
+    role_reassign_data = {
+        HEAD: {"role": HEAD, "household": household_in_hde.id, "individual": new_head.id},
+        ROLE_PRIMARY: {"role": ROLE_PRIMARY, "household": household_in_hde.id, "individual": new_head.id},
+    }
+
+    reassign_roles_on_disable_individual_service(
+        base_context["primary_collector_individual"],
+        role_reassign_data,
+        base_context["user"],
+        base_context["program"],
+    )
+
+    new_head.refresh_from_db()
+    assert new_head.relationship == HEAD
+    assert sorted(HdeIndividualChange.objects.values_list("program", "country_workspace_id", "operation")) == [
+        (household_in_hde.program_id, "cw-new-head", "upsert"),
+        (household_in_hde.program_id, "cw-old-head", "upsert"),
+        (household_in_hde.program_id, "cw-other-member", "upsert"),
+    ]
+
+
+def test_reassign_only_collector_on_disable_individual_stores_nothing_for_hde(
+    base_context: dict[str, Any], household_in_hde: Household
+) -> None:
+    new_collector = base_context["no_role_individual"]
+    role_reassign_data = {
+        ROLE_ALTERNATE: {"role": ROLE_ALTERNATE, "household": household_in_hde.id, "individual": new_collector.id}
+    }
+
+    reassign_roles_on_disable_individual_service(
+        base_context["alternate_collector_individual"],
+        role_reassign_data,
+        base_context["user"],
+        base_context["program"],
+    )
+
+    assert household_in_hde.individuals_and_roles.get(role=ROLE_ALTERNATE).individual == new_collector
+    assert not HdeIndividualChange.objects.exists()
+
+
+@pytest.fixture
+def individual_in_other_household(base_context: dict[str, Any]) -> Individual:
+    other_household = HouseholdFactory(program=base_context["program"], business_area=base_context["business_area"])
+    return IndividualFactory(
+        household=other_household,
+        program=base_context["program"],
+        business_area=base_context["business_area"],
+        registration_data_import=other_household.registration_data_import,
+        country_workspace_id="cw-outside-head",
+    )
+
+
+def test_reassign_head_to_individual_from_other_household_stores_their_update_for_hde(
+    base_context: dict[str, Any], household_in_hde: Household, individual_in_other_household: Individual
+) -> None:
+    # The API accepts a head from another household, although the UI does not offer one.
+    role_reassign_data = {
+        HEAD: {"role": HEAD, "household": household_in_hde.id, "individual": individual_in_other_household.id},
+        ROLE_PRIMARY: {
+            "role": ROLE_PRIMARY,
+            "household": household_in_hde.id,
+            "individual": individual_in_other_household.id,
+        },
+    }
+
+    reassign_roles_on_disable_individual_service(
+        base_context["primary_collector_individual"],
+        role_reassign_data,
+        base_context["user"],
+        base_context["program"],
+    )
+
+    individual_in_other_household.refresh_from_db()
+    assert individual_in_other_household.relationship == HEAD
+    assert sorted(HdeIndividualChange.objects.values_list("country_workspace_id", flat=True)) == [
+        "cw-new-head",
+        "cw-old-head",
+        "cw-other-member",
+        "cw-outside-head",
+    ]

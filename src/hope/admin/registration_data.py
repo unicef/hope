@@ -26,6 +26,7 @@ from hope.apps.household.forms import MassEnrollForm
 from hope.apps.registration_data.celery_tasks import (
     merge_registration_data_import_async_task,
 )
+from hope.apps.registration_data.services.hde_individual_sync import notify_individuals_deleted
 from hope.apps.utils.elasticsearch_utils import (
     remove_elasticsearch_documents_by_matching_ids,
 )
@@ -270,6 +271,11 @@ class RegistrationDataImportAdmin(ViewOnUiMixin, AdminAutoCompleteSearchMixin, H
         household_ids = list(Household.objects.filter(registration_data_import=rdi).values_list("id", flat=True))
         hoh_ids = list(
             Household.objects.filter(registration_data_import=rdi).values_list("head_of_household_id", flat=True)
+        )
+        # Everyone `rdi.delete()` removes for good: also soft-deleted people, and people from other RDIs
+        # who live in this RDI's households.
+        notify_individuals_deleted(
+            Individual.all_objects.filter(Q(registration_data_import=rdi) | Q(household__registration_data_import=rdi))
         )
 
         GrievanceTicket.objects.filter(

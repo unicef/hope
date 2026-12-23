@@ -14,6 +14,7 @@ from hope.apps.household.services.household_recalculate_data import (
     RECALCULATION_INDIVIDUAL_FIELDS,
 )
 from hope.apps.program.signals import adjust_program_size
+from hope.apps.registration_data.services.hde_individual_sync import BIOGRAPHIC_FIELDS, notify_individuals_updated
 from hope.apps.registration_data.tasks.deduplicate import (
     DeduplicateTask,
     HardDocumentDeduplication,
@@ -434,6 +435,10 @@ class UniversalIndividualUpdateService:
         Document.objects.bulk_create(documents_to_create)
         Household.objects.bulk_update(households_to_update, household_fields_to_update)
         Individual.objects.bulk_update(individuals_to_update, individual_fields_to_update)
+        if BIOGRAPHIC_FIELDS.intersection(individual_fields_to_update):
+            notify_individuals_updated(
+                Individual.objects.filter(id__in=[individual.id for individual in individuals_to_update])
+            )
         populate_index(
             Individual.objects.filter(id__in=[individual.id for individual in individuals_to_update]),
             get_individual_doc(str(self.program.id)),
