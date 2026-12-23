@@ -20,7 +20,7 @@ from hope.models.grant import Grant
 pytestmark = pytest.mark.django_db
 
 
-def test_resending_household_with_population_originating_id_returns_500() -> None:
+def test_resending_household_with_population_originating_id_is_accepted_as_collision() -> None:
     # Programme with identification-key collision detection, RDI open for LAX pushes
     business_area = BusinessAreaFactory(slug="afghanistan")
     rdi = RegistrationDataImportFactory(
@@ -42,7 +42,7 @@ def test_resending_household_with_population_originating_id_returns_500() -> Non
     client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
 
     # Population: household H1 already merged, holding originating_id API#HH-1
-    HouseholdFactory(
+    household = HouseholdFactory(
         business_area=business_area,
         program=program,
         identification_key="HH-1",
@@ -70,7 +70,8 @@ def test_resending_household_with_population_originating_id_returns_500() -> Non
         format="json",
     )
 
-    # Pending insert collides with H1 on originating_id_hh_unique_constraint (covers pending rows too)
-    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-    assert response.json()["detail"] == "Failed to create lax households."
+    # The collision on identification_key is found before any insert, so originating_id is never duplicated
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["accepted"] == 1
+    assert list(rdi.extra_hh_rdis.all()) == [household]
     assert not PendingHousehold.objects.filter(registration_data_import=rdi).exists()
