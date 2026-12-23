@@ -1,8 +1,11 @@
-import logging
+from collections.abc import Callable
 from typing import Any
 
-from django.db import transaction
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from kombu import Queue
+from kombu.message import Message
 import pytest
 
 from extras.test_utils.factories import BusinessAreaFactory, IndividualFactory, ProgramFactory
@@ -13,8 +16,6 @@ from hope.apps.registration_data.services.hde_individual_sync import (
 from hope.models import AsyncRetryJob, HdeIndividualChange, Individual, Program
 
 pytestmark = pytest.mark.django_db
-
-PUSH_LOGGER_NAME = "hope.apps.registration_data.tasks.push_hde_individual_changes"
 
 
 @pytest.fixture
@@ -55,6 +56,16 @@ def individual_unknown_to_hde(request: pytest.FixtureRequest, program: Program) 
     return IndividualFactory(program=program, business_area=program.business_area, **request.param)
 
 
+@pytest.fixture
+def database_clock_microseconds() -> Callable[[], int]:
+    def read() -> int:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::bigint")
+            return cursor.fetchone()[0]
+
+    return read
+
+
 def test_notify_individuals_updated_stores_changes_with_their_program(
     individual: Individual, individual_in_other_program: Individual
 ) -> None:
@@ -79,19 +90,24 @@ def test_notify_individuals_deleted_stores_change_that_outlives_the_individual(i
 
 
 def test_notify_individuals_updated_pushes_changes_after_commit(
-    individual: Individual, caplog: pytest.LogCaptureFixture, django_capture_on_commit_callbacks: Any
+    individual: Individual,
+    receive_from_hde_queue: Callable[[], list[Message]],
+    django_capture_on_commit_callbacks: Any,
 ) -> None:
-    caplog.set_level(logging.INFO, logger=PUSH_LOGGER_NAME)
-
     with django_capture_on_commit_callbacks(execute=True):
         notify_individuals_updated(Individual.objects.filter(id=individual.id))
 
-    assert "[HDE sync stub] afghanistan/abc1: 1 change(s) {'cw-1': 'upsert'}" in caplog.messages
+    (message,) = receive_from_hde_queue()
+    (item,) = message.decode()["payload"]["items"]
+    assert (item["op"], item["reference_pk"]) == ("upsert", "cw-1")
     assert not HdeIndividualChange.objects.exists()
 
 
 def test_notify_called_repeatedly_in_one_transaction_queues_one_push(
-    individual: Individual, individual_in_other_program: Individual, django_capture_on_commit_callbacks: Any
+    individual: Individual,
+    individual_in_other_program: Individual,
+    hde_queue: Queue,
+    django_capture_on_commit_callbacks: Any,
 ) -> None:
     with django_capture_on_commit_callbacks(execute=True):
         notify_individuals_updated(Individual.objects.filter(id=individual.id))
@@ -103,7 +119,10 @@ def test_notify_called_repeatedly_in_one_transaction_queues_one_push(
 
 
 def test_notify_after_rolled_back_savepoint_still_queues_push(
-    individual: Individual, individual_in_other_program: Individual, django_capture_on_commit_callbacks: Any
+    individual: Individual,
+    individual_in_other_program: Individual,
+    hde_queue: Queue,
+    django_capture_on_commit_callbacks: Any,
 ) -> None:
     with django_capture_on_commit_callbacks(execute=True):
         with transaction.atomic():
@@ -145,3 +164,30 @@ def test_notify_individuals_deleted_stores_soft_deleted_individual(soft_deleted_
     notify_individuals_deleted(Individual.all_objects.filter(id=soft_deleted_individual.id))
 
     assert HdeIndividualChange.objects.get().country_workspace_id == "cw-3"
+
+
+def test_notify_individuals_updated_stores_database_time_in_microseconds_as_version(
+    individual: Individual, database_clock_microseconds: Callable[[], int]
+) -> None:
+    before = database_clock_microseconds()
+
+    notify_individuals_updated(Individual.objects.filter(id=individual.id))
+
+    assert before <= HdeIndividualChange.objects.get().version <= database_clock_microseconds()
+
+
+def test_notify_twice_in_one_transaction_stores_growing_versions(individual: Individual) -> None:
+    notify_individuals_updated(Individual.objects.filter(id=individual.id))
+    notify_individuals_deleted(Individual.objects.filter(id=individual.id))
+
+    update_version, delete_version = HdeIndividualChange.objects.order_by("id").values_list("version", flat=True)
+    assert update_version < delete_version
+
+
+def test_notify_individuals_deleted_locks_individuals_before_storing_changes(individual: Individual) -> None:
+    with CaptureQueriesContext(connection) as queries:
+        notify_individuals_deleted(Individual.objects.filter(id=individual.id))
+
+    lock, insert = [query["sql"] for query in queries.captured_queries]
+    assert lock.endswith('FOR UPDATE OF "household_individual"')
+    assert insert.startswith('INSERT INTO "registration_data_hdeindividualchange"')
