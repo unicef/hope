@@ -2,16 +2,62 @@ from collections.abc import Iterable
 import re
 from typing import Any
 
-GEOLOCATION_REGEX = re.compile(r"^(-?\d+\.\d+?,\s*-?\d+\.\d+?)$")
+from hope.apps.registration_data.validators import UploadXLSXInstanceValidator
+
+_RDI_VALIDATOR = UploadXLSXInstanceValidator.__new__(UploadXLSXInstanceValidator)
+_RDI_VALIDATOR.all_fields = {}
+
 _MULTISELECT_SPLIT_REGEX = re.compile(r"[,\s;]+")
 _TRUE_VALUES = frozenset({"true", "1"})
 _FALSE_VALUES = frozenset({"false", "0"})
 
 
+def normalize_excel_value(value: Any) -> Any:
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
 def is_valid_geolocation(value: Any) -> bool:
     if not isinstance(value, str):
         return False
-    return bool(GEOLOCATION_REGEX.match(value.strip()))
+    return _RDI_VALIDATOR.geolocation_validator(value.strip(), "")
+
+
+def choice_is_valid(value: Any, choices: Iterable[Any]) -> bool:
+    return _RDI_VALIDATOR._validate_select_one_choice(value, {str(choice) for choice in choices})
+
+
+def multiselect_choices_are_valid(value: Any, choices: Iterable[Any]) -> bool:
+    items = split_multiselect_values(value)
+    if not items:
+        return False
+    return _RDI_VALIDATOR._validate_select_many_choice(",".join(items), {str(choice) for choice in choices})
+
+
+def canonical_single_choice(value: Any, choices: Iterable[Any]) -> Any:
+    if value is None or value == "":
+        return None
+    stripped = str(value).strip()
+    for choice in choices:
+        if str(choice) == stripped:
+            return choice
+    return value
+
+
+def canonical_multiselect_choices(value: Any, choices: Iterable[Any]) -> list[Any] | None:
+    if value is None or value == "":
+        return None
+    choice_map = {str(choice): choice for choice in choices}
+    result = []
+    for token in split_multiselect_values(value):
+        if token in choice_map:
+            result.append(choice_map[token])
+        elif token.upper() in choice_map:
+            result.append(choice_map[token.upper()])
+        else:
+            result.append(token)
+    return result
 
 
 def split_multiselect_values(value: Any) -> list[str]:

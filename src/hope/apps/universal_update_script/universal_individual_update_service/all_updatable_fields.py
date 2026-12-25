@@ -9,6 +9,7 @@ from phonenumber_field.modelfields import PhoneNumberField
 from hope.apps.universal_update_script.universal_individual_update_service.validator_and_handlers import (
     handle_admin_field,
     handle_boolean_field,
+    handle_choices_field,
     handle_country_field,
     handle_currency_field,
     handle_date_field,
@@ -174,7 +175,7 @@ def _resolve_field_spec(model_class: type[models.Model], field_name: str) -> tup
     if isinstance(model_field, MultiSelectField):
         return (validate_multiselect_choices, handle_multiselect_field)
     if getattr(model_field, "choices", None):
-        return (validate_choices, None)
+        return (validate_choices, handle_choices_field)
     for field_cls, spec in _FIELD_TYPE_SPECS:
         if isinstance(model_field, field_cls):
             return spec

@@ -1,9 +1,12 @@
+from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any
 from unittest.mock import patch
 
 from constance.test import override_config
 from django.core.files.base import ContentFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 import openpyxl
 import pytest
@@ -30,6 +33,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     get_generator_handler,
     handle_admin_field,
     handle_boolean_field,
+    handle_choices_field,
     handle_country_field,
     handle_currency_field,
     handle_date_field,
@@ -1833,7 +1837,7 @@ def test_update_admin2_rejects_when_parent_admin1_missing(
     assert errors == [f"Row: 2 - Administrative area admin2 ({admin2.p_code}) requires parent admin1 to be set"]
 
 
-def test_update_admin1_rejects_conflict_with_existing_household_admin2(
+def test_update_admin1_clears_existing_lower_levels(
     individual: Individual, program: Program, admin2: Area, other_admin1: Area
 ) -> None:
     individual.household.admin2 = admin2
@@ -1841,14 +1845,24 @@ def test_update_admin1_rejects_conflict_with_existing_household_admin2(
     universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin1"])
     service = UniversalIndividualUpdateService(universal_update)
 
-    errors = _validate_row(service, ["unicef_id", "admin1"], [individual.unicef_id, other_admin1.p_code])
+    headers = ["unicef_id", "admin1"]
+    assert _validate_row(service, headers, [individual.unicef_id, other_admin1.p_code]) == []
 
-    assert errors == [
-        (
-            f"Row: 2 - Administrative area admin1 ({other_admin1.p_code}) does not match "
-            f"existing child admin2 ({admin2.p_code})"
-        )
-    ]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([individual.unicef_id, other_admin1.p_code])
+    with patch(
+        "hope.apps.universal_update_script.universal_individual_update_service"
+        ".universal_individual_update_service.populate_index"
+    ):
+        service.handle_update(ws, headers)
+
+    individual.household.refresh_from_db()
+    assert individual.household.admin1 == other_admin1
+    assert individual.household.admin2 is None
+    assert individual.household.admin3 is None
+    assert individual.household.admin4 is None
 
 
 @pytest.fixture
@@ -1964,6 +1978,7 @@ def test_validate_flex_field_handles_all_attribute_types(
         "bad-date for column visit_date is not a valid date"
     )
     assert validate_flex_field("opt_a", "status_one", Individual, business_area, program, ctx=ctx) is None
+    assert validate_flex_field(" opt_a ", "status_one", Individual, business_area, program, ctx=ctx) is None
     assert "Invalid value opt_z for column status_one" in (
         validate_flex_field("opt_z", "status_one", Individual, business_area, program, ctx=ctx) or ""
     )
@@ -2006,6 +2021,7 @@ def test_handle_flex_field_casts_all_attribute_types(
         "opt_a",
         "opt_b",
     ]
+    assert handle_flex_field(" opt_a ", "flex_ind__status_one", individual, business_area, program, ctx=ctx) == "opt_a"
     assert handle_flex_field("NEW", "flex_hh__eggs", hh, business_area, program, ctx=ctx) == "NEW"
 
 
@@ -2451,6 +2467,8 @@ def test_admin_validator_and_handler_resolve_from_context(
         handle_admin_field(admin1.p_code, "admin1", individual.household, program.business_area, program, ctx=ctx)
         == admin1
     )
+    assert handle_admin_field(None, "admin1", individual.household, program.business_area, program, ctx=ctx) is None
+    assert handle_admin_field("", "admin1", individual.household, program.business_area, program, ctx=ctx) is None
 
 
 def test_pdu_flex_field_is_rejected(
@@ -2523,7 +2541,7 @@ def test_model_driven_field_registry_resolves_types_choices_and_overrides(
     assert len(household_fields) == 47
     assert individual_fields["given_name"] == ("given_name", validate_max_length, None)
     assert household_fields["address"] == ("address", validate_max_length, None)
-    assert individual_fields["preferred_language"] == ("preferred_language", validate_choices, None)
+    assert individual_fields["preferred_language"] == ("preferred_language", validate_choices, handle_choices_field)
     assert individual_fields["first_registration_date"] == ("first_registration_date", validate_date, handle_date_field)
     assert household_fields["hh__first_registration_date"] == (
         "first_registration_date",
@@ -2565,14 +2583,25 @@ def test_boolean_and_multiselect_primitives_and_strict_phone_validation(
     assert validate_boolean("yes", "returnee", Household, business_area, program) == (
         "yes for column returnee is not a valid boolean allowed values are TRUE or FALSE"
     )
+    assert validate_choices("MALE ", "sex", Individual, business_area, program) is None
+    assert handle_choices_field("MALE ", "sex", individual, business_area, program) == "MALE"
     assert (
         validate_multiselect_choices("SEEING; HEARING", "observed_disability", Individual, business_area, program)
+        is None
+    )
+    assert (
+        validate_multiselect_choices("seeing; HEARING", "observed_disability", Individual, business_area, program)
         is None
     )
     assert handle_multiselect_field("SEEING; HEARING", "observed_disability", individual, business_area, program) == [
         "SEEING",
         "HEARING",
     ]
+    assert handle_multiselect_field("seeing; HEARING", "observed_disability", individual, business_area, program) == [
+        "SEEING",
+        "HEARING",
+    ]
+    assert handle_multiselect_field("a, b", "unknown", None, business_area, program) == ["a", "b"]
     # Universal Update keeps strict phone validation (parseable-but-invalid numbers are rejected)
     assert validate_phone_number("+48000000000", "phone_no", Individual, business_area, program) == (
         "+48000000000 for column phone_no is not a valid phone number"
@@ -2896,3 +2925,301 @@ def test_numeric_facility_and_admin_lookups_from_excel(
         )
         == numeric_facility
     )
+
+
+def test_handle_datetime_field_preserves_time_from_excel_datetime(
+    individual: Individual,
+    program: Program,
+) -> None:
+    aware = datetime(2024, 5, 1, 14, 30, tzinfo=UTC)
+    naive = datetime(2024, 5, 1, 14, 30)
+
+    assert (
+        handle_datetime_field(aware, "first_registration_date", individual.household, program.business_area, program)
+        == aware
+    )
+    assert handle_datetime_field(
+        naive, "first_registration_date", individual.household, program.business_area, program
+    ) == naive.replace(tzinfo=UTC)
+    parsed = handle_datetime_field(
+        "2024-05-01T14:30:00", "first_registration_date", individual.household, program.business_area, program
+    )
+    assert parsed is not None
+    assert parsed.hour == 14
+
+
+def test_validate_rejects_merged_admin_hierarchy_conflict_across_rows(
+    individual: Individual,
+    second_member_in_same_household: Individual,
+    program: Program,
+    admin2: Area,
+    other_admin1: Area,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin1", "admin2"])
+    service = UniversalIndividualUpdateService(universal_update)
+    headers = ["unicef_id", "admin1", "admin2"]
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([individual.unicef_id, other_admin1.p_code, None])
+    ws.append([second_member_in_same_household.unicef_id, None, admin2.p_code])
+
+    assert service.validate(ws, headers) == [
+        (
+            f"Row: 3 - Administrative area admin2 ({admin2.p_code}) does not belong to "
+            f"parent admin1 ({other_admin1.p_code})"
+        )
+    ]
+
+
+def test_handle_update_applies_merged_admin_values_across_rows(
+    individual: Individual,
+    second_member_in_same_household: Individual,
+    program: Program,
+    other_admin1: Area,
+    other_admin2: Area,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin1", "admin2"])
+    service = UniversalIndividualUpdateService(universal_update)
+    headers = ["unicef_id", "admin1", "admin2"]
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([second_member_in_same_household.unicef_id, None, other_admin2.p_code])
+    ws.append([individual.unicef_id, other_admin1.p_code, None])
+
+    assert service.validate(ws, headers) == []
+    with patch(
+        "hope.apps.universal_update_script.universal_individual_update_service"
+        ".universal_individual_update_service.populate_index"
+    ):
+        service.handle_update(ws, headers)
+
+    individual.household.refresh_from_db()
+    assert individual.household.admin1 == other_admin1
+    assert individual.household.admin2 == other_admin2
+
+
+def test_validate_reports_existing_child_mismatch_when_parent_unchanged(
+    individual: Individual,
+    program: Program,
+    admin1: Area,
+    other_admin2: Area,
+) -> None:
+    individual.household.admin1 = admin1
+    individual.household.admin2 = other_admin2
+    individual.household.save(update_fields=["admin1", "admin2"])
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin1"])
+    service = UniversalIndividualUpdateService(universal_update)
+
+    assert _validate_row(service, ["unicef_id", "admin1"], [individual.unicef_id, admin1.p_code]) == [
+        (
+            f"Row: 2 - Administrative area admin1 ({admin1.p_code}) does not match "
+            f"existing child admin2 ({other_admin2.p_code})"
+        )
+    ]
+
+
+def test_handle_update_requires_exactly_one_individual(
+    universal_update_minimal: UniversalUpdate,
+    individual: Individual,
+) -> None:
+    service = UniversalIndividualUpdateService(universal_update_minimal)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["unicef_id"])
+    ws.append(["IND-MISSING"])
+    with pytest.raises(ValueError, match="Individual with unicef_id IND-MISSING not found"):
+        service.handle_update(ws, ["unicef_id"])
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["unicef_id"])
+    ws.append([individual.unicef_id])
+    with (
+        patch.object(
+            service,
+            "_fetch_individuals_by_unicef_id",
+            return_value={individual.unicef_id: [individual, individual]},
+        ),
+        pytest.raises(ValueError, match=f"Multiple individuals with unicef_id {individual.unicef_id} found"),
+    ):
+        service.handle_update(ws, ["unicef_id"])
+
+
+def test_whole_floats_are_normalized_for_validation_and_flex_handling(
+    individual: Individual,
+    program: Program,
+) -> None:
+    choice = FlexibleAttributeChoice.objects.create(list_name="numbers", name="1", label={"English(EN)": "One"})
+    numeric_choice = FlexibleAttribute.objects.create(
+        name="numeric_choice",
+        type=FlexibleAttribute.SELECT_ONE,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "Numeric Choice"},
+    )
+    numeric_choice.choices.add(choice)
+    FlexibleAttribute.objects.create(
+        name="string_code",
+        type=FlexibleAttribute.STRING,
+        associated_with=FlexibleAttribute.ASSOCIATED_WITH_INDIVIDUAL,
+        label={"English(EN)": "String Code"},
+    )
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        individual_flex_fields_fields=["numeric_choice", "string_code"],
+    )
+    service = UniversalIndividualUpdateService(universal_update)
+    headers = ["unicef_id", "flex_ind__numeric_choice", "flex_ind__string_code"]
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([individual.unicef_id, 1.0, 123456.0])
+    assert service.validate(ws, headers) == []
+
+    with patch(
+        "hope.apps.universal_update_script.universal_individual_update_service"
+        ".universal_individual_update_service.populate_index"
+    ):
+        service.handle_update(ws, headers)
+
+    individual.refresh_from_db()
+    assert individual.flex_fields["numeric_choice"] == "1"
+    assert individual.flex_fields["string_code"] == "123456"
+
+
+def test_handle_documents_update_uses_document_type_id_without_extra_query(
+    individual: Individual,
+    program: Program,
+    document_national_id: Document,
+    django_assert_num_queries,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(program=program)
+    universal_update.document_types.add(document_national_id.type)
+    service = UniversalIndividualUpdateService(universal_update)
+    headers = ["unicef_id", "national_id_no_i_c", "national_id_country_i_c"]
+
+    with django_assert_num_queries(1):
+        documents_to_update, documents_to_create = service.handle_documents_update(
+            (individual.unicef_id, "UPDATED-NR", "Poland"), headers, individual
+        )
+
+    assert documents_to_create == []
+    assert len(documents_to_update) == 1
+    assert documents_to_update[0].pk == document_national_id.pk
+    assert documents_to_update[0].document_number == "UPDATED-NR"
+
+
+def test_handle_documents_update_ignores_documents_of_other_types(
+    individual: Individual,
+    program: Program,
+    document_national_id: Document,
+) -> None:
+    other_type = DocumentType.objects.create(key="other_doc", label="Other Doc")
+    universal_update = UniversalUpdate.objects.create(program=program)
+    universal_update.document_types.add(other_type)
+    service = UniversalIndividualUpdateService(universal_update)
+    country = document_national_id.country
+    headers = ["unicef_id", "other_doc_no_i_c", "other_doc_country_i_c"]
+
+    documents_to_update, documents_to_create = service.handle_documents_update(
+        (individual.unicef_id, "OTHER-1", country.name), headers, individual
+    )
+
+    assert documents_to_update == []
+    assert len(documents_to_create) == 1
+    assert documents_to_create[0].type == other_type
+
+
+def test_handle_account_update_skips_unchanged_accounts(
+    universal_update_with_accounts: UniversalUpdate,
+    individual: Individual,
+    wallet: Account,
+) -> None:
+    service = UniversalIndividualUpdateService(universal_update_with_accounts)
+    headers = [
+        "unicef_id",
+        "account__mobile__financial_institution_pk",
+        "account__mobile__number",
+        "account__mobile__provider",
+    ]
+
+    with (
+        patch.object(Account, "save") as save_mock,
+        patch.object(Account, "update_unique_field") as unique_mock,
+    ):
+        service.handle_account_update((individual.unicef_id, None, None, None), headers, individual)
+    save_mock.assert_not_called()
+    unique_mock.assert_not_called()
+
+    with (
+        patch.object(Account, "save") as save_mock,
+        patch.object(Account, "update_unique_field") as unique_mock,
+    ):
+        service.handle_account_update(
+            (individual.unicef_id, wallet.financial_institution_id, wallet.number, "Example Provider"),
+            headers,
+            individual,
+        )
+    save_mock.assert_not_called()
+    unique_mock.assert_not_called()
+
+
+def test_handle_update_with_invalid_admin_value_on_household_without_admins(
+    individual: Individual,
+    program: Program,
+) -> None:
+    individual.household.admin1 = None
+    individual.household.admin2 = None
+    individual.household.admin3 = None
+    individual.household.admin4 = None
+    individual.household.save(update_fields=["admin1", "admin2", "admin3", "admin4"])
+    universal_update = UniversalUpdate.objects.create(program=program, household_fields=["admin1"])
+    service = UniversalIndividualUpdateService(universal_update)
+    headers = ["unicef_id", "admin1"]
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    ws.append([individual.unicef_id, "INVALID"])
+    with patch(
+        "hope.apps.universal_update_script.universal_individual_update_service"
+        ".universal_individual_update_service.populate_index"
+    ):
+        service.handle_update(ws, headers)
+
+    individual.household.refresh_from_db()
+    assert individual.household.admin1 is None
+
+
+def test_generate_xlsx_template_reuses_fetched_queryset_without_per_row_queries(
+    individual: Individual,
+    second_member_in_same_household: Individual,
+    program: Program,
+    document_national_id: Document,
+    account_type: AccountType,
+    wallet: Account,
+) -> None:
+    universal_update = UniversalUpdate.objects.create(
+        program=program,
+        unicef_ids=individual.unicef_id,
+        individual_fields=["given_name"],
+    )
+    universal_update.document_types.add(document_national_id.type)
+    universal_update.account_types.add(account_type)
+    service = UniversalIndividualUpdateService(universal_update)
+
+    with CaptureQueriesContext(connection) as one_individual_queries:
+        service.generate_xlsx_template()
+
+    universal_update.unicef_ids = f"{individual.unicef_id}, {second_member_in_same_household.unicef_id}"
+    with CaptureQueriesContext(connection) as two_individuals_queries:
+        template = service.generate_xlsx_template()
+
+    assert len(two_individuals_queries.captured_queries) == len(one_individual_queries.captured_queries)
+    template.seek(0)
+    workbook = openpyxl.load_workbook(template, data_only=True)
+    assert workbook.active.max_row == 3

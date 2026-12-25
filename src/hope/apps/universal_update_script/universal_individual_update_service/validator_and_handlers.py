@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, cast
 
@@ -12,7 +12,11 @@ from phonenumber_field.phonenumber import PhoneNumber
 from hope.apps.core.currency_resolution import resolve_active_currency_or_none
 from hope.apps.core.utils import timezone_datetime
 from hope.apps.universal_update_script.universal_individual_update_service.validation_primitives import (
+    canonical_multiselect_choices,
+    canonical_single_choice,
+    choice_is_valid,
     is_valid_geolocation,
+    multiselect_choices_are_valid,
     parse_boolean,
     split_multiselect_values,
 )
@@ -59,6 +63,10 @@ def handle_datetime_field(
 ) -> datetime | None:
     if value is None or value == "":
         return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=UTC)
+        return value
     return timezone_datetime(value)
 
 
@@ -139,7 +147,19 @@ def handle_multiselect_field(
 ) -> list[str] | None:
     if value is None or value == "":
         return None
+    if isinstance(household, Model):
+        choices = _get_field_choices_values(type(household), name)
+        return canonical_multiselect_choices(value, choices)
     return split_multiselect_values(value)
+
+
+def handle_choices_field(
+    value: Any, name: str, household: Any, business_area: BusinessArea, program: Program, **kwargs: Any
+) -> Any:
+    if value is None or value == "":
+        return None
+    choices = _get_field_choices_values(type(household), name) if isinstance(household, Model) else []
+    return canonical_single_choice(value, choices)
 
 
 ADMIN_LEVEL_BY_FIELD: dict[str, int] = {
@@ -191,63 +211,50 @@ def validate_admin(  # noqa: PLR0913 – uniform validator interface
     return None
 
 
-def _resolve_effective_admin_areas(
-    row_admin_values: dict[str, Any],
-    household: Household,
+def get_household_admin_areas(household: Household) -> dict[str, Area | None]:
+    return {field_name: getattr(household, field_name, None) for field_name in ADMIN_LEVEL_BY_FIELD}
+
+
+def _resolve_provided_admin_areas(
+    admin_values: dict[str, Any],
     *,
     ctx: ValidationContext,
-) -> tuple[dict[int, Area | None], set[int], set[int]]:
-    effective_areas: dict[int, Area | None] = {}
-    updated_levels: set[int] = set()
+) -> tuple[dict[str, Area], set[int]]:
+    provided_areas: dict[str, Area] = {}
     invalid_levels: set[int] = set()
-
     for field_name, level in ADMIN_LEVEL_BY_FIELD.items():
-        incoming = row_admin_values.get(field_name)
-        if incoming is None or incoming == "":
-            effective_areas[level] = getattr(household, field_name, None)
+        value = admin_values.get(field_name)
+        if value is None or value == "":
             continue
-        updated_levels.add(level)
-        area = _lookup_area(incoming, ctx=ctx)
+        area = _lookup_area(value, ctx=ctx)
         if area is None or area.area_type.area_level != level:
             invalid_levels.add(level)
-            effective_areas[level] = None
         else:
-            effective_areas[level] = area
+            provided_areas[field_name] = area
+    return provided_areas, invalid_levels
 
-    return effective_areas, updated_levels, invalid_levels
 
-
-def validate_admin_hierarchy(
-    row_admin_values: dict[str, Any],
-    household: Household,
-    business_area: BusinessArea,
-    *,
-    ctx: ValidationContext,
+def _validate_resolved_admin_areas(
+    effective_areas: dict[str, Area | None],
+    provided_areas: dict[str, Area],
+    invalid_levels: set[int],
 ) -> dict[str, str]:
-    """Validate parent-child consistency across admin1..admin4 using effective row + household values."""
-    effective_areas, updated_levels, invalid_levels = _resolve_effective_admin_areas(
-        row_admin_values, household, ctx=ctx
-    )
-
     errors: dict[str, str] = {}
     for level in (2, 3, 4):
-        parent_level = level - 1
-        if (level not in updated_levels and parent_level not in updated_levels) or (
-            level in invalid_levels or parent_level in invalid_levels
-        ):
-            continue
-        child_area = effective_areas[level]
-        parent_area = effective_areas[parent_level]
-        if child_area is None:
+        if level in invalid_levels or (level - 1) in invalid_levels:
             continue
         child_field = f"admin{level}"
-        parent_field = f"admin{parent_level}"
+        parent_field = f"admin{level - 1}"
+        child_area = effective_areas.get(child_field)
+        parent_area = effective_areas.get(parent_field)
+        if child_area is None:
+            continue
         if parent_area is None:
             errors[child_field] = (
                 f"Administrative area {child_field} ({child_area.p_code}) requires parent {parent_field} to be set"
             )
         elif child_area.parent_id != parent_area.id:
-            if level in updated_levels:
+            if child_field in provided_areas:
                 errors[child_field] = (
                     f"Administrative area {child_field} ({child_area.p_code}) does not belong to "
                     f"parent {parent_field} ({parent_area.p_code})"
@@ -258,6 +265,34 @@ def validate_admin_hierarchy(
                     f"existing child {child_field} ({child_area.p_code})"
                 )
     return errors
+
+
+def resolve_admin_areas(
+    admin_values: dict[str, Any],
+    existing_areas: dict[str, Area | None],
+    *,
+    ctx: ValidationContext,
+) -> tuple[dict[str, Area | None], dict[str, str]]:
+    """Resolve merged admin changes, clearing lower levels when a parent changes."""
+    provided_areas, invalid_levels = _resolve_provided_admin_areas(admin_values, ctx=ctx)
+    effective_areas: dict[str, Area | None] = {}
+    ancestor_changed = False
+    for field_name, level in ADMIN_LEVEL_BY_FIELD.items():
+        existing = existing_areas.get(field_name)
+        if level in invalid_levels:
+            effective_areas[field_name] = existing
+            continue
+        provided = provided_areas.get(field_name)
+        if provided is not None:
+            effective_areas[field_name] = provided
+            if existing is None or existing.id != provided.id:
+                ancestor_changed = True
+        elif ancestor_changed:
+            effective_areas[field_name] = None
+        else:
+            effective_areas[field_name] = existing
+    errors = _validate_resolved_admin_areas(effective_areas, provided_areas, invalid_levels)
+    return effective_areas, errors
 
 
 FACILITY_ADMIN_P_CODE_COLUMN = "facility_admin_p_code"
@@ -426,7 +461,7 @@ def validate_choices(
     if value is None or value == "":
         return None
     choices = _get_field_choices_values(model_class, name)
-    if value not in choices:
+    if not choice_is_valid(value, choices):
         return f"Invalid value {value} for column {name} allowed values are {choices}"
     return None
 
@@ -436,9 +471,8 @@ def validate_multiselect_choices(
 ) -> str | None:
     if value is None or value == "":
         return None
-    items = split_multiselect_values(value)
     choices = _get_field_choices_values(model_class, name)
-    if not items or any(item not in choices for item in items):
+    if not multiselect_choices_are_valid(value, choices):
         return f"Invalid value {value} for column {name} allowed values are {choices}"
     return None
 
@@ -519,14 +553,13 @@ def _validate_geopoint_flex_value(value: Any, name: str) -> str | None:
 
 
 def _validate_select_one_flex_value(value: Any, name: str, valid_choices: set[str]) -> str | None:
-    if str(value) not in valid_choices:
+    if not choice_is_valid(value, valid_choices):
         return f"Invalid value {value} for column {name} allowed values are {sorted(valid_choices)}"
     return None
 
 
 def _validate_select_many_flex_value(value: Any, name: str, valid_choices: set[str]) -> str | None:
-    tokens = split_multiselect_values(value)
-    if not tokens or any(token not in valid_choices for token in tokens):
+    if not multiselect_choices_are_valid(value, valid_choices):
         return f"Invalid value {value} for column {name} allowed values are {sorted(valid_choices)}"
     return None
 
@@ -569,7 +602,6 @@ _FLEX_TYPE_HANDLERS: dict[str, Callable[[Any, FlexibleAttribute], Any]] = {
     FlexibleAttribute.DECIMAL: lambda v, _a: _parse_strict_decimal(v),
     FlexibleAttribute.DATE: lambda v, _a: timezone_datetime(v).date().isoformat(),
     FlexibleAttribute.GEOPOINT: lambda v, _a: [float(part.strip()) for part in str(v).split(",")],
-    FlexibleAttribute.SELECT_MANY: lambda v, _a: split_multiselect_values(v),
 }
 
 
@@ -586,9 +618,13 @@ def handle_flex_field(  # noqa: PLR0913 – uniform validator interface
         return None
     attr_name = column_name.split("__", 1)[1] if "__" in column_name else column_name
     associated_with = _associated_with_for_model(target_object)
-    flex_attr, _choices = _lookup_flex_attribute(attr_name, associated_with, ctx=ctx)
+    flex_attr, valid_choices = _lookup_flex_attribute(attr_name, associated_with, ctx=ctx)
     if flex_attr is None:
         return value
+    if flex_attr.type == FlexibleAttribute.SELECT_ONE:
+        return canonical_single_choice(value, valid_choices)
+    if flex_attr.type == FlexibleAttribute.SELECT_MANY:
+        return canonical_multiselect_choices(value, valid_choices)
     handler_fn = _FLEX_TYPE_HANDLERS.get(flex_attr.type)
     if handler_fn is None:
         return str(value)

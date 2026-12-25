@@ -6,6 +6,7 @@ from typing import Any
 from zipfile import BadZipFile
 
 from django.db import transaction
+from django.db.models import Prefetch
 from django.utils.functional import cached_property
 import openpyxl
 from openpyxl import load_workbook
@@ -32,6 +33,7 @@ from hope.apps.universal_update_script.universal_individual_update_service.all_u
     individual_fields,
 )
 from hope.apps.universal_update_script.universal_individual_update_service.validation_primitives import (
+    normalize_excel_value,
     parse_boolean,
     validate_document_number_regexes,
 )
@@ -41,7 +43,8 @@ from hope.apps.universal_update_script.universal_individual_update_service.valid
     ValidationContext,
     _parse_strict_integer,
     get_generator_handler,
-    validate_admin_hierarchy,
+    get_household_admin_areas,
+    resolve_admin_areas,
     validate_boolean,
 )
 from hope.apps.utils.elasticsearch_utils import populate_index
@@ -123,7 +126,7 @@ class UniversalIndividualUpdateService:
     def _build_validation_context(self) -> ValidationContext:
         areas_by_p_code = {
             area.p_code: area
-            for area in Area.objects.select_related("area_type").filter(
+            for area in Area.objects.select_related("area_type", "parent__parent__parent").filter(
                 area_type__country__in=self.business_area.countries.all(),
                 p_code__isnull=False,
             )
@@ -206,11 +209,8 @@ class UniversalIndividualUpdateService:
         self, row: tuple[Any, ...], headers: list[str], household: Any
     ) -> dict[str, str]:
         field_errors: dict[str, str] = {}
-        row_admin_values: dict[str, Any] = {}
         for field, (name, validator, _handler) in self.household_fields.items():
             value = row[headers.index(field)]
-            if name in ADMIN_LEVEL_BY_FIELD:
-                row_admin_values[name] = value
             if validator is None:
                 continue
             kwargs: dict[str, Any] = {}
@@ -219,8 +219,6 @@ class UniversalIndividualUpdateService:
             error = validator(value, name, Household, self.business_area, self.program, ctx=self.ctx, **kwargs)
             if error:
                 field_errors[field] = error
-        if row_admin_values:
-            field_errors.update(validate_admin_hierarchy(row_admin_values, household, self.business_area, ctx=self.ctx))
         return field_errors
 
     def _validate_individual_fields_dict(self, row: tuple[Any, ...], headers: list[str]) -> dict[str, str]:
@@ -421,13 +419,17 @@ class UniversalIndividualUpdateService:
             )
             .select_related(
                 "household__currency",
+                "household__country_origin",
                 "household__admin1",
                 "household__admin2",
                 "household__admin3",
                 "household__admin4",
                 "household__facility__admin_area",
             )
-            .prefetch_related("documents", "accounts__account_type")
+            .prefetch_related(
+                Prefetch("documents", queryset=Document.objects.select_related("country")),
+                "accounts__account_type",
+            )
         )
         grouped: dict[str, list[Individual]] = defaultdict(list)
         for individual in queryset:
@@ -442,9 +444,10 @@ class UniversalIndividualUpdateService:
     ) -> list[tuple[int, tuple[Any, ...], str]]:
         chunk_rows: list[tuple[int, tuple[Any, ...], str]] = []
         for row_index, row in chunk:
-            unicef_id = self._extract_unicef_id(row, uid_idx)
+            normalized_row = tuple(normalize_excel_value(cell) for cell in row)
+            unicef_id = self._extract_unicef_id(normalized_row, uid_idx)
             if unicef_id is not None:
-                chunk_rows.append((row_index, row, unicef_id))
+                chunk_rows.append((row_index, normalized_row, unicef_id))
         return chunk_rows
 
     def validate(self, sheet: Worksheet, headers: list[str]) -> list[str]:
@@ -455,9 +458,14 @@ class UniversalIndividualUpdateService:
         errors: list[str] = []
         uid_idx = headers.index("unicef_id")
         hh_conflict_cols = self._get_household_conflict_columns(headers)
+        admin_field_names = [field for field in ADMIN_LEVEL_BY_FIELD if field in self.household_fields]
         row_numbers_by_uid: dict[str, list[int]] = defaultdict(list)
         hh_values: dict[tuple[Any, str], list[tuple[int, str]]] = defaultdict(list)
         hh_unicef_ids: dict[Any, str] = {}
+        hh_admin_values: dict[Any, dict[str, Any]] = defaultdict(dict)
+        hh_admin_existing: dict[Any, dict[str, Area | None]] = {}
+        hh_admin_rows: dict[Any, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+        hh_admin_any_rows: dict[Any, set[int]] = defaultdict(set)
 
         rows_with_index = enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2)
         for chunk in batched(rows_with_index, self.batch_size, strict=False):
@@ -492,12 +500,38 @@ class UniversalIndividualUpdateService:
                         hh_values[(household.id, col_name)].append(
                             (row_index, self._normalize_conflict_value(col_name, cell_val))
                         )
+                for field_name in admin_field_names:
+                    admin_value = row[headers.index(field_name)]
+                    if admin_value is None or admin_value == "":
+                        continue
+                    hh_admin_existing.setdefault(household.id, get_household_admin_areas(household))
+                    hh_admin_values[household.id].setdefault(field_name, admin_value)
+                    hh_admin_rows[household.id][field_name].append(row_index)
+                    hh_admin_any_rows[household.id].add(row_index)
                 field_errors, row_errors = self._validate_row_dict(row, headers, individual, household)
                 errors.extend(f"Row: {row_index} - {error}" for error in field_errors.values())
                 errors.extend(f"Row: {row_index} - {error}" for error in row_errors)
 
+        errors.extend(
+            self._collect_merged_admin_errors(hh_admin_values, hh_admin_existing, hh_admin_rows, hh_admin_any_rows)
+        )
         errors.extend(self._collect_duplicate_unicef_id_errors(row_numbers_by_uid))
         errors.extend(self._collect_household_conflict_errors(hh_values, hh_unicef_ids))
+        return errors
+
+    def _collect_merged_admin_errors(
+        self,
+        hh_admin_values: dict[Any, dict[str, Any]],
+        hh_admin_existing: dict[Any, dict[str, Area | None]],
+        hh_admin_rows: dict[Any, dict[str, list[int]]],
+        hh_admin_any_rows: dict[Any, set[int]],
+    ) -> list[str]:
+        errors: list[str] = []
+        for household_id, admin_values in hh_admin_values.items():
+            _, admin_errors = resolve_admin_areas(admin_values, hh_admin_existing[household_id], ctx=self.ctx)
+            for field_name, message in admin_errors.items():
+                rows = hh_admin_rows[household_id].get(field_name) or sorted(hh_admin_any_rows[household_id])
+                errors.extend(f"Row: {row_index} - {message}" for row_index in rows)
         return errors
 
     def validate_workbook(self) -> list[str]:
@@ -511,6 +545,8 @@ class UniversalIndividualUpdateService:
 
     def handle_household_update(self, row: tuple[Any, ...], headers: list[str], household: Any) -> None:
         for field, (_name, _validator, handler) in self.household_fields.items():
+            if _name in ADMIN_LEVEL_BY_FIELD:
+                continue
             value = row[headers.index(field)]
             if handler is None:
                 handled_value = value
@@ -569,7 +605,7 @@ class UniversalIndividualUpdateService:
             country = self.countries[document_country]
             document = None
             for doc in individual.documents.all():
-                if doc.type == document_type:
+                if doc.type_id == document_type.id:
                     document = doc
                     break
             if document:
@@ -611,6 +647,7 @@ class UniversalIndividualUpdateService:
             all_account_fields = []
             all_account_fields.extend(account_columns_mapping)
             all_account_fields.extend(columns_from_header)
+            changed = False
             for column_name, field_name in all_account_fields:
                 if column_name == f"account__{account_type}__*":
                     continue
@@ -624,14 +661,22 @@ class UniversalIndividualUpdateService:
                             account_type=account_type_instance,
                             rdi_merge_status=Account.MERGED,
                         )
+                        changed = True
                     if field_name == "number":
-                        single_data_object.number = value
+                        if single_data_object.number != value:
+                            single_data_object.number = value
+                            changed = True
                         continue
                     if field_name == "financial_institution":
-                        single_data_object.financial_institution_id = _parse_strict_integer(value)
+                        financial_institution_id = _parse_strict_integer(value)
+                        if single_data_object.financial_institution_id != financial_institution_id:
+                            single_data_object.financial_institution_id = financial_institution_id
+                            changed = True
                         continue
-                    single_data_object.data[field_name] = value
-            if single_data_object:
+                    if single_data_object.data.get(field_name) != value:
+                        single_data_object.data[field_name] = value
+                        changed = True
+            if single_data_object is not None and changed:
                 single_data_object.save()
                 single_data_object.update_unique_field()
 
@@ -640,8 +685,11 @@ class UniversalIndividualUpdateService:
         household_fields_to_update = ["flex_fields"]
         individual_fields_to_update = ["flex_fields"]
         document_fields_to_update = ["document_number", "status", "country"]
+        admin_field_names = [field for field in ADMIN_LEVEL_BY_FIELD if field in self.household_fields]
         if self.household_fields:
-            household_fields_to_update.extend([field for _, (field, _, _) in self.household_fields.items()])
+            household_fields_to_update.extend(
+                field for _, (field, _, _) in self.household_fields.items() if field not in ADMIN_LEVEL_BY_FIELD
+            )
         selected_ind_fields = [field for _, (field, _, _) in self.individual_fields.items()]
         if selected_ind_fields:
             individual_fields_to_update.extend(selected_ind_fields)
@@ -653,6 +701,7 @@ class UniversalIndividualUpdateService:
         households_by_id: dict[Any, Household] = {}
         documents_to_update: list[Document] = []
         documents_to_create: list[Document] = []
+        pending_admin_updates: dict[Any, tuple[Household, dict[str, Any]]] = {}
         uid_idx = headers.index("unicef_id")
 
         rows_with_index = enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2)
@@ -665,12 +714,13 @@ class UniversalIndividualUpdateService:
             chunk_rows = self._extract_chunk_rows(chunk, uid_idx)
             individuals_by_uid = self._fetch_individuals_by_unicef_id([uid for _, _, uid in chunk_rows])
             for _row_index, row, unicef_id in chunk_rows:
-                individual = individuals_by_uid[unicef_id][0]
+                individual = self._get_unique_individual(individuals_by_uid, unicef_id)
                 individual_ids.append(str(individual.id))
                 household = individual.household
                 if household is None:
                     raise ValueError(f"Household not found for individual with unicef_id {unicef_id}")
                 household = households_by_id.setdefault(household.id, household)
+                self._collect_pending_admin_values(row, headers, admin_field_names, household, pending_admin_updates)
                 self.handle_household_update(row, headers, household)
                 self.handle_individual_update(row, headers, individual)
                 if updates_phone:
@@ -696,7 +746,58 @@ class UniversalIndividualUpdateService:
                     individuals_to_update=individuals_to_update,
                 )
             households_by_id.clear()
+        self._apply_pending_admin_updates(pending_admin_updates)
         return individual_ids
+
+    @staticmethod
+    def _get_unique_individual(individuals_by_uid: dict[str, list[Individual]], unicef_id: str) -> Individual:
+        matched = individuals_by_uid.get(unicef_id, [])
+        if not matched:
+            raise ValueError(f"Individual with unicef_id {unicef_id} not found")
+        if len(matched) > 1:
+            raise ValueError(f"Multiple individuals with unicef_id {unicef_id} found")
+        return matched[0]
+
+    @staticmethod
+    def _collect_pending_admin_values(
+        row: tuple[Any, ...],
+        headers: list[str],
+        admin_field_names: list[str],
+        household: Household,
+        pending_admin_updates: dict[Any, tuple[Household, dict[str, Any]]],
+    ) -> None:
+        for field_name in admin_field_names:
+            admin_value = row[headers.index(field_name)]
+            if admin_value is not None and admin_value != "":
+                _, admin_values = pending_admin_updates.setdefault(household.id, (household, {}))
+                admin_values.setdefault(field_name, admin_value)
+
+    def _apply_pending_admin_updates(
+        self,
+        pending_admin_updates: dict[Any, tuple[Household, dict[str, Any]]],
+    ) -> None:
+        if not pending_admin_updates:
+            return
+        households_to_save: list[Household] = []
+        for household, admin_values in pending_admin_updates.values():
+            effective_areas, _errors = resolve_admin_areas(
+                admin_values, get_household_admin_areas(household), ctx=self.ctx
+            )
+            deepest_area = next(
+                (effective_areas[field] for field in reversed(list(ADMIN_LEVEL_BY_FIELD)) if effective_areas[field]),
+                None,
+            )
+            if deepest_area is not None:
+                household.set_admin_areas(deepest_area, save=False)
+            else:
+                for field_name, area in effective_areas.items():
+                    setattr(household, field_name, area)
+            households_to_save.append(household)
+        Household.objects.bulk_update(households_to_save, list(ADMIN_LEVEL_BY_FIELD))
+        populate_index(
+            Household.objects.filter(id__in=list(pending_admin_updates)),
+            get_household_doc(str(self.program.id)),
+        )
 
     def batch_update(
         self,
@@ -815,10 +916,9 @@ class UniversalIndividualUpdateService:
         ws.append(columns)
 
         unicef_ids = [uid.strip() for uid in (self.universal_update.unicef_ids or "").split(",") if uid.strip()]
-        individuals = Individual.objects.filter(
-            program=self.universal_update.program,
-            unicef_id__in=unicef_ids,
-        )
+        requested_ids = list(dict.fromkeys(unicef_ids))
+        grouped = self._fetch_individuals_by_unicef_id(requested_ids)
+        individuals = [individual for uid in requested_ids for individual in grouped.get(uid, [])]
         individuals_length = len(individuals)
 
         for index, individual in enumerate(individuals):
