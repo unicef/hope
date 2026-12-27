@@ -85,14 +85,10 @@ def split_plans_into_parts(plans):
     if not regular:
         return [plans]
 
-    plans_by_key = {}
-    # Place plans that have every value first, so they decide the parts; a plan missing a value then just joins one.
-    for plan in sorted(regular, key=lambda plan: _split_key(plan).count(None)):
-        key = _split_key(plan)
-        matching_key = next((part_key for part_key in plans_by_key if _same_values(part_key, key)), key)
-        plans_by_key.setdefault(matching_key, []).append(plan)
-    furthest_along_first = sorted(plans_by_key, key=lambda key: STAGE_ORDER.index(key[0]), reverse=True)
-    parts = [plans_by_key[key] for key in furthest_along_first]
+    # The part whose plans are furthest along comes first.
+    parts = sorted(
+        _bucket_plans_that_agree(regular), key=lambda part: STAGE_ORDER.index(_split_key(part[0])[0]), reverse=True
+    )
 
     part_by_plan_id = {plan["id"]: part for part in parts for plan in part}
     for follower in followers:
@@ -115,8 +111,29 @@ def _split_key(plan):
     )
 
 
-def _same_values(part_key, key):
-    return all(a is None or b is None or a == b for a, b in zip(part_key, key, strict=True))
+def _bucket_plans_that_agree(plans):
+    """Return the plans in buckets that can each share a group; all plans of a bucket agree with each other."""
+    buckets = []
+    # Place plans that have every value first, so they decide the buckets; a plan missing a value then just joins one.
+    for plan in sorted(plans, key=lambda plan: _split_key(plan).count(None)):
+        key = _split_key(plan)
+        for index, (bucket_key, bucket) in enumerate(buckets):
+            if _same_values(bucket_key, key):
+                bucket.append(plan)
+                # The plan may bring a value the bucket was missing; later plans must agree with it too.
+                buckets[index] = (_fill_missing_values(bucket_key, key), bucket)
+                break
+        else:
+            buckets.append((key, [plan]))
+    return [bucket for _, bucket in buckets]
+
+
+def _same_values(bucket_key, key):
+    return all(a is None or b is None or a == b for a, b in zip(bucket_key, key, strict=True))
+
+
+def _fill_missing_values(bucket_key, key):
+    return tuple(b if a is None else a for a, b in zip(bucket_key, key, strict=True))
 
 
 def _free_split_name(groups, group):
@@ -172,12 +189,13 @@ def _first_value(payment_plan_model, field):
 def move_instruction_children_out_of_groups(apps, schema_editor):
     """Give every Follow-Up Instruction the FSP / currency of its children, then take them out of their groups.
 
-    A child without its own FSP or currency gives the instruction its group's instead.
+    A child without its own FSP or currency gives the instruction its group's instead. Removed children are taken out
+    of their groups too, but give the instruction nothing.
     """
     FollowUpInstruction = apps.get_model("payment", "FollowUpInstruction")
     PaymentPlan = apps.get_model("payment", "PaymentPlan")
     children_in_group = PaymentPlan.objects.filter(
-        follow_up_instruction=OuterRef("pk"), payment_plan_group__isnull=False
+        follow_up_instruction=OuterRef("pk"), payment_plan_group__isnull=False, is_removed=False
     ).order_by("created_at")
     child_fsp = children_in_group.filter(financial_service_provider__isnull=False).values("financial_service_provider")
     child_currency = children_in_group.filter(currency__isnull=False).values("currency")
@@ -266,17 +284,11 @@ def bucket_legacy_children(children):
     a missing FSP, currency or rate does not count as a difference.
     """
     position = {child["id"]: index for index, child in enumerate(children)}
-    buckets = {}
-    # Place children that have every value first, so they decide the buckets; one missing a value then just joins one.
-    for child in sorted(children, key=lambda child: _split_key(child).count(None)):
-        owner = (child["payment_plan_group_id"], child["plan_type"])
-        key = _split_key(child)
-        bucket_key = next(
-            (bucket_key for bucket_key in buckets if bucket_key[0] == owner and _same_values(bucket_key[1], key)),
-            (owner, key),
-        )
-        buckets.setdefault(bucket_key, []).append(child)
-    return sorted(buckets.values(), key=lambda bucket: min(position[child["id"]] for child in bucket))
+    children_by_owner = defaultdict(list)
+    for child in children:
+        children_by_owner[(child["payment_plan_group_id"], child["plan_type"])].append(child)
+    buckets = [bucket for siblings in children_by_owner.values() for bucket in _bucket_plans_that_agree(siblings)]
+    return sorted(buckets, key=lambda bucket: min(position[child["id"]] for child in bucket))
 
 
 def _free_linked_group_name(groups, source_group, plan_type):

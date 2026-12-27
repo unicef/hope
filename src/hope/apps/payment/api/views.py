@@ -2646,8 +2646,6 @@ class PaymentPlanViewSet(
     def perform_destroy(self, instance: PaymentPlan) -> None:
         if instance.payment_lists.exists():
             raise ValidationError("Cannot delete a payment plan that has payment lists.")
-        if instance.cycle.payment_plans.count() == 1:
-            raise ValidationError("Cannot delete the last payment plan in a cycle.")
         deleted_payment_plan = copy_model_object(instance)
         program_id = instance.cycle.program.pk
         instance.delete()

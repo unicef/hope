@@ -63,7 +63,7 @@ Two Payment Lists in the same Programme Cycle **conflict** for a given household
 
 A **Payment Plan** is a container that collects one or more Payment Lists within the same Programme Cycle. A **Payment List** is created from one Target Population and holds its payments and entitlements. The lists of a plan share its FSP, currency and dispersion dates, and they are approved, exported, sent to the Payment Gateway, reconciled and closed together, on the Payment Plan page.
 
-Every Programme Cycle automatically receives a Payment Plan named **"Default Payment Plan"** when the cycle is created. The name can be changed, and additional Payment Plans can be created manually.
+A new Programme Cycle has no Payment Plans. The first one is created on the Cycle detail page or while creating a Target Population.
 
 ### Creating a Payment Plan
 
@@ -121,7 +121,7 @@ A Payment Plan goes through these statuses: OPEN, LOCKED, IN APPROVAL, IN AUTHOR
 | **Set Ready for Closure** | FINISHED | Moves the plan to READY FOR CLOSURE |
 | **Send Back** | READY FOR CLOSURE | Returns the plan to FINISHED |
 | **Close** | READY FOR CLOSURE | Shows a summary over every list and closes the plan. A comment is mandatory unless at least one payment of every list has been verified in Payment Verification |
-| **Delete** | The plan has no Payment Lists | Deletes the plan. A Cycle must always have at least one Payment Plan, so the last remaining plan cannot be deleted |
+| **Delete** | The plan has no Target Populations or Payment Lists | Deletes the plan |
 
 A plan turns FINISHED by itself once every payment in it is reconciled, and returns to ACCEPTED if a reconciliation is reset.
 

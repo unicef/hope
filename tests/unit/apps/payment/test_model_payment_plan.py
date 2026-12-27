@@ -2,8 +2,6 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from flags.models import FlagState
 import pytest
@@ -268,8 +266,8 @@ def test_group_send_includes_xlsx_fsp_plans_when_group_uses_payment_gateway(
     ]
 
 
-def test_default_group_created_on_cycle_creation(cycle):
-    assert PaymentPlan.objects.filter(cycle=cycle, name="Default Payment Plan").exists()
+def test_cycle_is_created_without_payment_plan(cycle):
+    assert not PaymentPlan.objects.filter(cycle=cycle).exists()
 
 
 def test_payment_list_with_matching_group_saves_without_error(cycle, payment_plan):
@@ -286,33 +284,10 @@ def test_payment_plan_cycle_must_match_plan_cycle(cycle, payment_plan):
         plan.save()
 
 
-def test_default_group_not_created_again_on_cycle_update(cycle):
-    group_count_before = PaymentPlan.objects.filter(cycle=cycle).count()
-
-    cycle.title = "Updated Title"
-    cycle.save()
-
-    assert PaymentPlan.objects.filter(cycle=cycle).count() == group_count_before
-
-
-def test_delete_only_group_in_cycle_raises(cycle):
-    last_group = PaymentPlan.objects.get(cycle=cycle)
-
-    with pytest.raises(ValidationError, match="Cannot delete the last payment plan in a cycle."):
-        last_group.delete()
-
-
-def test_delete_group_succeeds_when_another_remains(cycle, payment_plan):
+def test_delete_only_payment_plan_in_cycle_succeeds(cycle, payment_plan):
     payment_plan.delete()
 
-    assert PaymentPlan.objects.filter(cycle=cycle).count() == 1
-
-
-def test_delete_locks_cycle_groups_for_update(cycle, payment_plan):
-    with CaptureQueriesContext(connection) as captured:
-        payment_plan.delete()
-
-    assert any("for update" in query["sql"].lower() for query in captured.captured_queries)
+    assert not PaymentPlan.objects.filter(cycle=cycle).exists()
 
 
 def test_export_file_link_returns_url_when_file_present(payment_plan):

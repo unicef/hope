@@ -172,3 +172,35 @@ def test_migration_gives_instruction_the_fsp_and_currency_of_its_child(
         == instruction_child_with_its_own_fsp_and_currency["financial_service_provider"]
     )
     assert instruction.currency == instruction_child_with_its_own_fsp_and_currency["currency"]
+
+
+@pytest.fixture
+def removed_older_instruction_child_with_other_fsp_and_currency(
+    instruction_child_with_its_own_fsp_and_currency: dict[str, Any],
+    instruction_child_in_source_group: PaymentList,
+    source_payment_plan: PaymentPlan,
+    source_payment_list: PaymentList,
+    instruction: FollowUpInstruction,
+) -> PaymentList:
+    live_child = PaymentListFactory(
+        program_cycle=source_payment_plan.cycle,
+        follow_up_instruction=instruction,
+        source_payment_list=source_payment_list,
+        plan_type=PaymentList.PlanType.FOLLOW_UP,
+    )
+    PaymentList.objects.filter(pk=live_child.pk).update(payment_plan=source_payment_plan)
+    PaymentList.objects.filter(pk=instruction_child_in_source_group.pk).update(is_removed=True)
+    return instruction_child_in_source_group
+
+
+def test_migration_does_not_give_instruction_the_fsp_and_currency_of_a_removed_child(
+    historical_apps_with_plan_columns: Apps,
+    removed_older_instruction_child_with_other_fsp_and_currency: PaymentList,
+    instruction: FollowUpInstruction,
+    source_payment_plan: PaymentPlan,
+) -> None:
+    migration_module.move_instruction_children_out_of_groups(historical_apps_with_plan_columns, schema_editor=None)
+
+    instruction.refresh_from_db()
+    assert instruction.financial_service_provider == source_payment_plan.financial_service_provider
+    assert instruction.currency == source_payment_plan.currency

@@ -4,7 +4,6 @@ from functools import cached_property
 from typing import TYPE_CHECKING, cast
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.backends.postgresql.psycopg_any import NumericRange
 from django.db.models import Exists, OuterRef, Q, Sum
@@ -287,15 +286,6 @@ class PaymentPlan(
                 name="payment_paymentplangroup_plan_type_1e21f341_like",
             ),
         ]
-
-    def delete(self, *args: object, **kwargs: object) -> tuple[int, dict]:
-        with transaction.atomic():
-            cycle_payment_plan_pks = list(
-                PaymentPlan.objects.filter(cycle_id=self.cycle_id).values_list("pk", flat=True).select_for_update()
-            )
-            if len(cycle_payment_plan_pks) <= 1:
-                raise ValidationError("Cannot delete the last payment plan in a cycle.")
-            return super().delete(*args, **kwargs)  # type: ignore
 
     def __str__(self) -> str:
         return f"{self.name} for {self.cycle}"

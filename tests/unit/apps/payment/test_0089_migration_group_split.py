@@ -97,6 +97,24 @@ def plans_one_without_fsp(plan_row: PlanRow) -> list[dict[str, Any]]:
 
 
 @pytest.fixture
+def plan_without_rate_and_plans_with_different_rates(plan_row: PlanRow) -> list[dict[str, Any]]:
+    return [
+        plan_row(id="pp-without-rate", exchange_rate=None),
+        plan_row(id="pp-1", financial_service_provider_id=None, exchange_rate=Decimal("4.1")),
+        plan_row(id="pp-2", financial_service_provider_id=None, exchange_rate=Decimal("4.5")),
+    ]
+
+
+@pytest.fixture
+def follow_up_without_rate_and_follow_ups_with_different_rates(plan_row: PlanRow) -> list[dict[str, Any]]:
+    return [
+        plan_row(id="pp-without-rate", plan_type="FOLLOW_UP", exchange_rate=None),
+        plan_row(id="pp-1", plan_type="FOLLOW_UP", financial_service_provider_id=None, exchange_rate=Decimal("4.1")),
+        plan_row(id="pp-2", plan_type="FOLLOW_UP", financial_service_provider_id=None, exchange_rate=Decimal("4.5")),
+    ]
+
+
+@pytest.fixture
 def follow_up_of_the_draft_plan(plan_row: PlanRow) -> list[dict[str, Any]]:
     return [
         plan_row(id="pp-finished", status="FINISHED"),
@@ -194,6 +212,26 @@ def test_plan_without_fsp_joins_the_plan_with_one(plans_one_without_fsp: list[di
     parts = migration_module.split_plans_into_parts(plans_one_without_fsp)
 
     assert parts == [[plans_one_without_fsp[1], plans_one_without_fsp[0]]]
+
+
+def test_plan_without_rate_does_not_keep_plans_with_different_rates_together(
+    plan_without_rate_and_plans_with_different_rates: list[dict[str, Any]],
+) -> None:
+    without_rate, first, second = plan_without_rate_and_plans_with_different_rates
+
+    parts = migration_module.split_plans_into_parts(plan_without_rate_and_plans_with_different_rates)
+
+    assert parts == [[without_rate, first], [second]]
+
+
+def test_follow_up_without_rate_does_not_keep_follow_ups_with_different_rates_together(
+    follow_up_without_rate_and_follow_ups_with_different_rates: list[dict[str, Any]],
+) -> None:
+    without_rate, first, second = follow_up_without_rate_and_follow_ups_with_different_rates
+
+    buckets = migration_module.bucket_legacy_children(follow_up_without_rate_and_follow_ups_with_different_rates)
+
+    assert buckets == [[without_rate, first], [second]]
 
 
 def test_follow_up_goes_with_its_source_plan(follow_up_of_the_draft_plan: list[dict[str, Any]]) -> None:
