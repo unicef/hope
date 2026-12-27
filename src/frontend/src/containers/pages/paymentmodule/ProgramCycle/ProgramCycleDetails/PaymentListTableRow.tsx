@@ -52,16 +52,28 @@ export const PaymentListTableRow = ({
         />
       </TableCell>
       <TableCell align="left">
-        {paymentList.totalHouseholdsCount || '-'}
+        {paymentList.totalHouseholdsCount ?? '-'}
       </TableCell>
       <TableCell align="right">
-        {`${formatCurrencyWithSymbol(Number(paymentList.totalEntitledQuantity), paymentList.currency, paymentList.currencyVisionCode)}`}
+        {formatCurrencyWithSymbol(
+          paymentList.totalEntitledQuantity,
+          paymentList.currency,
+          paymentList.currencyVisionCode,
+        )}
       </TableCell>
       <TableCell align="right">
-        {`${formatCurrencyWithSymbol(Number(paymentList.totalUndeliveredQuantity), paymentList.currency, paymentList.currencyVisionCode)}`}
+        {formatCurrencyWithSymbol(
+          paymentList.totalUndeliveredQuantity,
+          paymentList.currency,
+          paymentList.currencyVisionCode,
+        )}
       </TableCell>
       <TableCell align="right">
-        {`${formatCurrencyWithSymbol(Number(paymentList.totalDeliveredQuantity), paymentList.currency, paymentList.currencyVisionCode)}`}
+        {formatCurrencyWithSymbol(
+          paymentList.totalDeliveredQuantity,
+          paymentList.currency,
+          paymentList.currencyVisionCode,
+        )}
       </TableCell>
       <TableCell align="left">
         <UniversalMoment>{paymentList.dispersionStartDate}</UniversalMoment>
