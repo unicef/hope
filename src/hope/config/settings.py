@@ -221,6 +221,7 @@ OTHER_APPS = [
     "drf_spectacular_sidecar",
     "flags",
     "admin_cursor_paginator",
+    "hope.api.apps.HopeApiAuthConfig",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + OTHER_APPS + PROJECT_APPS
@@ -282,6 +283,9 @@ SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
 SESSION_CACHE_ALIAS = "sessions"
 AUTH_USER_MODEL = "account.User"
 DEFAULT_EMPTY_PARTNER = "Default Empty Partner"
+
+HOPE_API_AUTH_APITOKEN_MODEL = "api.APIToken"
+API_AUTH_GRANT_CLASS = "hope.models.grant.Grant"
 
 # Social Auth settings.
 

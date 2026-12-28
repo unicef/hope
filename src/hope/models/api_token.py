@@ -5,6 +5,7 @@ from typing import Any
 from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from hope_api_auth.models import AbstractAPIToken
 
 from hope.apps.account.fields import ChoiceArrayField
 from hope.models.business_area import BusinessArea
@@ -12,7 +13,9 @@ from hope.models.grant import Grant
 from hope.models.user import User
 
 
-class APIToken(models.Model):
+class APIToken(AbstractAPIToken):
+    id = models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")
+    created = models.DateTimeField(default=timezone.now, verbose_name=_("Created"))
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     key = models.CharField(_("Key"), max_length=40, unique=True, blank=True)
     grants = ChoiceArrayField(

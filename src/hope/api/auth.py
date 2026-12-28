@@ -1,20 +1,15 @@
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ImproperlyConfigured
-from django.db.models import Q
 from django.http import Http404
-from django.utils import timezone
-from django.utils.translation import gettext_lazy as _
-from rest_framework import exceptions
-from rest_framework.authentication import TokenAuthentication
+from hope_api_auth.auth import LoggingTokenAuthentication
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.request import Request
 
-from hope.models import User
 from hope.models.business_area import ALL_EXCEPT_CW_INGEST_REJECT_MSG, CW_ONLY_INGEST_REJECT_MSG
 
 if TYPE_CHECKING:
-    from hope.models import APIToken, BusinessArea
+    from hope.models import BusinessArea
 
 
 def _view_business_area(view: Any) -> "BusinessArea":
@@ -34,26 +29,8 @@ def _view_business_area(view: Any) -> "BusinessArea":
     )
 
 
-class HOPEAuthentication(TokenAuthentication):
+class HOPEAuthentication(LoggingTokenAuthentication):
     keyword = "Token"
-
-    def authenticate_credentials(self, key: str) -> tuple[User, "APIToken"]:
-        from hope.models import APIToken
-
-        try:
-            token = (
-                APIToken.objects.select_related("user")
-                .filter(valid_from__lte=timezone.now())
-                .filter(Q(valid_to__gte=timezone.now()) | Q(valid_to__isnull=True))
-                .get(key=key)
-            )
-        except APIToken.DoesNotExist:
-            raise exceptions.AuthenticationFailed(_("Invalid token."))
-
-        if not token.user.is_active:
-            raise exceptions.AuthenticationFailed(_("User inactive or deleted."))
-
-        return token.user, token
 
 
 class HOPEPermission(IsAuthenticated):

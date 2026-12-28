@@ -1,11 +1,14 @@
+import contextlib
 from typing import Any
 
 from adminfilters.autocomplete import AutoCompleteFilter
 from django.contrib import admin
 from django.http import HttpRequest
+from hope_api_auth.models import APILogEntry
 from smart_admin.modeladmin import SmartModelAdmin
 
-from hope.models import APILogEntry
+with contextlib.suppress(admin.sites.NotRegistered):
+    admin.site.unregister(APILogEntry)
 
 
 @admin.register(APILogEntry)
