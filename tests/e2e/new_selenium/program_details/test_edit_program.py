@@ -135,7 +135,8 @@ def test_edit_programme_max_ten_purposes_enforced(
         browser.wait_for_element_clickable('li[data-cy="menu-item-edit-details"]').click()
 
         # All 10 purposes are already selected — the input is disabled and cannot be opened
-        browser.wait_for_element_visible('[data-cy="input-payment-plan-purposes"]').click()
+        browser.assert_element('[data-cy="input-payment-plan-purposes"] input:disabled')
+        browser.click('[data-cy="input-payment-plan-purposes"]')
         browser.assert_element_absent('ul[role="listbox"]')
 
 
