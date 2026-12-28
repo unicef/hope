@@ -1073,6 +1073,30 @@ def newborn_with_role(newborn_ids: list[str], household: Household) -> Individua
     return newborn
 
 
+def test_created_ids_are_appended_to_the_file_when_path_given(
+    household: Household, user: User, write_workbook: Callable[..., str], tmp_path: Any
+) -> None:
+    path = write_workbook([("MCCT", household.unicef_id, "Baby Aye", "MALE", date(2026, 5, 12), "SON_DAUGHTER")])
+    ids_file = tmp_path / "created_ids.txt"
+    ids_file.write_text("IND-FROM-EARLIER-RUN\n")
+
+    bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=True, created_ids_path=str(ids_file))
+
+    individual = Individual.objects.get(household=household, full_name="Baby Aye")
+    assert ids_file.read_text() == f"IND-FROM-EARLIER-RUN\n{individual.unicef_id}\n"
+
+
+def test_created_ids_file_is_not_written_when_only_validating(
+    household: Household, user: User, write_workbook: Callable[..., str], tmp_path: Any
+) -> None:
+    path = write_workbook([("MCCT", household.unicef_id, "Baby Aye", "MALE", date(2026, 5, 12), "SON_DAUGHTER")])
+    ids_file = tmp_path / "created_ids.txt"
+
+    bulk_add_individuals(path, "myanmar", "loader@unicef.org", apply=False, created_ids_path=str(ids_file))
+
+    assert not ids_file.exists()
+
+
 def test_rollback_validate_only_deletes_nothing(newborn_ids: list[str]) -> None:
     result = rollback_individuals("myanmar", newborn_ids)
 

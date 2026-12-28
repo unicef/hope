@@ -1,0 +1,20 @@
+# Template: bulk_prod.sh fills in __POD__ and __IMAGE__.
+# No labels, so no service sends traffic to this pod. activeDeadlineSeconds stops it after 4 hours if forgotten.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: __POD__
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 14400
+  containers:
+    - name: backend
+      image: __IMAGE__
+      command: ["/bin/sh", "-c", "sleep infinity"]
+      resources:
+        requests: {cpu: 250m, memory: 512Mi}
+        limits: {cpu: "1", memory: 2Gi}
+      envFrom:
+        - secretRef: {name: hope-core-backend}
+        - configMapRef: {name: hope-core-backend}
+        - secretRef: {name: keyvault-secret}

@@ -35,7 +35,9 @@ Zero-width spaces are removed from every cell, as they are invisible but break n
 
 No notifications are sent: the ticket is created and closed below the API layer that emits them.
 
-The HOPE IDs of the new individuals are printed and returned in ``result["created_ids"]``. To undo a run,
+The HOPE IDs of the new individuals are printed and returned in ``result["created_ids"]``. With
+``created_ids_path`` each one is also appended to that file as soon as it is created, one per line, so an
+interrupted run still leaves the IDs a rollback needs. To undo a run,
 hard delete them with their documents and tickets - validate first, then apply:
     rollback_individuals("myanmar", result["created_ids"])
     rollback_individuals("myanmar", result["created_ids"], apply=True)
@@ -537,6 +539,11 @@ def _read_rows(
         yield row_number, row
 
 
+def _append_lines(path: str, lines: list[str]) -> None:
+    with open(path, "a", encoding="utf-8") as file:
+        file.writelines(f"{line}\n" for line in lines)
+
+
 def bulk_add_individuals(
     xlsx_path: str,
     business_area_slug: str,
@@ -551,6 +558,7 @@ def bulk_add_individuals(
     default_document_issuer: str | None = None,
     header_row: int = 1,
     first_data_row: int = 2,
+    created_ids_path: str | None = None,
 ) -> dict[str, list]:
     business_area = BusinessArea.objects.get(slug=business_area_slug)
     user = User.objects.get(email=user_email)
@@ -615,6 +623,10 @@ def bulk_add_individuals(
             "individuals_after": before,
         }
 
+    if apply and created_ids_path:
+        # an unwritable path must stop the run before the first individual is created
+        _append_lines(created_ids_path, [])
+
     for row_number, row in rows:
         try:
             program = _resolve_program(row, programs)
@@ -635,6 +647,8 @@ def bulk_add_individuals(
                     ticket, individual = _add_individual(household, individual_data, business_area, user, description)
                 last_details = ticket.add_individual_ticket_details
                 created_ids.append(str(individual.unicef_id))
+                if created_ids_path:
+                    _append_lines(created_ids_path, [created_ids[-1]])
             created.append(row_number)
         except ValueError as error:
             failed.append((row_number, str(error)))
