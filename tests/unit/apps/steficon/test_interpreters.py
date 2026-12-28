@@ -95,3 +95,15 @@ def test_python_exec_validate_raises_on_syntax_error():
 
 def test_mapping_contains_python_exec():
     assert mapping["python"] is PythonExec
+
+
+def test_python_exec_execute_rejects_forbidden_code_before_exec() -> None:
+    interpreter = PythonExec("import os\nresult.value = 1")
+
+    with pytest.raises(ValidationError, match="Import statements are not allowed"):
+        interpreter.execute({})
+
+
+def test_python_exec_validate_rejects_dunder_name() -> None:
+    with pytest.raises(ValidationError, match="__builtins__.*is not allowed"):
+        PythonExec("result.value = __builtins__").validate()

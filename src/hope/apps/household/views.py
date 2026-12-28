@@ -82,8 +82,6 @@ def get_household_or_individual(
 
     if detail_id:
         household = get_household(detail_id, business_area_code)
-        if household is None:
-            raise NotFound("Household not found")
         return serialize_by_household(household), household.business_area
 
     raise ValidationError("tax_id or detail_id is required")

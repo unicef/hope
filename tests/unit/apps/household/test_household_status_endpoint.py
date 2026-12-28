@@ -328,3 +328,60 @@ def test_documents_count_gt_1(api_client, merged_household_context, tax_document
 
     response = api_client.get("/api/hh-status?tax_id=123")
     assert response.status_code == 400
+
+
+def test_household_status_denies_access_for_other_business_area_code(api_client) -> None:
+    other_business_area = BusinessAreaFactory(code="9999", name="Other")
+
+    response = api_client.get(f"/api/hh-status?detail_id=non-existent&business_area_code={other_business_area.code}")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "You do not have access to this business area."
+
+
+def test_household_status_denies_access_when_resolved_household_is_in_other_business_area() -> None:
+    user = UserFactory()
+    allowed_business_area = BusinessAreaFactory(code="1111", name="Allowed")
+    other_business_area = BusinessAreaFactory(code="2222", name="Other")
+    RoleAssignmentFactory(user=user, business_area=allowed_business_area)
+
+    program = ProgramFactory(business_area=other_business_area)
+    rdi = RegistrationDataImportFactory(business_area=other_business_area, program=program)
+    pending_household = PendingHouseholdFactory(
+        registration_data_import=rdi, business_area=other_business_area, program=program
+    )
+    pending_individual = PendingIndividualFactory(
+        household=pending_household, relationship=HEAD, business_area=other_business_area, program=program
+    )
+    pending_household.head_of_household = pending_individual
+    pending_household.detail_id = "HOPE-DENIED-DETAIL"
+    pending_household.save(update_fields=["head_of_household", "detail_id"])
+
+    client = APIClient()
+    client.force_authenticate(user=user)
+    response = client.get(f"/api/hh-status?detail_id={pending_household.detail_id}")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "You do not have access to this business area."
+
+
+def test_household_status_allows_superuser_without_role_assignment() -> None:
+    superuser = UserFactory(is_superuser=True)
+    business_area = BusinessAreaFactory(code="3333", name="Superuser BA")
+    program = ProgramFactory(business_area=business_area)
+    rdi = RegistrationDataImportFactory(business_area=business_area, program=program)
+    pending_household = PendingHouseholdFactory(
+        registration_data_import=rdi, business_area=business_area, program=program
+    )
+    pending_individual = PendingIndividualFactory(
+        household=pending_household, relationship=HEAD, business_area=business_area, program=program
+    )
+    pending_household.head_of_household = pending_individual
+    pending_household.detail_id = "HOPE-SUPERUSER-DETAIL"
+    pending_household.save(update_fields=["head_of_household", "detail_id"])
+
+    client = APIClient()
+    client.force_authenticate(user=superuser)
+    response = client.get(f"/api/hh-status?detail_id={pending_household.detail_id}")
+
+    assert response.status_code == 200
