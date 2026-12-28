@@ -126,15 +126,13 @@ def test_exclude_individual_id_removes_person_in_social_program(
         # Baseline: both people appear in the target population
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/{social_tp.id}")
         browser.wait_for_element_visible('[data-cy="target-population-people-row"]')
-        baseline_rows = browser.find_elements('[data-cy="target-population-people-row"]')
-        assert len(baseline_rows) == 2
-        browser.assert_text(ind1.unicef_id)
-        browser.assert_text(ind2.unicef_id)
+        # The rows are not sorted by ID, so compare the IDs sorted.
+        baseline_ids = browser.find_elements('tr[data-cy="target-population-people-row"] td:nth-child(1)')
+        assert sorted(cell.text for cell in baseline_ids) == [ind1.unicef_id, ind2.unicef_id]
 
         # Exclude one person by individual unicef_id via the edit form
         browser.open(f"/{business_area.slug}/programs/{program.code}/target-population/edit-tp/{social_tp.id}")
         browser.wait_for_element_clickable('[data-cy="button-show-hide-exclusions"]').click()
-        browser.wait_for_element_visible('[data-cy="input-excluded-ids"] input')
         browser.type('[data-cy="input-excluded-ids"] input', ind1.unicef_id)
         browser.type('[data-cy="input-exclusion-reason"] textarea', "Regression check for PR #5869")
         browser.wait_for_element_clickable('[data-cy="button-save"]').click()
@@ -144,8 +142,7 @@ def test_exclude_individual_id_removes_person_in_social_program(
         browser.wait_for_element_visible('[data-cy="title-excluded-entries"]', timeout=20)
 
         # The excluded person is dropped from the People list; only the other remains
-        browser.wait_for_text(ind2.unicef_id, '[data-cy="target-population-people-row"]', timeout=20)
-        remaining_rows = browser.find_elements('[data-cy="target-population-people-row"]')
-        assert len(remaining_rows) == 1
-        assert ind2.unicef_id in remaining_rows[0].text
-        assert ind1.unicef_id not in remaining_rows[0].text
+        browser.assert_exact_text(
+            ind2.unicef_id, 'tr[data-cy="target-population-people-row"] td:nth-child(1)', timeout=20
+        )
+        assert len(browser.find_elements('tr[data-cy="target-population-people-row"]')) == 1

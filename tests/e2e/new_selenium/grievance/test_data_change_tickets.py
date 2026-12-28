@@ -7,11 +7,8 @@ from hope.apps.grievance.models import GrievanceTicket
 from hope.models import Household
 
 from .conftest import (
-    CONSENT,
-    DESCRIPTION,
     DOCUMENT_EXAMPLE,
     GRIEVANCE_PROGRAM_NAME,
-    NEXT,
     choose_ticket_type,
     give_consent,
     member_row,
@@ -21,10 +18,6 @@ from .conftest import (
 )
 
 pytestmark = pytest.mark.django_db()
-
-BUTTON_ASSIGN = 'button[data-cy="button-assign"]'
-ADD_NEW_FIELD = 'button[data-cy="button-add-new-field"]'
-INDIVIDUAL_FIELD_NAME = 'div[data-cy="select-individualDataUpdateFields[{}].fieldName"]'
 
 
 def pick(browser: HopeTestBrowser, field: str, option: str) -> None:
@@ -46,7 +39,7 @@ def start_add_member_ticket(browser: HopeTestBrowser, household: Household, desc
     choose_ticket_type(browser, "Data Change", "Add Member")
     select_household(browser, household)
     give_consent(browser)
-    browser.type(DESCRIPTION, description)
+    browser.type('textarea[data-cy="input-description"]', description)
 
 
 def start_member_data_update_ticket(browser: HopeTestBrowser, household: Household, description: str) -> None:
@@ -54,8 +47,8 @@ def start_member_data_update_ticket(browser: HopeTestBrowser, household: Househo
     choose_ticket_type(browser, "Data Change", "Member Data Update")
     select_household_and_member(browser, household)
     give_consent(browser)
-    browser.type(DESCRIPTION, description)
-    browser.click(ADD_NEW_FIELD)
+    browser.type('textarea[data-cy="input-description"]', description)
+    browser.click('button[data-cy="button-add-new-field"]')
 
 
 def test_add_member_with_all_fields(login: HopeTestBrowser, ticket_household: Household) -> None:
@@ -78,7 +71,7 @@ def test_add_member_with_all_fields(login: HopeTestBrowser, ticket_household: Ho
     pick(login, "pregnant", "No")
     pick(login, "maritalStatus", "Married")
     pick(login, "preferredLanguage", "English | English")
-    login.click(NEXT)
+    login.click('button[data-cy="button-submit"]')
 
     login.assert_exact_text("Add Member - TEST", 'div[data-cy="label-Description"]')
     login.assert_exact_text("Data Change", 'div[data-cy="label-Category"]')
@@ -103,9 +96,9 @@ def test_add_member_with_all_fields(login: HopeTestBrowser, ticket_household: Ho
 def test_add_member_with_mandatory_fields(login: HopeTestBrowser, ticket_household: Household) -> None:
     start_add_member_ticket(login, ticket_household, "Add Individual - TEST")
     fill_mandatory_member_fields(login, "Krido")
-    login.click(NEXT)
+    login.click('button[data-cy="button-submit"]')
 
-    login.assert_exact_text("ASSIGN", BUTTON_ASSIGN)
+    login.assert_exact_text("ASSIGN", 'button[data-cy="button-assign"]')
     login.assert_exact_text("New", 'div[data-cy="label-Status"]')
     login.assert_exact_text("Not set", 'div[data-cy="label-Priority"]')
     login.assert_exact_text("Not set", 'div[data-cy="label-Urgency"]')
@@ -129,9 +122,9 @@ def test_add_member_with_photo(login: HopeTestBrowser, ticket_household: Househo
     start_add_member_ticket(login, ticket_household, "Add Individual with Photo - TEST")
     fill_mandatory_member_fields(login, "Test Photo Person")
     login.choose_file('input[type="file"]', DOCUMENT_EXAMPLE)
-    login.click(NEXT)
+    login.click('button[data-cy="button-submit"]')
 
-    login.assert_exact_text("ASSIGN", BUTTON_ASSIGN)
+    login.assert_exact_text("ASSIGN", 'button[data-cy="button-assign"]')
     login.assert_exact_text("Add Individual with Photo - TEST", 'div[data-cy="label-Description"]')
     login.assert_exact_text("Male", 'div[data-cy="label-GENDER"]')
     login.assert_exact_text("Test Photo Person", 'div[data-cy="label-full name"]')
@@ -146,11 +139,11 @@ def test_group_data_update_lists_requested_change(login: HopeTestBrowser, househ
     choose_ticket_type(login, "Data Change", "Group Data Update")
     select_household(login, household_without_roles)
     give_consent(login)
-    login.type(DESCRIPTION, "Add Group - TEST")
+    login.type('textarea[data-cy="input-description"]', "Add Group - TEST")
     login.click('div[data-cy="select-householdDataUpdateFields[0].fieldName"]')
     login.select_listbox_element("Females age 12 - 17 with disability")
     login.type('input[data-cy="input-householdDataUpdateFields[0].fieldValue"]', "1")
-    login.click(NEXT)
+    login.click('button[data-cy="button-submit"]')
 
     # the field name is lower case in the DOM and capitalized with CSS
     row = 'tr[role="checkbox"]:contains("female age group 12 17 disabled count")'
@@ -161,15 +154,15 @@ def test_group_data_update_lists_requested_change(login: HopeTestBrowser, househ
 
 def test_member_data_update_lists_requested_changes(login: HopeTestBrowser, ticket_household: Household) -> None:
     start_member_data_update_ticket(login, ticket_household, "Add Member Data Update - TEST")
-    login.click(INDIVIDUAL_FIELD_NAME.format(0))
+    login.click('div[data-cy="select-individualDataUpdateFields[0].fieldName"]')
     login.select_listbox_element("Gender")
     login.click('div[data-cy="input-individual-data-Gender"]')
     login.select_listbox_element("Female")
-    login.click(INDIVIDUAL_FIELD_NAME.format(1))
+    login.click('div[data-cy="select-individualDataUpdateFields[1].fieldName"]')
     login.select_listbox_element("Preferred language")
     login.click('div[data-cy="input-individual-data-Preferred language"]')
     login.select_listbox_element("English | English")
-    login.click(NEXT)
+    login.click('button[data-cy="button-submit"]')
 
     gender = 'tr[role="checkbox"]:contains("gender")'
     language = 'tr[role="checkbox"]:contains("preferred language")'
@@ -181,12 +174,12 @@ def test_member_data_update_lists_requested_changes(login: HopeTestBrowser, tick
 
 def test_member_data_update_with_photo(login: HopeTestBrowser, ticket_household: Household) -> None:
     start_member_data_update_ticket(login, ticket_household, "Individual Data Update with Photo - TEST")
-    login.click(INDIVIDUAL_FIELD_NAME.format(0))
+    login.click('div[data-cy="select-individualDataUpdateFields[0].fieldName"]')
     login.select_listbox_element("Individual's photo")
     login.choose_file('input[type="file"]', DOCUMENT_EXAMPLE)
-    login.click(NEXT)
+    login.click('button[data-cy="button-submit"]')
 
-    login.assert_exact_text("ASSIGN", BUTTON_ASSIGN)
+    login.assert_exact_text("ASSIGN", 'button[data-cy="button-assign"]')
     login.assert_exact_text("Individual Data Update with Photo - TEST", 'div[data-cy="label-Description"]')
     individual_data = GrievanceTicket.objects.get(
         description="Individual Data Update with Photo - TEST"
@@ -202,7 +195,7 @@ def test_identity_verification_shows_household_and_member_data(
     choose_ticket_type(login, "Data Change", "Member Data Update")
     login.click('button[data-cy="look-up-individual"]')
     login.click(member_row(head))
-    login.click(NEXT)
+    login.click('button[data-cy="button-submit"]')
 
     login.check_checkbox('[data-cy="input-questionnaire_size"]')
     login.assert_exact_text("3", 'div[data-cy="label-Group Size"]')
@@ -240,7 +233,7 @@ def test_identity_verification_shows_household_and_member_data(
     login.assert_exact_text("+48609456008", 'div[data-cy="label-Phone Number"]')
     login.check_checkbox('[data-cy="input-questionnaire_relationship"]')
     login.assert_exact_text("Head of household (self)", 'div[data-cy="label-Relationship to Head of Group"]')
-    login.check_checkbox(CONSENT)
-    login.click(NEXT)
+    login.check_checkbox('[data-cy="input-consent"]')
+    login.click('button[data-cy="button-submit"]')
 
-    login.assert_element_visible(DESCRIPTION)
+    login.assert_element_visible('textarea[data-cy="input-description"]')

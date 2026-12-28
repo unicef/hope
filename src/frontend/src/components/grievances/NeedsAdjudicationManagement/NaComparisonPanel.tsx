@@ -416,7 +416,7 @@ export const NaComparisonPanel = ({
           })}
           <TableRow>
             <TableCell align="left">{t('Similarity score')}</TableCell>
-            <TableCell align="center" colSpan={2}>
+            <TableCell align="center" colSpan={2} data-cy="na-similarity-score">
               {typeof similarity === 'number' ? similarity : '-'}
             </TableCell>
           </TableRow>
@@ -509,6 +509,7 @@ export const NaComparisonPanel = ({
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                   <Typography
                     variant="body2"
+                    data-cy="na-reassign-new-individual"
                     color={
                       assignment.newIndividualName
                         ? 'textPrimary'

@@ -49,10 +49,6 @@ SECOND_CYCLE_TITLE = "Second Cycle"
 SECOND_GROUP_NAME = "Second Group"
 BUILT_TP_NAME = "Built TP"
 RULE_NAME = "Household Size Score"
-RULE_DEFINITION = 'result.value = context["household"].size'
-STATUS = 'div[data-cy="target-population-status"]'
-HOUSEHOLDS_COUNT = '[data-cy="total-number-of-households-count"]'
-CRITERIA = 'div[data-cy="criteria-container"]'
 HOUSEHOLD_SIZE = "What is the Household size?"
 CREATE_PERMISSIONS = (
     Permissions.PROGRAMME_VIEW_LIST_AND_DETAILS,
@@ -112,7 +108,7 @@ def accept_missing_fsp_warning(browser: HopeTestBrowser) -> None:
 
 def save_new_tp(browser: HopeTestBrowser, name: str) -> PaymentList:
     browser.click('button[data-cy="button-target-population-create"]')
-    browser.wait_for_text(name, 'h5[data-cy="page-header-title"]', timeout=20)
+    browser.assert_exact_text(name, 'h5[data-cy="page-header-title"]', timeout=20)
     return PaymentList.objects.get(name=name)
 
 
@@ -128,13 +124,14 @@ def tp_purpose() -> PaymentPlanPurpose:
 @pytest.fixture
 def targeting_program(business_area: BusinessArea, tp_purpose: PaymentPlanPurpose) -> Program:
     # Program.clean() requires at least one purpose before status=ACTIVE save
+    # Pass the purpose explicitly: without it the factory adds a random one ("Purpose 13").
     prog = ProgramFactory(
         business_area=business_area,
         status=Program.DRAFT,
         cycle=False,
         data_collecting_type__individual_filters_available=True,
+        payment_plan_purposes=[tp_purpose],
     )
-    prog.payment_plan_purposes.add(tp_purpose)
     prog.status = Program.ACTIVE
     prog.save()
     return prog
@@ -251,12 +248,13 @@ def locked_tp(built_tp: PaymentList) -> PaymentList:
 
 @pytest.fixture
 def household_size_rule(business_area: BusinessArea) -> Rule:
+    definition = 'result.value = context["household"].size'
     commit = RuleCommitFactory(
         rule__name=RULE_NAME,
         rule__type=Rule.TYPE_TARGETING,
         rule__enabled=True,
-        rule__definition=RULE_DEFINITION,
-        definition=RULE_DEFINITION,
+        rule__definition=definition,
+        definition=definition,
         enabled=True,
         is_release=True,
     )
@@ -275,8 +273,8 @@ def social_targeting_program(business_area: BusinessArea, tp_purpose: PaymentPla
             type=DataCollectingType.Type.SOCIAL, individual_filters_available=True
         ),
         beneficiary_group=BeneficiaryGroup.objects.get(name="People"),
+        payment_plan_purposes=[tp_purpose],
     )
-    prog.payment_plan_purposes.add(tp_purpose)
     prog.status = Program.ACTIVE
     prog.save()
     return prog

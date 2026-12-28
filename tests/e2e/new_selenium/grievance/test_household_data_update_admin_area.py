@@ -19,34 +19,32 @@ def test_household_data_update_admin_area_resolves_pcode_to_label(
     Adding an "Admin Area" (admin_area_title) change to a Household Data Update ticket must
     populate the value dropdown
     """
-    browser = login
     program = household_update_program
 
-    browser.open(f"/{program.business_area.slug}/programs/{program.code}/grievance/tickets/user-generated")
-    browser.wait_for_text("Grievance Tickets", 'h5[data-cy="page-header-title"]', timeout=60)
+    login.open(f"/{program.business_area.slug}/programs/{program.code}/grievance/tickets/user-generated")
+    login.assert_exact_text("Grievance Tickets", 'h5[data-cy="page-header-title"]', timeout=60)
 
-    browser.click('a[data-cy="button-new-ticket"]')
-    browser.select_dropdown_option("category", "Data Change")
-    browser.select_dropdown_option("issueType", "Household Data Update")
-    browser.click('button[data-cy="button-submit"]')
+    login.click('a[data-cy="button-new-ticket"]')
+    login.select_dropdown_option("category", "Data Change")
+    login.select_dropdown_option("issueType", "Household Data Update")
+    login.click('button[data-cy="button-submit"]')
 
-    browser.wait_for_ready_state_complete()
-    browser.wait_for_element_visible('[data-cy="input-radio-household"]').click()
-    browser.click('button[data-cy="button-submit"]')
+    login.wait_for_ready_state_complete()
+    login.wait_for_element_visible('[data-cy="input-radio-household"]').click()
+    login.click('button[data-cy="button-submit"]')
 
-    browser.wait_for_ready_state_complete()
-    browser.check_checkbox('[data-cy="input-consent"]')
-    browser.click('button[data-cy="button-submit"]')
+    login.wait_for_ready_state_complete()
+    login.check_checkbox('[data-cy="input-consent"]')
+    login.click('button[data-cy="button-submit"]')
 
-    browser.type('textarea[name="description"]', "Admin area update regression #6006")
-    browser.select_dropdown_option("householdDataUpdateFields[0].fieldName", ADMIN_AREA_FIELD_LABEL)
+    login.type('textarea[name="description"]', "Admin area update regression #6006")
+    login.select_dropdown_option("householdDataUpdateFields[0].fieldName", ADMIN_AREA_FIELD_LABEL)
 
     admin_area_input = '[data-cy="input-householdDataUpdateFields[0].fieldValue"]'
-    browser.wait_for_element_visible(admin_area_input).click()
-    browser.type(admin_area_input, "Dehsabz")
-    browser.select_listbox_element(ADMIN_AREA_OPTION, timeout=30)
+    login.wait_for_element_visible(admin_area_input).click()
+    login.type(admin_area_input, "Dehsabz")
+    login.select_listbox_element(ADMIN_AREA_OPTION, timeout=30)
 
-    browser.click('button[data-cy="button-submit"]')
+    login.click('button[data-cy="button-submit"]')
 
-    browser.wait_for_element_visible('[data-cy="table-cell-new-value"]', timeout=60)
-    browser.assert_text(ADMIN_AREA_OPTION)
+    login.assert_exact_text(ADMIN_AREA_OPTION, 'td[data-cy="new-value"]', timeout=60)

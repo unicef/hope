@@ -27,14 +27,14 @@ def _open_ticket(browser: HopeTestBrowser, program: Program, scenario: NaScenari
     # Program-scoped, not `programs/all`: the reassign modal's individual lookup reads
     # the selected program from the program context.
     browser.open(f"/{program.business_area.slug}/programs/{program.code}/grievance/na-tickets-management")
-    browser.wait_for_text("NA Tickets Management", 'h5[data-cy="page-header-title"]', timeout=60)
+    browser.assert_exact_text("NA Tickets Management", 'h5[data-cy="page-header-title"]', timeout=60)
     browser.click(f'[data-cy="na-ticket-list-item-{scenario.ticket.unicef_id}"]')
     browser.wait_for_element_visible('[data-cy="na-comparison-table"]')
 
 
 def _withdraw_person2(browser: HopeTestBrowser) -> None:
     browser.click('button[data-cy="button-na-withdraw-person2"]')
-    browser.wait_for_text("Tickets managed: 1", '[data-cy="na-tickets-managed-count"]')
+    browser.assert_exact_text("Tickets managed: 1", '[data-cy="na-tickets-managed-count"]')
 
 
 def _reassign_role(browser: HopeTestBrowser, role: str, replacement: Individual) -> None:
@@ -56,7 +56,7 @@ def _finalize(browser: HopeTestBrowser) -> None:
     browser.click('button[data-cy="button-na-finalize"]')
     browser.wait_for_element_visible('button[data-cy="button-confirm"]').click()
     # Session decisions are cleared only after the bulk request succeeds.
-    browser.wait_for_text("Tickets managed: 0", '[data-cy="na-tickets-managed-count"]', timeout=60)
+    browser.assert_exact_text("Tickets managed: 0", '[data-cy="na-tickets-managed-count"]', timeout=60)
 
 
 @pytest.fixture
@@ -93,7 +93,7 @@ def test_na_management_lists_only_the_selected_program_tickets(
     na_ticket_in_other_program: GrievanceTicket,
 ) -> None:
     login.open(f"/{na_program.business_area.slug}/programs/{na_program.code}/grievance/na-tickets-management")
-    login.wait_for_text("NA Tickets Management", 'h5[data-cy="page-header-title"]', timeout=60)
+    login.assert_exact_text("NA Tickets Management", 'h5[data-cy="page-header-title"]', timeout=60)
     login.wait_for_element_visible(f'[data-cy="na-ticket-list-item-{na_ticket_plain.ticket.unicef_id}"]')
 
     login.assert_element_absent(f'[data-cy="na-ticket-list-item-{na_ticket_in_other_program.unicef_id}"]')
@@ -106,7 +106,7 @@ def test_na_management_does_not_list_a_closed_ticket(
     na_ticket_closed: GrievanceTicket,
 ) -> None:
     login.open(f"/{na_program.business_area.slug}/programs/{na_program.code}/grievance/na-tickets-management")
-    login.wait_for_text("NA Tickets Management", 'h5[data-cy="page-header-title"]', timeout=60)
+    login.assert_exact_text("NA Tickets Management", 'h5[data-cy="page-header-title"]', timeout=60)
     login.wait_for_element_visible(f'[data-cy="na-ticket-list-item-{na_ticket_plain.ticket.unicef_id}"]')
 
     login.assert_element_absent(f'[data-cy="na-ticket-list-item-{na_ticket_closed.unicef_id}"]')
@@ -119,15 +119,16 @@ def test_na_management_lists_ticket_and_renders_comparison(
 ) -> None:
     _open_ticket(login, na_program, na_ticket_plain)
 
-    login.assert_text("Karimi", '[data-cy="na-comparison-row-Last Name"]')
-    login.assert_text("Ahmadzai", '[data-cy="na-comparison-row-Last Name"]')
-    login.assert_text("Zahra", '[data-cy="na-comparison-row-First Name"]')
-    login.assert_text("Farid", '[data-cy="na-comparison-row-First Name"]')
+    # The cells are: row label, person 1, person 2.
+    login.assert_exact_text("Karimi", '[data-cy="na-comparison-row-Last Name"] td:nth-child(2)')
+    login.assert_exact_text("Ahmadzai", '[data-cy="na-comparison-row-Last Name"] td:nth-child(3)')
+    login.assert_exact_text("Zahra", '[data-cy="na-comparison-row-First Name"] td:nth-child(2)')
+    login.assert_exact_text("Farid", '[data-cy="na-comparison-row-First Name"] td:nth-child(3)')
     # Address is rendered only when the two values differ — the two live in different villages.
-    login.assert_text("Kandahar", '[data-cy="na-comparison-row-Address"]')
-    login.assert_text("Herat", '[data-cy="na-comparison-row-Address"]')
+    login.assert_exact_text("Kandahar", '[data-cy="na-comparison-row-Address"] td:nth-child(2)')
+    login.assert_exact_text("Herat", '[data-cy="na-comparison-row-Address"] td:nth-child(3)')
     # Similarity comes from the ticket's extra_data, not from the individuals.
-    login.assert_text("8.5", '[data-cy="na-comparison-table"]')
+    login.assert_exact_text("8.5", 'td[data-cy="na-similarity-score"]')
 
 
 def test_na_withdrawing_a_person_marks_the_ticket_managed_and_finalizes(
@@ -139,7 +140,7 @@ def test_na_withdrawing_a_person_marks_the_ticket_managed_and_finalizes(
 
     _withdraw_person2(login)
 
-    login.assert_text("Ticket managed", '[data-cy="na-ticket-managed-label"]')
+    login.assert_exact_text("Ticket managed", '[data-cy="na-ticket-managed-label"]')
     # Neither individual holds a blocking role, so nothing stands in the way of Finalize.
     login.assert_element_absent('[data-cy="na-reassign-section"]')
 
@@ -169,7 +170,7 @@ def test_na_clear_drops_the_decision(
 
     # Clearing the only mark removes the ticket from the session decisions entirely,
     # so there is nothing left to finalize.
-    login.wait_for_text("Tickets managed: 0", '[data-cy="na-tickets-managed-count"]')
+    login.assert_exact_text("Tickets managed: 0", '[data-cy="na-tickets-managed-count"]')
     login.assert_element_absent('[data-cy="na-ticket-managed-label"]')
     login.assert_element_present('button[data-cy="button-na-finalize"][disabled]')
 
@@ -185,7 +186,7 @@ def test_na_not_duplicates_marks_both_individuals_distinct(
     _open_ticket(login, na_program, na_ticket_plain)
 
     login.click('button[data-cy="button-na-not-duplicates"]')
-    login.wait_for_text("Tickets managed: 1", '[data-cy="na-tickets-managed-count"]')
+    login.assert_exact_text("Tickets managed: 1", '[data-cy="na-tickets-managed-count"]')
 
     _finalize(login)
 
@@ -206,8 +207,8 @@ def test_na_finalize_is_blocked_until_every_duplicate_is_decided(
 
     _withdraw_person2(login)
 
-    login.assert_text("1 of 2 decided", '[data-cy="na-duplicate-selector"]')
-    login.assert_text("Decision incomplete", '[data-cy="na-ticket-decision-incomplete"]')
+    login.assert_exact_text("PREVIOUS\nDuplicate 1 of 2\nNEXT\n1 of 2 decided", '[data-cy="na-duplicate-selector"]')
+    login.assert_exact_text("Decision incomplete", '[data-cy="na-ticket-decision-incomplete"]')
     login.assert_element_present('button[data-cy="button-na-finalize"][disabled]')
 
     login.click('button[data-cy="button-na-duplicate-next"]')
@@ -233,8 +234,11 @@ def test_na_finalize_skips_a_ticket_closed_while_the_operator_was_deciding(
     login.click('button[data-cy="button-na-finalize"]')
     login.wait_for_element_visible('button[data-cy="button-confirm"]').click()
 
-    login.wait_for_text("Tickets managed: 0", '[data-cy="na-tickets-managed-count"]', timeout=60)
-    login.assert_text(f"Closed by someone else in the meantime and skipped: {ticket.unicef_id}")
+    login.assert_exact_text("Tickets managed: 0", '[data-cy="na-tickets-managed-count"]', timeout=60)
+    login.assert_exact_text(
+        f"0 ticket(s) finalized. Closed by someone else in the meantime and skipped: {ticket.unicef_id}",
+        'div[data-cy="snackbar"]',
+    )
 
 
 def test_na_withdrawing_a_head_of_household_requires_reassignment(
@@ -248,15 +252,18 @@ def test_na_withdrawing_a_head_of_household_requires_reassignment(
 
     household = na_ticket_head.household
     login.assert_element_present('[data-cy="na-reassign-section"]')
-    login.assert_text("Not reassigned", f'[data-cy="na-reassign-row-HEAD-{household.unicef_id}"]')
-    login.assert_text("Reassignment required", '[data-cy="na-ticket-reassignment-required"]')
+    login.assert_exact_text(
+        "Not reassigned",
+        f'[data-cy="na-reassign-row-HEAD-{household.unicef_id}"] [data-cy="na-reassign-new-individual"]',
+    )
+    login.assert_exact_text("Reassignment required", '[data-cy="na-ticket-reassignment-required"]')
     login.assert_element_present('button[data-cy="button-na-finalize"][disabled]')
 
     _reassign_role(login, "HEAD", na_ticket_head.replacement)
 
-    login.assert_text(
+    login.assert_exact_text(
         na_ticket_head.replacement.full_name,
-        f'[data-cy="na-reassign-row-HEAD-{household.unicef_id}"]',
+        f'[data-cy="na-reassign-row-HEAD-{household.unicef_id}"] [data-cy="na-reassign-new-individual"]',
     )
     login.assert_element_absent('[data-cy="na-ticket-reassignment-required"]')
 
@@ -281,7 +288,10 @@ def test_na_withdrawing_a_primary_collector_requires_reassignment(
     _withdraw_person2(login)
 
     household = na_ticket_primary.household
-    login.assert_text("Not reassigned", f'[data-cy="na-reassign-row-PRIMARY-{household.unicef_id}"]')
+    login.assert_exact_text(
+        "Not reassigned",
+        f'[data-cy="na-reassign-row-PRIMARY-{household.unicef_id}"] [data-cy="na-reassign-new-individual"]',
+    )
     # Person 2 is not the head, so only the collector role is up for reassignment.
     login.assert_element_absent(f'[data-cy="na-reassign-row-HEAD-{household.unicef_id}"]')
     login.assert_element_present('button[data-cy="button-na-finalize"][disabled]')
@@ -344,7 +354,7 @@ def test_na_reassign_picker_offers_only_individuals_from_the_ticket_program_in_a
     individual_in_other_program: Individual,
 ) -> None:
     login.open(f"/{na_program.business_area.slug}/programs/all/grievance/na-tickets-management")
-    login.wait_for_text("NA Tickets Management", 'h5[data-cy="page-header-title"]', timeout=60)
+    login.assert_exact_text("NA Tickets Management", 'h5[data-cy="page-header-title"]', timeout=60)
     login.click(f'[data-cy="na-ticket-list-item-{na_ticket_primary.ticket.unicef_id}"]')
     login.wait_for_element_visible('[data-cy="na-comparison-table"]')
 

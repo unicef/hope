@@ -46,6 +46,7 @@ export function FeedbackTableRow({
       onClick={canViewDetails ? handleClick : undefined}
       role="checkbox"
       key={feedback.unicefId}
+      data-cy={`feedback-row-${feedback.unicefId}`}
     >
       <TableCell align="left">
         {canViewDetails ? (

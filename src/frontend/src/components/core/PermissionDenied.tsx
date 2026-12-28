@@ -44,12 +44,14 @@ export function PermissionDenied({
           }}
         >
           <Icon />
-          <Box>{t('Permission Denied')}</Box>
+          <Box data-cy="permission-denied-title">{t('Permission Denied')}</Box>
           <SmallerText>
             {t('Ask the Administrator to get access to this page')}
           </SmallerText>
           <SmallerText>Permission:</SmallerText>
-          <SmallerText>{permissionText}</SmallerText>
+          <SmallerText data-cy="permission-denied-permission">
+            {permissionText}
+          </SmallerText>
         </PaperContainer>
       </Paper>
     </Box>

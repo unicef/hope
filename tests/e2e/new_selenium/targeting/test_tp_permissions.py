@@ -5,36 +5,49 @@ from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
 from hope.models import BusinessArea, User
 
-from .conftest import STATUS, tp_url
+from .conftest import tp_url
 
 pytestmark = pytest.mark.django_db()
-
-LOCK = 'button[data-cy="button-target-population-lock"]'
-DELETE = 'button[data-cy="button-delete"]'
-EDIT = '[data-cy="button-edit"]'
-REBUILD = 'button[data-cy="button-rebuild"]'
-DUPLICATE = 'button[data-cy="button-target-population-duplicate"]'
-UNLOCK = 'button[data-cy="button-target-population-unlocked"]'
-MARK_READY = 'button[data-cy="button-target-population-send-to-hope"]'
-OPEN_TP_ACTIONS = (LOCK, DELETE, EDIT, REBUILD, DUPLICATE)
-LOCKED_TP_ACTIONS = (UNLOCK, MARK_READY, DUPLICATE)
 
 
 @pytest.mark.parametrize(
     ("tp_fixture", "status", "permissions", "visible", "hidden"),
     [
         pytest.param(
-            "built_tp", "OPEN", (Permissions.TARGETING_LOCK,), (LOCK, REBUILD), (DELETE, EDIT, DUPLICATE), id="lock"
+            "built_tp",
+            "OPEN",
+            (Permissions.TARGETING_LOCK,),
+            ('button[data-cy="button-target-population-lock"]', 'button[data-cy="button-rebuild"]'),
+            (
+                'button[data-cy="button-delete"]',
+                '[data-cy="button-edit"]',
+                'button[data-cy="button-target-population-duplicate"]',
+            ),
+            id="lock",
         ),
         pytest.param(
-            "built_tp", "OPEN", (Permissions.TARGETING_REMOVE,), (DELETE,), (LOCK, EDIT, DUPLICATE), id="remove"
+            "built_tp",
+            "OPEN",
+            (Permissions.TARGETING_REMOVE,),
+            ('button[data-cy="button-delete"]',),
+            (
+                'button[data-cy="button-target-population-lock"]',
+                '[data-cy="button-edit"]',
+                'button[data-cy="button-target-population-duplicate"]',
+            ),
+            id="remove",
         ),
         pytest.param(
             "built_tp",
             "OPEN",
             (Permissions.TARGETING_UPDATE,),
-            (EDIT,),
-            (LOCK, REBUILD, DELETE, DUPLICATE),
+            ('[data-cy="button-edit"]',),
+            (
+                'button[data-cy="button-target-population-lock"]',
+                'button[data-cy="button-rebuild"]',
+                'button[data-cy="button-delete"]',
+                'button[data-cy="button-target-population-duplicate"]',
+            ),
             id="update",
         ),
         # The duplicate dialog picks a cycle, so it also needs the cycle list.
@@ -42,12 +55,30 @@ LOCKED_TP_ACTIONS = (UNLOCK, MARK_READY, DUPLICATE)
             "built_tp",
             "OPEN",
             (Permissions.TARGETING_DUPLICATE, Permissions.PM_PROGRAMME_CYCLE_VIEW_LIST),
-            (DUPLICATE,),
-            (LOCK, DELETE, EDIT),
+            ('button[data-cy="button-target-population-duplicate"]',),
+            (
+                'button[data-cy="button-target-population-lock"]',
+                'button[data-cy="button-delete"]',
+                '[data-cy="button-edit"]',
+            ),
             id="duplicate",
         ),
-        pytest.param("locked_tp", "LOCKED", (Permissions.TARGETING_UNLOCK,), (UNLOCK,), (MARK_READY,), id="unlock"),
-        pytest.param("locked_tp", "LOCKED", (Permissions.TARGETING_SEND,), (MARK_READY,), (UNLOCK,), id="send"),
+        pytest.param(
+            "locked_tp",
+            "LOCKED",
+            (Permissions.TARGETING_UNLOCK,),
+            ('button[data-cy="button-target-population-unlocked"]',),
+            ('button[data-cy="button-target-population-send-to-hope"]',),
+            id="unlock",
+        ),
+        pytest.param(
+            "locked_tp",
+            "LOCKED",
+            (Permissions.TARGETING_SEND,),
+            ('button[data-cy="button-target-population-send-to-hope"]',),
+            ('button[data-cy="button-target-population-unlocked"]',),
+            id="send",
+        ),
     ],
 )
 def test_each_targeting_permission_shows_only_its_action(
@@ -71,8 +102,8 @@ def test_each_targeting_permission_shows_only_its_action(
     ):
         browser.login(username="noperm_user")
         browser.open(tp_url(tp))
-        browser.wait_for_text(status, STATUS)
-        browser.wait_for_text(tp.name, 'h5[data-cy="page-header-title"]')
+        browser.assert_exact_text(status, 'div[data-cy="target-population-status"]')
+        browser.assert_exact_text(tp.name, 'h5[data-cy="page-header-title"]')
         browser.assert_elements_present(*visible)
         browser.assert_elements_absent(*hidden)
 
@@ -80,8 +111,28 @@ def test_each_targeting_permission_shows_only_its_action(
 @pytest.mark.parametrize(
     ("tp_fixture", "status", "actions"),
     [
-        pytest.param("built_tp", "OPEN", OPEN_TP_ACTIONS, id="open"),
-        pytest.param("locked_tp", "LOCKED", LOCKED_TP_ACTIONS, id="locked"),
+        pytest.param(
+            "built_tp",
+            "OPEN",
+            (
+                'button[data-cy="button-target-population-lock"]',
+                'button[data-cy="button-delete"]',
+                '[data-cy="button-edit"]',
+                'button[data-cy="button-rebuild"]',
+                'button[data-cy="button-target-population-duplicate"]',
+            ),
+            id="open",
+        ),
+        pytest.param(
+            "locked_tp",
+            "LOCKED",
+            (
+                'button[data-cy="button-target-population-unlocked"]',
+                'button[data-cy="button-target-population-send-to-hope"]',
+                'button[data-cy="button-target-population-duplicate"]',
+            ),
+            id="locked",
+        ),
     ],
 )
 def test_view_only_user_sees_no_targeting_actions(
@@ -102,6 +153,6 @@ def test_view_only_user_sees_no_targeting_actions(
     ):
         browser.login(username="noperm_user")
         browser.open(tp_url(tp))
-        browser.wait_for_text(status, STATUS)
-        browser.wait_for_text(tp.name, 'h5[data-cy="page-header-title"]')
+        browser.assert_exact_text(status, 'div[data-cy="target-population-status"]')
+        browser.assert_exact_text(tp.name, 'h5[data-cy="page-header-title"]')
         browser.assert_elements_absent(*actions)
