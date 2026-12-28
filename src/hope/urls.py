@@ -96,7 +96,6 @@ api_patterns: list[URLPattern | URLResolver] = [
         hope.apps.accountability.views.download_cash_plan_payment_verification,
         name="download-survey-sample",
     ),
-    path(f"{settings.ADMIN_PANEL_URL}/hijack/", include("hijack.urls")),
     path(f"{settings.ADMIN_PANEL_URL}/adminactions/", include("adminactions.urls")),
     path(
         f"{settings.ADMIN_PANEL_URL}/advanced_filters/",

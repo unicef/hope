@@ -110,7 +110,6 @@ MIDDLEWARE = [] + [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "hijack.middleware.HijackUserMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "hope.middlewares.sentry.SentryScopeMiddleware",
@@ -194,7 +193,6 @@ DJANGO_APPS = [
 
 OTHER_APPS = [
     "unicef_security",
-    "hijack",
     "jsoneditor",
     "django_countries",
     "phonenumber_field",
@@ -242,8 +240,6 @@ AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
     "social_core.backends.azuread_tenant.AzureADTenantOAuth2",
 ]
-
-HIJACK_PERMISSION_CHECK = "hope.apps.utils.security.can_hijack"
 
 CACHE_ENABLED = env("CACHE_ENABLED")
 
