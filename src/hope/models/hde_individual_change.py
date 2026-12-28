@@ -30,11 +30,9 @@ class HdeIndividualChange(models.Model):
         editable=False,
         help_text="HDE ignores a change with a lower version than the last one it applied to the individual.",
     )
-    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         app_label = "registration_data"
-        ordering = ("id",)
 
     def __str__(self) -> str:
         return f"{self.operation} {self.country_workspace_id}"

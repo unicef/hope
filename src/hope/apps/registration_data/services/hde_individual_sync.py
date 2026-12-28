@@ -8,7 +8,7 @@ Call these functions inside `transaction.atomic()`: they lock the individuals.
 
 from typing import cast
 
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import QuerySet
 
 from hope.apps.registration_data.celery_tasks import push_hde_individual_changes_async_task
@@ -48,14 +48,4 @@ def _store(operation: str, individuals: QuerySet[Individual]) -> None:
     if not changes:
         return
     HdeIndividualChange.objects.bulk_create(changes, batch_size=1000)
-    _push_after_commit()
-
-
-def _push_after_commit() -> None:
-    """Queue one push per transaction, however many times changes were stored in it."""
-    # Django drops callbacks of rolled back savepoints from this list, so a push found here will really run.
-    already_scheduled = any(
-        callback[1] is push_hde_individual_changes_async_task for callback in connection.run_on_commit
-    )
-    if not already_scheduled:
-        transaction.on_commit(push_hde_individual_changes_async_task)
+    transaction.on_commit(push_hde_individual_changes_async_task)

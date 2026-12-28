@@ -6,7 +6,9 @@ from unittest.mock import Mock, patch
 from constance.test import override_config
 from django.contrib.auth import get_user_model
 from django.contrib.messages import get_messages
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 import pytest
 
@@ -487,6 +489,17 @@ def test_delete_merged_rdi_stores_deletes_for_hde_for_everyone_removed(
         (program.id, "cw-head", "delete"),
         (program.id, "cw-soft-deleted", "delete"),
     ]
+
+
+def test_delete_merged_rdi_finds_people_for_hde_without_joining_households(
+    merged_rdi_in_hde: RegistrationDataImport,
+) -> None:
+    with CaptureQueriesContext(connection) as queries:
+        RegistrationDataImportAdmin._delete_merged_rdi(merged_rdi_in_hde)
+
+    (lock,) = [query["sql"] for query in queries.captured_queries if "FOR UPDATE" in query["sql"]]
+    # An OR across two tables can't use their indexes: it would read every individual with a CW ID.
+    assert "JOIN" not in lock
 
 
 def test_delete_merged_rdi_confirmation_page_stores_nothing_for_hde(

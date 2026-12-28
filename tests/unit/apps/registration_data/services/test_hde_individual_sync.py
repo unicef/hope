@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from typing import Any
 
+from django.core.cache import cache
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -9,6 +10,11 @@ from kombu.message import Message
 import pytest
 
 from extras.test_utils.factories import BusinessAreaFactory, IndividualFactory, ProgramFactory
+from hope.apps.registration_data.api.hde_broker import HdeBrokerConnectionError
+from hope.apps.registration_data.celery_tasks import (
+    HDE_PUSH_WAITING_KEY,
+    push_hde_individual_changes_async_task_action,
+)
 from hope.apps.registration_data.services.hde_individual_sync import (
     notify_individuals_deleted,
     notify_individuals_updated,
@@ -132,6 +138,29 @@ def test_notify_after_rolled_back_savepoint_still_queues_push(
 
     assert AsyncRetryJob.objects.filter(job_name="push_hde_individual_changes_async_task").count() == 1
     assert not HdeIndividualChange.objects.exists()
+
+
+def test_notify_queues_no_push_while_one_is_waiting(
+    individual: Individual, django_capture_on_commit_callbacks: Any
+) -> None:
+    cache.set(HDE_PUSH_WAITING_KEY, True)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        notify_individuals_updated(Individual.objects.filter(id=individual.id))
+
+    assert not AsyncRetryJob.objects.filter(job_name="push_hde_individual_changes_async_task").exists()
+    assert HdeIndividualChange.objects.count() == 1
+
+
+def test_push_that_fails_lets_next_change_queue_another(individual: Individual, settings: Any) -> None:
+    settings.DEDUPLICATION_ENGINE_BROKER_URL = "amqp://guest:guest@127.0.0.1:1//"
+    notify_individuals_updated(Individual.objects.filter(id=individual.id))
+    cache.set(HDE_PUSH_WAITING_KEY, True)
+
+    with pytest.raises(HdeBrokerConnectionError):
+        push_hde_individual_changes_async_task_action(AsyncRetryJob())
+
+    assert cache.get(HDE_PUSH_WAITING_KEY) is None
 
 
 @pytest.mark.parametrize("notify", [notify_individuals_updated, notify_individuals_deleted])

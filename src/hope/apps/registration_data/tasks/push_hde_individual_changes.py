@@ -2,8 +2,6 @@ import logging
 from typing import Any, cast
 
 from django.conf import settings
-from django.db import transaction
-from django.db.models import Min
 
 from hope.apps.registration_data.api.hde_broker import HdeBroker, HdeBrokerConnectionError
 from hope.models import HdeIndividualChange, Individual, Program
@@ -82,24 +80,19 @@ class PushHdeIndividualChanges:
     """
 
     def execute(self) -> None:
-        # Longest waiting first.
-        program_ids = list(
-            HdeIndividualChange.objects.values("program")
-            .annotate(oldest=Min("version"))
-            .order_by("oldest")
-            .values_list("program", flat=True)
+        # `Program.objects` hides removed and invisible programs, their changes would never leave the outbox.
+        programs = Program.all_objects.select_related("business_area").filter(
+            pk__in=HdeIndividualChange.objects.values("program")
         )
-        if not program_ids:
+        if not programs:
             return
         if not settings.DEDUPLICATION_ENGINE_BROKER_URL:
             logger.warning("DEDUPLICATION_ENGINE_BROKER_URL is not set, individual changes for HDE stay in the outbox")
             return
 
-        # `Program.objects` hides removed and invisible programs, their changes would never leave the outbox.
-        programs = Program.all_objects.select_related("business_area").in_bulk(program_ids)
         failed = []
         with HdeBroker() as broker:
-            for program in sorted(programs.values(), key=lambda program: program_ids.index(program.pk)):
+            for program in programs:
                 try:
                     self._push_program(broker, program)
                 except HdeBrokerConnectionError:
@@ -115,14 +108,10 @@ class PushHdeIndividualChanges:
         while self._push_batch(broker, program):
             pass
 
-    @transaction.atomic
     def _push_batch(self, broker: HdeBroker, program: Program) -> bool:
-        # A parallel push waits here instead of skipping locked rows, so a newer change never overtakes an older one.
-        batch = list(
-            HdeIndividualChange.objects.select_for_update()
-            .filter(program=program)
-            .order_by("version", "id")[:BATCH_SIZE]
-        )
+        # No lock or transaction, so a slow RabbitMQ holds nothing in the database. Parallel pushes may send a change
+        # twice or out of order, which is safe: HDE skips a change older than the last one it applied.
+        batch = list(HdeIndividualChange.objects.filter(program=program).order_by("version", "id")[:BATCH_SIZE])
         if not batch:
             return False
         message = build_message(program, batch)

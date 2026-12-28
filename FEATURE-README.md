@@ -158,3 +158,16 @@ HDE stores exactly these (`PAYLOAD_FIELDS`, `hope_dedup_engine/apps/biographic/s
 - **Version:** Every change gets a microsecond timestamp from Postgres as its version. HDE remembers the last version applied per person and ignores older ones, so late or repeated messages can't overwrite newer data.
 - **Shared CW ID:** A withdrawn and an active individual can share one CW ID. HDE then gets the active person's data, and a delete is skipped while another merged, non-removed individual still holds that ID.
 - **Configuration:** `DEDUPLICATION_ENGINE_BROKER_URL` points to HDE's RabbitMQ. If it isn't set, changes stay in the outbox and a warning is logged. HOPE never creates the exchange; HDE must have set it up first.
+
+## Open items
+
+### 1. Deleting an Individual Collection deletes people without telling HDE
+
+**Important. Confirmed** with Django's own deletion check, without deleting anything: for a person who heads no household, it lists the person for deletion, and no permission or protection stops it.
+
+- **Where:** `admin/individual.py`, `IndividualCollectionAdmin`; `models/individual.py`, `individual_collection` (`on_delete=CASCADE`).
+- **Scenario:** somebody deletes a collection in the Django admin. The cascade really deletes its people in all programs, bypassing `IndividualAdmin.delete_queryset`.
+- **Result:** the person is gone from HOPE but stays active in HDE. The path is missing from the [subtask 13](subtasks/13-individual-delete-hde-sync.md) table. The deletion itself was possible before this branch.
+- **Fix:** return `False` from `has_delete_permission`, as `HouseholdAdmin` does. That also closes a risky way to delete people by accident.
+
+**Update1**: I can't open IndividualCollection on prod. It lags. Does anyone uses that? Should we send updates when IndividualCollection is deleted?

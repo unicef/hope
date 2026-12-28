@@ -268,14 +268,14 @@ class RegistrationDataImportAdmin(ViewOnUiMixin, AdminAutoCompleteSearchMixin, H
     @staticmethod
     def _delete_merged_rdi(rdi: RegistrationDataImport) -> None:
         individuals_ids = list(Individual.objects.filter(registration_data_import=rdi).values_list("id", flat=True))
-        household_ids = list(Household.objects.filter(registration_data_import=rdi).values_list("id", flat=True))
+        household_ids = list(Household.all_objects.filter(registration_data_import=rdi).values_list("id", flat=True))
         hoh_ids = list(
             Household.objects.filter(registration_data_import=rdi).values_list("head_of_household_id", flat=True)
         )
         # Everyone `rdi.delete()` removes for good: also soft-deleted people, and people from other RDIs
         # who live in this RDI's households.
         notify_individuals_deleted(
-            Individual.all_objects.filter(Q(registration_data_import=rdi) | Q(household__registration_data_import=rdi))
+            Individual.all_objects.filter(Q(registration_data_import=rdi) | Q(household_id__in=household_ids))
         )
 
         GrievanceTicket.objects.filter(

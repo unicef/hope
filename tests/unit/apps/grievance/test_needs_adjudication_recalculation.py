@@ -1,8 +1,12 @@
 """Closing a Needs Adjudication ticket must refresh the household counters and the programme size."""
 
+from collections.abc import Iterator
 from datetime import date
+from typing import Any
+from uuid import UUID
 
 from dateutil.relativedelta import relativedelta
+from django.db.models.signals import post_save
 import pytest
 
 from extras.test_utils.factories.account import UserFactory
@@ -14,7 +18,7 @@ from hope.apps.core.celery_tasks import async_job_task
 from hope.apps.grievance.services.needs_adjudication_ticket_services import close_needs_adjudication_new_ticket
 from hope.apps.household.const import HEAD, ROLE_PRIMARY
 from hope.apps.household.services.household_recalculate_data import recalculate_data
-from hope.models import AsyncJob
+from hope.models import AsyncJob, Individual
 
 pytestmark = [
     pytest.mark.usefixtures("mock_elasticsearch"),
@@ -136,6 +140,41 @@ def ticket_marking_child_head_duplicate(child_headed_household, other_individual
     ticket_details.selected_individuals.add(child_head)
     ticket_details.selected_distinct.add(other_individual)
     return ticket_details
+
+
+@pytest.fixture
+def adult_member(child_headed_household):
+    return child_headed_household.individuals.exclude(pk=child_headed_household.head_of_household_id).get()
+
+
+@pytest.fixture
+def ticket_marking_new_head_distinct(ticket_marking_child_head_duplicate, adult_member):
+    ticket_marking_child_head_duplicate.possible_duplicates.add(adult_member)
+    ticket_marking_child_head_duplicate.selected_distinct.add(adult_member)
+    return ticket_marking_child_head_duplicate
+
+
+@pytest.fixture
+def last_saved_relationships() -> Iterator[dict[UUID, str]]:
+    """The relationship each individual had when last saved, which is what HOPE's search index receives."""
+    relationships = {}
+
+    def record(sender: type[Individual], instance: Individual, **kwargs: Any) -> None:
+        relationships[instance.pk] = instance.relationship
+
+    post_save.connect(record, sender=Individual)
+    yield relationships
+    post_save.disconnect(record, sender=Individual)
+
+
+def test_close_with_distinct_new_head_stores_and_indexes_head_relationship(
+    ticket_marking_new_head_distinct, adult_member, last_saved_relationships
+):
+    close_needs_adjudication_new_ticket(ticket_marking_new_head_distinct, UserFactory())
+
+    adult_member.refresh_from_db()
+    assert adult_member.relationship == HEAD
+    assert last_saved_relationships[adult_member.pk] == HEAD
 
 
 def test_close_recalculates_size_of_household_with_duplicate(household, ticket_marking_member_duplicate):

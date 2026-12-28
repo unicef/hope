@@ -6,6 +6,8 @@ from typing import Any
 from unittest.mock import patch
 
 from amqp.exceptions import MessageNacked, RecoverableConnectionError
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils.module_loading import import_string
 from kombu import Queue
 from kombu.message import Message
@@ -177,6 +179,16 @@ def test_execute_splits_changes_into_batches(
     assert [[item["reference_pk"] for item in items] for items in messages] == [["cw-2"], ["cw-4"]]
 
 
+def test_execute_opens_no_transaction_and_locks_nothing(deleted: HdeIndividualChange, hde_queue: Queue) -> None:
+    with CaptureQueriesContext(connection) as queries:
+        PushHdeIndividualChanges().execute()
+
+    statements = "\n".join(query["sql"] for query in queries.captured_queries)
+    assert "DELETE FROM" in statements
+    assert "SAVEPOINT" not in statements
+    assert "FOR UPDATE" not in statements
+
+
 def test_execute_keeps_changes_when_broker_is_unreachable(deleted: HdeIndividualChange, settings: Any) -> None:
     settings.DEDUPLICATION_ENGINE_BROKER_URL = "amqp://guest:guest@127.0.0.1:1//"
 
@@ -209,11 +221,13 @@ def test_execute_keeps_only_changes_of_program_that_failed(
 ) -> None:
     with (
         patch("kombu.transport.memory.Channel.basic_publish", side_effect=[MessageNacked(), None]),
-        pytest.raises(HdePushError, match="afghanistan/abc1"),
+        pytest.raises(HdePushError) as error,
     ):
         PushHdeIndividualChanges().execute()
 
-    assert HdeIndividualChange.objects.get() == deleted
+    # Programs are pushed in no particular order, so either one may be the one that fails.
+    kept = HdeIndividualChange.objects.get()
+    assert str(error.value) == f"Individual changes not pushed to HDE for: afghanistan/{kept.program.code}"
 
 
 def test_execute_stops_at_first_connection_error(

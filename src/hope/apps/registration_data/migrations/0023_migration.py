@@ -3,6 +3,8 @@
 from django.db import migrations, models
 import django.db.models.deletion
 
+import hope.models.hde_individual_change
+
 
 class Migration(migrations.Migration):
     dependencies = [
@@ -37,7 +39,14 @@ class Migration(migrations.Migration):
                         max_length=10,
                     ),
                 ),
-                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "version",
+                    models.BigIntegerField(
+                        db_default=hope.models.hde_individual_change.ClockMicroseconds(),
+                        editable=False,
+                        help_text="HDE ignores a change with a lower version than the last one it applied to the individual.",
+                    ),
+                ),
                 (
                     "program",
                     models.ForeignKey(
@@ -47,8 +56,5 @@ class Migration(migrations.Migration):
                     ),
                 ),
             ],
-            options={
-                "ordering": ("id",),
-            },
         ),
     ]

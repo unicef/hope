@@ -482,6 +482,7 @@ def mark_as_duplicate_individual(
     program: "Program | QuerySet[Program]",
 ) -> None:
     old_individual = Individual.objects.get(id=individual_to_remove.id)
+    individual_to_remove.refresh_from_db()
     individual_to_remove.mark_as_duplicate(unique_individual)
     log_create(
         Individual.ACTIVITY_LOG_MAPPING,
@@ -504,6 +505,7 @@ def mark_as_distinct_individual(
     program: "Program | QuerySet[Program]",
 ) -> None:
     old_individual = Individual.objects.get(id=individual_to_distinct.id)
+    individual_to_distinct.refresh_from_db()
     individual_to_distinct.mark_as_distinct()
     log_create(
         Individual.ACTIVITY_LOG_MAPPING,
