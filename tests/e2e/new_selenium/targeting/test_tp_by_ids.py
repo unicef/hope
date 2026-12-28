@@ -3,7 +3,6 @@ from collections.abc import Callable
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.models import BusinessArea, Household, PaymentList, PaymentPlan, User
 
@@ -55,7 +54,7 @@ def test_create_tp_by_ids(
         accept_missing_fsp_warning(browser)
         tp = save_new_tp(browser, "By IDs")
 
-        assert_labels(browser, {"Total Number of Households": "1", "Status": "OPEN", "Targeted Individuals": "1"})
+        browser.assert_labels({"Total Number of Households": "1", "Status": "OPEN", "Targeted Individuals": "1"})
         tp.refresh_from_db()
         assert tp.status == PaymentList.Status.TP_OPEN
         assert tp.total_households_count == 1

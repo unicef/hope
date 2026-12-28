@@ -162,6 +162,11 @@ browser.assert_exact_text(
 )
 ```
 
+For detail pages with several labelled fields, use the shared helpers in `extras/test_utils/selenium.py`:
+`browser.assert_labels({"Status": "OPEN", "Programme": program.name})` asserts each `div[data-cy="label-<name>"]`
+exactly, and `label("<name>")` returns that selector for a single field. `browser.open_from_menu(program, "Main Menu",
+"Items")` opens a programme and follows the side menu.
+
 Messages have value-only hooks too:
 - Formik field errors: `[data-cy="helper-text-<field name>"]` (text, date and select fields), e.g.
   `assert_exact_text("Sector is required", '[data-cy="helper-text-sector"]')`.

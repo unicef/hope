@@ -4,7 +4,6 @@ from urllib.parse import urlparse
 
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.payment.xlsx.xlsx_follow_up_instruction_delivery_export_service import (
     XlsxFollowUpInstructionDeliveryExportService,
@@ -84,8 +83,7 @@ def test_follow_up_instruction_full_flow(
     login.assert_element_absent('[data-cy="button-lock-fsp"]')
     login.assert_element_absent('[data-cy="button-send-for-approval"]')
     # Summary: hh_a(100+40=140) + hh_b(60) + hh_c(80) = 280 USD entitled, none delivered yet
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Total Entitled": "USD 280.00 (USD 280.00)",
             "Total Delivered": "USD 0.00 (USD 0.00)",
@@ -157,7 +155,7 @@ def test_follow_up_instruction_full_flow(
     login.assert_element_absent('[data-cy="button-close"]')
     login.assert_exact_text("ACCEPTED", 'td[data-cy="plan-status-0"]')
     login.assert_exact_text("ACCEPTED", 'td[data-cy="plan-status-1"]')
-    assert_labels(login, {"Total Entitled": "USD 280.00 (USD 280.00)", "Total Delivered": "USD 0.00 (USD 0.00)"})
+    login.assert_labels({"Total Entitled": "USD 280.00 (USD 280.00)", "Total Delivered": "USD 0.00 (USD 0.00)"})
 
     # --- Export XLSX ---
     login.click('[data-cy="button-reconciliation-export"]')
@@ -184,7 +182,7 @@ def test_follow_up_instruction_full_flow(
     login.assert_exact_text("USD 40.00 (USD 40.00)", 'td[data-cy="plan-delivered-1"]')
     login.assert_exact_text("USD 80.00 (USD 80.00)", 'td[data-cy="plan-undelivered-1"]')
     # Instruction totals: delivered=140, undelivered=280-140=140
-    assert_labels(login, {"Total Delivered": "USD 140.00 (USD 140.00)", "Total Undelivered": "USD 140.00 (USD 140.00)"})
+    login.assert_labels({"Total Delivered": "USD 140.00 (USD 140.00)", "Total Undelivered": "USD 140.00 (USD 140.00)"})
     login.assert_element_absent('[data-cy="button-close"]')
 
     # --- Re-export after partial reconciliation ---
@@ -209,7 +207,7 @@ def test_follow_up_instruction_full_flow(
     login.assert_exact_text("USD 160.00 (USD 160.00)", 'td[data-cy="plan-delivered-0"]')
     login.assert_exact_text("USD 120.00 (USD 120.00)", 'td[data-cy="plan-delivered-1"]')
     # Instruction summary: all 280 delivered, 0 undelivered
-    assert_labels(login, {"Total Delivered": "USD 280.00 (USD 280.00)", "Total Undelivered": "USD 0.00 (USD 0.00)"})
+    login.assert_labels({"Total Delivered": "USD 280.00 (USD 280.00)", "Total Undelivered": "USD 0.00 (USD 0.00)"})
     login.wait_for_element_visible('[data-cy="button-reconciliation-export"]')
     login.wait_for_element_visible('[data-cy="button-reconciliation-import"]')
     login.wait_for_element_visible('[data-cy="button-set-ready-for-closure"]')

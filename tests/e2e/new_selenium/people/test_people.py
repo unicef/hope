@@ -4,8 +4,7 @@ from dateutil.relativedelta import relativedelta
 import pytest
 
 from e2e.new_selenium.people.conftest import PEOPLE_MENU
-from e2e.new_selenium.programme_population.conftest import assert_labels, label, open_from_menu
-from extras.test_utils.selenium import HopeTestBrowser, ui_date
+from extras.test_utils.selenium import HopeTestBrowser, label, ui_date
 from hope.apps.grievance.models import GrievanceTicket
 from hope.apps.household.const import FEMALE
 from hope.models import Individual, Payment, Program
@@ -60,7 +59,7 @@ def js_click(browser: HopeTestBrowser, selector: str) -> None:
 
 
 def test_people_list_is_empty_without_people(program: Program, login: HopeTestBrowser) -> None:
-    open_from_menu(login, program, *PEOPLE_MENU)
+    login.open_from_menu(program, *PEOPLE_MENU)
 
     login.assert_exact_text("People", 'h6[data-cy="table-title"]')
     login.assert_exact_text("Rows per page:\n10\n0–0 of 0", 'div[data-cy="table-pagination"]')
@@ -68,14 +67,14 @@ def test_people_list_is_empty_without_people(program: Program, login: HopeTestBr
 
 
 def test_person_details_shows_person(person: Individual, program: Program, login: HopeTestBrowser) -> None:
-    open_from_menu(login, program, *PEOPLE_MENU)
+    login.open_from_menu(program, *PEOPLE_MENU)
     login.assert_exact_text("Rows per page:\n10\n1–1 of 1", 'div[data-cy="table-pagination"]')
     login.assert_exact_text("Stacey Freeman", 'tr[data-cy="individual-table-row"] td:nth-child(3)')
 
     login.click('tr[data-cy="individual-table-row"]')
 
     login.assert_exact_text(f"Individual ID: {person.unicef_id}", 'h5[data-cy="page-header-title"]')
-    assert_labels(login, DETAILS_LABELS)
+    login.assert_labels(DETAILS_LABELS)
     age = relativedelta(date.today(), person.birth_date).years
     login.assert_exact_text(str(age), label("Age"))
     rdi = person.registration_data_import
@@ -88,7 +87,7 @@ def test_person_details_shows_person(person: Individual, program: Program, login
 
 
 def test_person_details_shows_payment(payment: Payment, program: Program, login: HopeTestBrowser) -> None:
-    open_from_menu(login, program, *PEOPLE_MENU)
+    login.open_from_menu(program, *PEOPLE_MENU)
 
     login.click('tr[data-cy="individual-table-row"]')
 
@@ -156,7 +155,7 @@ def test_person_data_updated_after_grievance_ticket_processed(
     login.assert_exact_text("Closed", label("Status"), timeout=60)
     login.assert_exact_text(f"Ticket ID: {GrievanceTicket.objects.get().unicef_id}", 'h5[data-cy="page-header-title"]')
 
-    open_from_menu(login, program, *PEOPLE_MENU)
+    login.open_from_menu(program, *PEOPLE_MENU)
     login.click('tr[data-cy="individual-table-row"]')
     login.assert_exact_text("Female", label("Gender"))
     login.assert_exact_text("en-us", label("Preferred language"))

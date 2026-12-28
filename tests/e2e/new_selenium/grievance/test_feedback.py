@@ -2,7 +2,6 @@ from collections.abc import Callable
 
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.grievance.models import GrievanceTicket
 from hope.models import BusinessArea, Feedback, Household, Individual, Program
@@ -39,7 +38,7 @@ def confirm_consent_and_describe(browser: HopeTestBrowser, description: str) -> 
     browser.click('button[data-cy="button-submit"]')
     browser.check_checkbox('[data-cy="input-consent"]')
     browser.click('button[data-cy="button-submit"]')
-    assert_labels(browser, {"Category": "Feedback"})
+    browser.assert_labels({"Category": "Feedback"})
     browser.type('textarea[data-cy="input-description"]', description)
     browser.click('button[data-cy="button-submit"]')
 
@@ -107,8 +106,7 @@ def test_feedback_details_shows_feedback(login: HopeTestBrowser, negative_feedba
 
     login.assert_exact_text("EDIT", 'a[data-cy="button-edit"]')
     login.assert_exact_text("CREATE LINKED TICKET", 'button[data-cy="button-create-linked-ticket"]')
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Category": "Feedback",
             "Issue Type": "Negative Feedback",
@@ -144,8 +142,7 @@ def test_create_feedback_without_beneficiary(
 
     login.wait_for_element_visible('button[data-cy="button-create-linked-ticket"]')
     # All Programmes pages use the default beneficiary group labels.
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Issue Type": label,
             "Group ID": "-",
@@ -179,7 +176,7 @@ def test_create_feedback_linked_to_beneficiary(
     select(login, feedback_household)
     confirm_consent_and_describe(login, "Feedback about a beneficiary")
 
-    assert_labels(login, {"Programme": FEEDBACK_PROGRAM_NAME})
+    login.assert_labels({"Programme": FEEDBACK_PROGRAM_NAME})
     feedback = Feedback.objects.get(description="Feedback about a beneficiary")
     assert feedback.program.name == FEEDBACK_PROGRAM_NAME
     assert (feedback.household_lookup == feedback_household) is linked_household
@@ -215,7 +212,7 @@ def test_feedback_list_of_programme_without_feedback_is_empty(
 
 def test_edit_feedback(login: HopeTestBrowser, positive_feedback: Feedback, feedback_program: Program) -> None:
     open_feedback(login, positive_feedback)
-    assert_labels(login, {"Programme": "-"})
+    login.assert_labels({"Programme": "-"})
     login.click('a[data-cy="button-edit"]')
 
     login.select_dropdown_option("programId", FEEDBACK_PROGRAM_NAME)
@@ -227,8 +224,7 @@ def test_edit_feedback(login: HopeTestBrowser, positive_feedback: Feedback, feed
     login.select_listbox_element("Shakardara")
     login.click('button[data-cy="button-submit"]')
 
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Programme": FEEDBACK_PROGRAM_NAME,
             "Description": "New description",
@@ -261,7 +257,7 @@ def test_create_linked_ticket_from_feedback(login: HopeTestBrowser, negative_fee
     login.type('textarea[name="description"]', "Linked Ticket Referral")
     login.click('button[data-cy="button-submit"]')
 
-    assert_labels(login, {"Description": "Linked Ticket Referral"})
+    login.assert_labels({"Description": "Linked Ticket Referral"})
     ticket = GrievanceTicket.objects.get(description="Linked Ticket Referral")
     negative_feedback.refresh_from_db()
     assert negative_feedback.linked_grievance == ticket
@@ -269,7 +265,7 @@ def test_create_linked_ticket_from_feedback(login: HopeTestBrowser, negative_fee
     login.open(feedback_list_url(negative_feedback.business_area))
     login.assert_exact_text(ticket.unicef_id, f"{feedback_row(negative_feedback)} td:nth-child(4)")
     login.click(feedback_row(negative_feedback))
-    assert_labels(login, {"Ticket Id": ticket.unicef_id})
+    login.assert_labels({"Ticket Id": ticket.unicef_id})
     login.assert_element_absent('button[data-cy="button-create-linked-ticket"]')
 
 
@@ -293,7 +289,7 @@ def test_create_feedback_shows_required_errors(login: HopeTestBrowser, business_
     login.type('textarea[data-cy="input-description"]', "New description")
     login.click('button[data-cy="button-submit"]')
 
-    assert_labels(login, {"Description": "New description"})
+    login.assert_labels({"Description": "New description"})
     assert Feedback.objects.filter(description="New description").exists()
 
 
@@ -324,4 +320,4 @@ def test_identity_verification_shows_household_and_member_data(
     )
     login.check_checkbox('[data-cy="input-consent"]')
     login.click('button[data-cy="button-submit"]')
-    assert_labels(login, {"Category": "Feedback"})
+    login.assert_labels({"Category": "Feedback"})

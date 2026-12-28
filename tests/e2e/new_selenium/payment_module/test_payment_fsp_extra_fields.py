@@ -4,7 +4,6 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.factories import (
     CurrencyFactory,
     DeliveryMechanismFactory,
@@ -223,8 +222,7 @@ def test_payment_fsp_extra_fields_full_xlsx_flow(
     login.open(f"/{business_area.slug}/programs/{program.code}/payment-module/payments/{payment.id}")
     login.assert_exact_text("Reconciliation Information: Extra Info", 'h6[data-cy="extra-fields-title"]', timeout=30)
     login.assert_exact_text("FSP extra fields", 'h6[data-cy="fsp-extra-fields-title"]')
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Reconciliation Note": RECONCILIATION_NOTE,
             "Fsp Reference": FSP_REFERENCE,

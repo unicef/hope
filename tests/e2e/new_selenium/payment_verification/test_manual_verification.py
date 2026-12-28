@@ -9,7 +9,6 @@ from e2e.new_selenium.payment_verification.conftest import (
     activate_plan,
     verification_url,
 )
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.grievance.models import GrievanceTicket
 from hope.models import PaymentVerification
@@ -57,8 +56,7 @@ def test_payment_details_shows_payment_and_verification(
     login.assert_exact_text("VERIFY", 'button[data-cy="button-ed-plan"]')
     login.assert_exact_text("DELIVERED FULLY", 'div[data-cy="payment-status"]')
     login.assert_exact_text("PENDING", 'div[data-cy="payment-verification-status"]')
-    assert_labels(
-        login,
+    login.assert_labels(
         {
             "Items Group ID": payment.household.unicef_id,
             "TARGET POPULATION": payment.parent.name,

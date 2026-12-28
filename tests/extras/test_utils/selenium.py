@@ -10,12 +10,17 @@ from selenium.webdriver.remote.webdriver import WebDriver
 from seleniumbase import BaseCase
 
 from e2e.helpers.date_picker import fill_mui_date
-from hope.models import User
+from hope.models import Program, User
 
 
 def ui_date(day: date) -> str:
     """Format a date the way the frontend shows it, e.g. "5 Jan 2026"."""
     return day.strftime("%-d %b %Y")
+
+
+def label(name: str) -> str:
+    """The value element of a `LabelizedField` (it holds the value only, not the label)."""
+    return f'div[data-cy="label-{name}"]'
 
 
 CLEAR_BROWSER_STORAGE_JS = """
@@ -179,6 +184,15 @@ class HopeTestBrowser(BaseCase):
         if self.get_attribute(selector, "aria-expanded") != "true":
             self.click(selector)
 
+    def open_from_menu(self, program: Program, *path: str) -> None:
+        """Open the programme and follow the side menu: the last item of `path` is a link, the others are sections."""
+        *sections, link = path
+        self.open(f"/{program.business_area.slug}/programs/{program.code}/details/{program.code}")
+        self.assert_exact_text(program.name, 'h5[data-cy="page-header-title"]')
+        for section in sections:
+            self.open_nav_section(section)
+        self.click(f'a[data-cy="nav-{link}"]')
+
     def select_global_program(self, name: str) -> None:
         """Switch programme with the filter in the top bar, searching for it by name.
 
@@ -248,6 +262,11 @@ class HopeTestBrowser(BaseCase):
     def assert_value(self, selector: str, expected: str, timeout: int = 10):
         actual = self.get_value(selector, timeout=timeout)
         assert actual == expected, f"Expected value '{expected}' for {selector}, got '{actual}'"
+
+    def assert_labels(self, expected: dict[str, str]) -> None:
+        """Assert each labelled field named in `expected` shows exactly its value."""
+        for name, value in expected.items():
+            self.assert_exact_text(value, label(name))
 
     def assert_elements_absent(self, *selectors: str) -> None:
         for selector in selectors:

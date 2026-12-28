@@ -1,8 +1,7 @@
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
-from e2e.new_selenium.programme_population.conftest import assert_labels, label
-from extras.test_utils.selenium import HopeTestBrowser
+from extras.test_utils.selenium import HopeTestBrowser, label
 from hope.apps.account.permissions import Permissions
 from hope.models import BusinessArea, PaymentPlanPurpose, Program, User
 
@@ -49,7 +48,7 @@ def test_edit_programme_updates_details(
         browser.wait_for_element_visible('button[data-cy="button-save"]').click()
 
         browser.assert_exact_text("Updated Programme Name", 'h5[data-cy="page-header-title"]')
-        assert_labels(browser, {"START DATE": "1 Jan 2022", "END DATE": "1 Oct 2099"})
+        browser.assert_labels({"START DATE": "1 Jan 2022", "END DATE": "1 Oct 2099"})
 
 
 def test_edit_programme_cannot_remove_existing_purpose(

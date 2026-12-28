@@ -1,7 +1,6 @@
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser, ui_date
 from hope.apps.account.permissions import Permissions
 from hope.models import BusinessArea, Program, User
@@ -30,8 +29,7 @@ def test_draft_programme_details(
 
         browser.assert_exact_text(draft_programme.name, 'h5[data-cy="page-header-title"]')
         browser.assert_exact_text("DRAFT", 'div[data-cy="status-container"]')
-        assert_labels(
-            browser,
+        browser.assert_labels(
             {
                 "START DATE": ui_date(draft_programme.start_date),
                 "END DATE": ui_date(draft_programme.end_date),

@@ -5,7 +5,6 @@ import openpyxl
 import pytest
 
 from e2e.new_selenium.conftest import grant_permission
-from e2e.new_selenium.programme_population.conftest import assert_labels
 from extras.test_utils.selenium import HopeTestBrowser
 from hope.apps.account.permissions import Permissions
 from hope.models import BusinessArea, PaymentList, Rule, User
@@ -219,7 +218,7 @@ def test_custom_exchange_rate(
         )
 
         browser.open(payment_list_url(payment_list))
-        assert_labels(browser, {"FX Rate Applied": "4.00000000"})
+        browser.assert_labels({"FX Rate Applied": "4.00000000"})
         browser.assert_exact_text("PLN 100.00 (USD 25.00)", entitlement_cell("RCPT-ENTITLEMENT-E2E-1"))
         browser.assert_exact_text("PLN 300.00 (USD 75.00)", entitlement_cell("RCPT-ENTITLEMENT-E2E-2"))
 
