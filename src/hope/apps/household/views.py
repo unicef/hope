@@ -2,7 +2,7 @@ import logging
 from typing import cast
 
 from drf_spectacular.utils import extend_schema
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -19,7 +19,7 @@ from hope.apps.household.serializers import (
     serialize_by_individual,
 )
 from hope.apps.utils.profiling import profiling
-from hope.models import Household, PendingDocument, PendingHousehold, PendingIndividual
+from hope.models import BusinessArea, Household, PendingDocument, PendingHousehold, PendingIndividual
 
 logger = logging.getLogger(__name__)
 
@@ -75,17 +75,26 @@ def get_household_or_individual(tax_id: str | None, detail_id: str | None, busin
 
     if tax_id:
         individual = get_individual(tax_id, business_area_code)
-        return serialize_by_individual(individual, tax_id)
+        return serialize_by_individual(individual, tax_id), individual.household.business_area
 
     if detail_id:
         household = get_household(detail_id, business_area_code)
-        return serialize_by_household(household)
+        if household is None:
+            raise NotFound("Household not found")
+        return serialize_by_household(household), household.business_area
 
     raise ValidationError("tax_id or detail_id is required")
 
 
 class HouseholdStatusView(APIView):
     permission_classes = (IsAuthenticated,)
+
+    @staticmethod
+    def _has_business_area_access(request: Request, business_area: BusinessArea) -> bool:
+        user = request.user
+        if user.is_superuser:
+            return True
+        return user.role_assignments.filter(business_area=business_area).exists()
 
     @extend_schema(responses=HouseholdStatusResponseSerializer)
     @profiling(name="Household status")
@@ -96,7 +105,17 @@ class HouseholdStatusView(APIView):
         detail_id = query_params.get("detail_id", None)
         business_area_code: str | None = query_params.get("business_area_code")
 
-        data = get_household_or_individual(tax_id, detail_id, business_area_code)
+        if business_area_code:
+            business_area = BusinessArea.objects.filter(code=business_area_code).first()
+            if business_area is None:
+                raise NotFound("Business area not found")
+            if not self._has_business_area_access(request, business_area):
+                raise PermissionDenied("You do not have access to this business area.")
+
+        data, business_area = get_household_or_individual(tax_id, detail_id, business_area_code)
+        if not self._has_business_area_access(request, business_area):
+            raise PermissionDenied("You do not have access to this business area.")
+
         response_serializer = HouseholdStatusResponseSerializer(instance=data)
 
         return Response(response_serializer.data, status=200)

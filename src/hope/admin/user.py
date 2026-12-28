@@ -15,7 +15,6 @@ if TYPE_CHECKING:
 from admin_extra_buttons.decorators import button
 from adminfilters.autocomplete import AutoCompleteFilter
 from django import forms
-from django.conf import settings
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -245,7 +244,6 @@ class UserAdmin(
     add_form = HopeUserCreationForm
     add_form_template = "admin/auth/user/add_form.html"
     change_form_template = None
-    hijack_success_url = f"/api/{settings.ADMIN_PANEL_URL}/"
     search_fields = ("username", "email", "first_name", "last_name")
     list_filter = UserAdminPlus.list_filter + [
         ("partner", AutoCompleteFilter),
@@ -317,10 +315,6 @@ class UserAdmin(
             self.message_user(request, str(e), messages.ERROR)
 
         return TemplateResponse(request, "admin/ad.html", {"ctx": context, "opts": self.model._meta})
-
-    @property
-    def media(self) -> forms.Media:
-        return super().media + forms.Media(js=["hijack/hijack.js"])
 
     def get_queryset(self, request: HttpRequest) -> QuerySet:
         return (

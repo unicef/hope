@@ -16,6 +16,7 @@ from extras.test_utils.factories import (
     PendingIndividualFactory,
     ProgramFactory,
     RegistrationDataImportFactory,
+    RoleAssignmentFactory,
     UserFactory,
 )
 from hope.apps.core.utils import IDENTIFICATION_TYPE_TO_KEY_MAPPING
@@ -31,7 +32,8 @@ def user():
 
 
 @pytest.fixture
-def api_client(user):
+def api_client(user, business_area):
+    RoleAssignmentFactory(user=user, business_area=business_area)
     client = APIClient()
     client.force_authenticate(user=user)
     return client

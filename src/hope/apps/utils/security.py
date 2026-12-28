@@ -9,7 +9,3 @@ def is_root(request: HttpRequest, *args: Any, **kwargs: Any) -> bool:
     if hasattr(request, "user"):
         ret = request.user.is_superuser and flag_enabled("IS_ROOT", request=request)
     return ret
-
-
-def can_hijack(hijacker: Any, hijacked: bool) -> bool:
-    return hijacker.is_superuser
