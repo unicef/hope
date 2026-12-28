@@ -1,4 +1,3 @@
-from builtins import __build_class__  # noqa
 import ast
 import datetime as dt
 from decimal import Decimal
@@ -48,12 +47,7 @@ FORBIDDEN_ATTRS = {
 
 
 def validate_rule_code(code: str) -> None:
-    try:
-        tree = ast.parse(code, mode="exec")
-    except SyntaxError as e:
-        tb = traceback.format_exc(limit=-1)
-        msg = tb.split('<code>", ')[-1]
-        raise ValidationError(msg) from e
+    tree = ast.parse(code, mode="exec")
 
     errors: list[str] = []
     for node in ast.walk(tree):
@@ -105,11 +99,12 @@ class PythonExec(Interpreter):
         return compile(self.init_string, "<code>", mode="exec")
 
     def execute(self, context: dict) -> Any:
-        # Defence-in-depth: validate before execution even when callers skip validate().
-        validate_rule_code(self.init_string)
         gl = {
             "__builtins__": {
                 "__name__": __name__,
+                # AST validation blocks imports in rule code; stdlib helpers such as
+                # datetime.date.today() still resolve internal imports via builtins.
+                "__import__": __import__,
                 "date": dt.date,
                 "bytearray": bytearray,
                 "bytes": bytes,
@@ -140,6 +135,8 @@ class PythonExec(Interpreter):
         locals_["context"] = context
         locals_["result"] = pts
         try:
+            # Defence-in-depth: validate before execution even when callers skip validate().
+            validate_rule_code(self.init_string)
             exec(compile(self.init_string, "<code>", mode="exec"), gl, locals_)  # noqa
         except SyntaxError as err:
             error_class = err.__class__.__name__
@@ -169,7 +166,10 @@ class PythonExec(Interpreter):
             return pts
 
     def validate(self) -> bool:
-        validate_rule_code(self.init_string)
+        try:
+            validate_rule_code(self.init_string)
+        except SyntaxError as e:
+            raise ValidationError(str(e)) from e
         return True
 
 

@@ -1,5 +1,6 @@
 export SECRET_KEY=SOME_KEY_HERE
 export DEBUG=true
+export AUTHENTICATION_BACKENDS="django.contrib.auth.backends.ModelBackend"
 export DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres
 export REP_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres
 export EMAIL_HOST=TBD

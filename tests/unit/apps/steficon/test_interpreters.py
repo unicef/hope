@@ -69,8 +69,21 @@ def test_python_exec_validate_returns_true_for_valid_code():
 def test_python_exec_validate_raises_on_forbidden_word():
     interpreter = PythonExec("result.value = eval('1')")
 
-    with pytest.raises(ValidationError, match="Code contains an invalid statement 'eval'"):
+    with pytest.raises(ValidationError, match="eval.*is not allowed"):
         interpreter.validate()
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_error"),
+    [
+        ("import os", "Import statements are not allowed"),
+        ("from datetime import date", "Import statements are not allowed"),
+        ("result.value = context.__class__", "Access to attribute '__class__' is not allowed"),
+    ],
+)
+def test_python_exec_validate_rejects_forbidden_code(code: str, expected_error: str) -> None:
+    with pytest.raises(ValidationError, match=expected_error):
+        PythonExec(code).validate()
 
 
 def test_python_exec_validate_raises_on_syntax_error():

@@ -1,6 +1,7 @@
 import logging
 from typing import cast
 
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -69,13 +70,15 @@ def get_household(detail_id: str, business_area_code: str | None) -> PendingHous
     raise NotFound(f"Household with given detail_id: {detail_id} not found")
 
 
-def get_household_or_individual(tax_id: str | None, detail_id: str | None, business_area_code: str | None) -> dict:
+def get_household_or_individual(
+    tax_id: str | None, detail_id: str | None, business_area_code: str | None
+) -> tuple[dict, BusinessArea]:
     if tax_id and detail_id:
         raise ValidationError("Tax id and detail_id are mutually exclusive")
 
     if tax_id:
         individual = get_individual(tax_id, business_area_code)
-        return serialize_by_individual(individual, tax_id), individual.household.business_area
+        return serialize_by_individual(individual, tax_id), individual.business_area
 
     if detail_id:
         household = get_household(detail_id, business_area_code)
@@ -94,7 +97,8 @@ class HouseholdStatusView(APIView):
         user = request.user
         if user.is_superuser:
             return True
-        return user.role_assignments.filter(business_area=business_area).exists()
+        role_assignments = user.role_assignments.filter(business_area=business_area)
+        return role_assignments.exclude(expiry_date__lt=timezone.now()).exists()
 
     @extend_schema(responses=HouseholdStatusResponseSerializer)
     @profiling(name="Household status")
