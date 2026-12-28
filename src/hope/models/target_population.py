@@ -13,7 +13,7 @@ class TargetPopulationManager(SoftDeletableManager["TargetPopulation"]):
 
 
 class TargetPopulation(PaymentList):
-    objects: TargetPopulationManager = TargetPopulationManager()  # type: ignore[assignment]
+    objects: TargetPopulationManager = TargetPopulationManager()
 
     class Meta:
         app_label = "payment"

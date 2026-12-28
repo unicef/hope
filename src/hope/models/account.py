@@ -276,7 +276,7 @@ class Account(MergeStatusModel, TimeStampedUUIDModel, SignatureMixin):
 
 
 class PendingAccount(Account):
-    objects: PendingManager = PendingManager()  # type: ignore
+    objects: PendingManager = PendingManager()
 
     class Meta:
         app_label = "payment"

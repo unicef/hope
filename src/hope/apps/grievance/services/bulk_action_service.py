@@ -278,7 +278,9 @@ class BulkActionService:
             unicef_ids = (
                 Individual.objects.filter(id__in=unknown).order_by("unicef_id").values_list("unicef_id", flat=True)
             )
-            raise ValidationError(f"Individuals {', '.join(unicef_ids)} do not belong to this ticket.")
+            raise ValidationError(
+                f"Individuals {', '.join(uid for uid in unicef_ids if uid is not None)} do not belong to this ticket."
+            )
 
         for individual_id in duplicate_ids + distinct_ids:
             validate_individual_for_need_adjudication(user.partner, ticket_individuals[individual_id], ticket_details)
