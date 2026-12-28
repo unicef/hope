@@ -2,6 +2,7 @@ from smart_env import SmartEnv
 
 DEFAULTS = {
     "AURORA_SERVER": (str, ""),
+    "AUTHENTICATION_BACKENDS": (list, []),
     "DATABASE_URL": (
         str,
         "postgres://postgres:postgres@db:5432/postgres",

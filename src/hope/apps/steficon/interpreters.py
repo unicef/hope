@@ -1,4 +1,5 @@
 from builtins import __build_class__  # noqa
+import ast
 import datetime as dt
 from decimal import Decimal
 import importlib
@@ -15,6 +16,62 @@ from hope.apps.steficon.config import config
 from hope.apps.steficon.exception import RuleError
 
 logger = logging.getLogger(__name__)
+
+FORBIDDEN_NAMES = {
+    "__import__",
+    "breakpoint",
+    "compile",
+    "delattr",
+    "eval",
+    "exec",
+    "getattr",
+    "globals",
+    "help",
+    "input",
+    "locals",
+    "open",
+    "setattr",
+    "type",
+    "vars",
+}
+FORBIDDEN_ATTRS = {
+    "__bases__",
+    "__builtins__",
+    "__class__",
+    "__code__",
+    "__dict__",
+    "__getattribute__",
+    "__globals__",
+    "__mro__",
+    "__subclasses__",
+}
+
+
+def validate_rule_code(code: str) -> None:
+    try:
+        tree = ast.parse(code, mode="exec")
+    except SyntaxError as e:
+        tb = traceback.format_exc(limit=-1)
+        msg = tb.split('<code>", ')[-1]
+        raise ValidationError(msg) from e
+
+    errors: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            errors.append("Import statements are not allowed in rules.")
+        elif isinstance(node, ast.Attribute):
+            if node.attr.startswith("_") or node.attr in FORBIDDEN_ATTRS:
+                errors.append(f"Access to attribute '{node.attr}' is not allowed.")
+        elif isinstance(node, ast.Name):
+            if node.id in FORBIDDEN_NAMES or node.id.startswith("__"):
+                errors.append(f"Use of name '{node.id}' is not allowed.")
+        elif isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name) and func.id in FORBIDDEN_NAMES:
+                errors.append(f"Call to '{func.id}' is not allowed.")
+    if errors:
+        # keep message stable-ish but explicit
+        raise ValidationError(sorted(set(errors)))
 
 
 class Interpreter:
@@ -48,11 +105,11 @@ class PythonExec(Interpreter):
         return compile(self.init_string, "<code>", mode="exec")
 
     def execute(self, context: dict) -> Any:
+        # Defence-in-depth: validate before execution even when callers skip validate().
+        validate_rule_code(self.init_string)
         gl = {
             "__builtins__": {
-                "__build_class__": __build_class__,
                 "__name__": __name__,
-                "__import__": __import__,
                 "date": dt.date,
                 "bytearray": bytearray,
                 "bytes": bytes,
@@ -83,7 +140,7 @@ class PythonExec(Interpreter):
         locals_["context"] = context
         locals_["result"] = pts
         try:
-            exec(self.init_string, gl, locals_)  # noqa
+            exec(compile(self.init_string, "<code>", mode="exec"), gl, locals_)  # noqa
         except SyntaxError as err:
             error_class = err.__class__.__name__
             detail = err.args[0]
@@ -112,30 +169,8 @@ class PythonExec(Interpreter):
             return pts
 
     def validate(self) -> bool:
-        errors = [
-            f"Code contains an invalid statement '{forbidden}'"
-            for forbidden in [
-                "__import__",
-                "raw",
-                "connection",
-                "import",
-                "delete",
-                "save",
-                "eval",
-                "exec",
-            ]
-            if forbidden in self.init_string
-        ]
-        if errors:
-            raise ValidationError(errors)
-        try:
-            compile(self.init_string, "<code>", mode="exec")
-            return True
-        except SyntaxError as e:
-            logger.warning(e)
-            tb = traceback.format_exc(limit=-1)
-            msg = tb.split('<code>", ')[-1]
-            raise ValidationError(msg)
+        validate_rule_code(self.init_string)
+        return True
 
 
 interpreters: list[type[Interpreter]] = [
