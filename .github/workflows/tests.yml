@@ -142,7 +142,9 @@ jobs:
         continue-on-error: true
         with:
           name: report-${{ matrix.group }}
-          path: ./tests/e2e/output_data/
+          path: |
+            ./latest_logs/
+            ./tests/build/report/
           retention-days: 5
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v5
