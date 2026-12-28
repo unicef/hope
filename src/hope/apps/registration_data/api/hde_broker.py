@@ -18,6 +18,8 @@ MESSAGE_TTL = timedelta(days=14)
 
 CONNECT_TIMEOUT_SECONDS = 10
 CONFIRM_TIMEOUT_SECONDS = 30
+# Limits every other wait on the connection, also the one for RabbitMQ's answer when closing it.
+SOCKET_TIMEOUT_SECONDS = 30
 
 
 class HdeBrokerConnectionError(Exception):
@@ -34,8 +36,13 @@ class HdeBroker:
         self._connection = Connection(
             settings.DEDUPLICATION_ENGINE_BROKER_URL,
             connect_timeout=CONNECT_TIMEOUT_SECONDS,
-            # Without confirms a publish succeeds even if RabbitMQ never stored the message.
-            transport_options={"confirm_publish": True},
+            transport_options={
+                # Without confirms a publish succeeds even if RabbitMQ never stored the message.
+                "confirm_publish": True,
+                # Without these a RabbitMQ that stops responding blocks the worker for hours.
+                "read_timeout": SOCKET_TIMEOUT_SECONDS,
+                "write_timeout": SOCKET_TIMEOUT_SECONDS,
+            },
         )
 
     def __enter__(self) -> Self:
@@ -66,4 +73,5 @@ class HdeBroker:
         try:
             yield
         except self._connection.connection_errors as exc:
-            raise HdeBrokerConnectionError(str(exc)) from exc
+            # repr, because a timeout has no text of its own.
+            raise HdeBrokerConnectionError(f"Connection to HDE's RabbitMQ failed: {exc!r}") from exc

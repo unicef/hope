@@ -61,6 +61,16 @@ def test_publish_raises_connection_error_when_connection_is_lost(hde_queue: Any)
         broker.publish(PAYLOAD)
 
 
+def test_publish_names_the_cause_when_broker_stops_responding(hde_queue: Any) -> None:
+    with (
+        patch("kombu.transport.memory.Channel.basic_publish", side_effect=TimeoutError()),
+        patch("kombu.transport.memory.Transport.connection_errors", (OSError,)),
+        HdeBroker() as broker,
+        pytest.raises(HdeBrokerConnectionError, match=r"Connection to HDE's RabbitMQ failed: TimeoutError\(\)"),
+    ):
+        broker.publish(PAYLOAD)
+
+
 def test_publish_raises_when_broker_refuses_message(hde_queue: Any) -> None:
     with (
         patch("kombu.transport.memory.Channel.basic_publish", side_effect=MessageNacked()),
@@ -77,4 +87,8 @@ def test_broker_connection_waits_for_publisher_confirms(hde_queue: Any) -> None:
     ):
         pass
 
-    assert connection_class.call_args.kwargs["transport_options"] == {"confirm_publish": True}
+    assert connection_class.call_args.kwargs["transport_options"] == {
+        "confirm_publish": True,
+        "read_timeout": 30,
+        "write_timeout": 30,
+    }
