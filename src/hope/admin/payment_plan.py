@@ -150,10 +150,15 @@ class ApprovalProcessAdmin(HOPEModelAdminBase):
     )
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[ApprovalProcess]:
-        return _with_approval_actors(super().get_queryset(request))
+        return _with_approval_actors(super().get_queryset(request)).select_related(
+            "payment_plan__cycle", "payment_list"
+        )
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: ApprovalProcess | None = None) -> bool:
+        return is_root(request)
 
 
 class FundsCommitmentHeaderInline(admin.TabularInline):
