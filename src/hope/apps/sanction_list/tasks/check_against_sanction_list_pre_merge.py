@@ -20,13 +20,16 @@ log = logging.getLogger(__name__)
 
 
 def _get_scope_filter(
-    individuals_ids: set[str], full_run: bool, registration_data_import: RegistrationDataImport | None
+    individuals_ids: set[str],
+    full_run: bool,
+    registration_data_import: RegistrationDataImport | None,
+    scope_to_registration_data_import: bool,
 ) -> dict:
     # terms query is capped by index.max_terms_count (see elasticsearch_utils.MAX_TERMS_COUNT),
     # so big scopes use indexed fields, the exact ids are still checked in _resolve_individual_hit
     if full_run:
         return {"term": {"rdi_merge_status": MergeStatusModel.MERGED}}
-    if registration_data_import:
+    if registration_data_import and scope_to_registration_data_import:
         return {"term": {"registration_data_import_id": str(registration_data_import.id)}}
     return {"terms": {"id": list(individuals_ids)}}
 
@@ -166,6 +169,7 @@ def check_against_sanction_list_pre_merge(
     individuals_ids: list[str] | None = None,
     sanction_list_individuals: Iterable[SanctionListIndividual] | None = None,
     registration_data_import: RegistrationDataImport | None = None,
+    scope_to_registration_data_import: bool = True,
 ) -> None:
     program = Program.objects.get(id=program_id)
     sanction_lists = program.sanction_lists
@@ -184,7 +188,9 @@ def check_against_sanction_list_pre_merge(
     if full_run:
         individuals_ids = Individual.objects.filter(program_id=program_id).values_list("id", flat=True)  # type: ignore
     ids_to_check = {str(ind_id) for ind_id in individuals_ids}
-    scope_filter = _get_scope_filter(ids_to_check, full_run, registration_data_import)
+    scope_filter = _get_scope_filter(
+        ids_to_check, full_run, registration_data_import, scope_to_registration_data_import
+    )
     possible_match_score = config.SANCTION_LIST_MATCH_SCORE
     document = get_individual_doc(str(program.id))
 

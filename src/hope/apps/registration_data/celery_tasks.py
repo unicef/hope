@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from hope.apps.core.celery import app
@@ -488,8 +489,10 @@ def deduplicate_documents_for_rdi(rdi_id: str) -> bool:
             return True
         rdi = RegistrationDataImport.objects.get(id=rdi_id)
         with transaction.atomic():
+            # members of collided households keep their own RDI; the households are linked through extra_rdis
             documents_query = Document.objects.filter(
-                status=Document.STATUS_PENDING, individual__registration_data_import=rdi
+                Q(individual__registration_data_import=rdi) | Q(individual__household__in=rdi.extra_hh_rdis.all()),
+                status=Document.STATUS_PENDING,
             )
             HardDocumentDeduplication().deduplicate(
                 documents_query,

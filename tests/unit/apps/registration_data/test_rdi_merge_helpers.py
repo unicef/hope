@@ -137,10 +137,14 @@ def test_process_collisions_with_collision_detected(
     with patch.object(
         type(rdi.program), "collision_detector", new_callable=lambda: property(lambda self: mock_collision_detector)
     ):
-        households_to_merge_ids, household_ids_to_exclude, _ = task._process_collisions(rdi, [pending_household.id])
+        households_to_merge_ids, household_ids_to_exclude, collided_ids = task._detect_collisions(
+            rdi, [pending_household.id]
+        )
+        task._process_collisions(rdi, household_ids_to_exclude, collided_ids)
 
-    assert pending_household.id in household_ids_to_exclude
-    assert pending_household.id not in households_to_merge_ids
+    assert households_to_merge_ids == []
+    assert household_ids_to_exclude == [pending_household.id]
+    assert collided_ids == [target_household.id]
     mock_collision_detector.update_household.assert_called_once_with(pending_household)
     target_household.refresh_from_db()
     assert rdi in target_household.extra_rdis.all()
@@ -172,7 +176,7 @@ def test_create_kobo_submissions_with_valid_kobo_data(
     assert KoboImportedSubmission.objects.filter(registration_data_import=rdi).exists()
 
 
-def test_process_collisions_no_collision_detected(
+def test_detect_collisions_no_collision_detected(
     rdi: RegistrationDataImport,
     pending_household: PendingHousehold,
 ) -> None:
@@ -184,11 +188,13 @@ def test_process_collisions_no_collision_detected(
     with patch.object(
         type(rdi.program), "collision_detector", new_callable=lambda: property(lambda self: mock_collision_detector)
     ):
-        households_to_merge_ids, household_ids_to_exclude, _ = task._process_collisions(rdi, [pending_household.id])
+        households_to_merge_ids, household_ids_to_exclude, collided_ids = task._detect_collisions(
+            rdi, [pending_household.id]
+        )
 
-    assert pending_household.id not in household_ids_to_exclude
-    assert pending_household.id in households_to_merge_ids
-    mock_collision_detector.update_household.assert_not_called()
+    assert households_to_merge_ids == [pending_household.id]
+    assert household_ids_to_exclude == []
+    assert collided_ids == []
 
 
 def test_update_household_collections_skips_household_without_unicef_id(
