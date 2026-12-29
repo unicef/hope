@@ -29,12 +29,31 @@ SAFETY_HIGH = 4  # only accept json values
 
 DEFAULTS = {
     "USE_BLACK": False,
-    "BUILTIN_MODULES": [
-        "random",
-        "datetime",
-        "dateutil",
-        "dateutil.relativedelta",
-    ],
+    "BUILTIN_MODULES": {
+        "datetime": {
+            "date": "datetime.date",
+            "datetime": "datetime.datetime",
+            "timedelta": "datetime.timedelta",
+            "timezone": "datetime.timezone",
+        },
+        "dateutil": {
+            "parser": {
+                "parse": "dateutil.parser.parse",
+            },
+            "relativedelta": {
+                "relativedelta": "dateutil.relativedelta.relativedelta",
+            },
+        },
+        "random": {
+            "choice": "random.choice",
+            "randint": "random.randint",
+            "randrange": "random.randrange",
+            "random": "random.random",
+            "sample": "random.sample",
+            "shuffle": "random.shuffle",
+            "uniform": "random.uniform",
+        },
+    },
     "RESULT": "hope.apps.steficon.result.Score",
     "USED_BY": None,
     "SAFETY_LEVEL": SAFETY_HIGH,

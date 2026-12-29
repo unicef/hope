@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 import pytest
 
 from hope.apps.steficon.exception import RuleError
-from hope.apps.steficon.interpreters import Interpreter, PythonExec, mapping
+from hope.apps.steficon.interpreters import Interpreter, PythonExec, _safe_import, mapping
 
 
 class PassingInterpreter(Interpreter):
@@ -79,11 +79,62 @@ def test_python_exec_validate_raises_on_forbidden_word():
         ("import os", "Import statements are not allowed"),
         ("from datetime import date", "Import statements are not allowed"),
         ("result.value = context.__class__", "Access to attribute '__class__' is not allowed"),
+        ('result.value = "{0.__class__}".format(context)', "Use of attribute 'format' is not allowed"),
+        ('result.value = "{0.__" + "class__}".format(context)', "Use of attribute 'format' is not allowed"),
+        ("result.value = dict(__class__=1)", "Use of keyword argument '__class__' is not allowed"),
+        ('result.value = operator.attrgetter("__class__")', "Use of dunder attribute names in literals"),
+        ('result.value = b"__class__"', "Use of dunder attribute names in literals"),
+        ('result.value = f"{context.__class__}"', "Access to attribute '__class__' is not allowed"),
     ],
 )
 def test_python_exec_validate_rejects_forbidden_code(code: str, expected_error: str) -> None:
     with pytest.raises(ValidationError, match=expected_error):
         PythonExec(code).validate()
+
+
+def test_python_exec_allows_non_dunder_double_underscore_literals() -> None:
+    result = PythonExec('result.value = "birth_date__lte"').execute({})
+
+    assert result.value == "birth_date__lte"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "result.value = dateutil.sys",
+        "result.value = dateutil.relativedelta.calendar",
+        "result.value = dateutil.relativedelta.calendar.sys",
+    ],
+)
+def test_python_exec_does_not_expose_whole_modules(code: str) -> None:
+    with pytest.raises(RuleError) as exc_info:
+        PythonExec(code).execute({})
+
+    assert exc_info.value.error_class == "AttributeError"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_type"),
+    [
+        ("result.value = dateutil.relativedelta.relativedelta(years=17)", object),
+        ("result.value = datetime.date.today()", object),
+        ("result.value = dateutil.parser.parse('2026-01-01')", object),
+        ("result.value = random.randint(1, 6)", int),
+    ],
+)
+def test_python_exec_exposes_only_approved_callables(code: str, expected_type: type) -> None:
+    result = PythonExec(code).execute({})
+
+    assert isinstance(result.value, expected_type)
+
+
+def test_safe_import_only_allows_internal_time_namespace() -> None:
+    with pytest.raises(ImportError, match="Import of 'os' is not allowed"):
+        _safe_import("os")
+
+    internal_time = _safe_import("time")
+    assert not hasattr(internal_time, "sys")
+    assert not hasattr(internal_time, "os")
 
 
 def test_python_exec_validate_raises_on_syntax_error():
