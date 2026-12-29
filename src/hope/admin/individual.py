@@ -9,7 +9,7 @@ from adminfilters.depot.widget import DepotManager
 from adminfilters.querystring import QueryStringFilter
 from adminfilters.value import ValueFilter
 from django.contrib import admin, messages
-from django.db import Error
+from django.db import Error, transaction
 from django.db.models import Count, QuerySet
 from django.db.models.fields.related import ForeignKey
 from django.forms import ModelChoiceField
@@ -23,6 +23,7 @@ from smart_admin.mixins import FieldsetMixin as SmartFieldsetMixin
 from hope.admin.utils import (
     AutocompleteForeignKeyMixin,
     BusinessAreaForIndividualCollectionListFilter,
+    CountryWorkspaceGuardedActionsMixin,
     FieldPkCursorPaginatorAdmin,
     HOPEModelAdminBase,
     LastSyncDateResetMixin,
@@ -38,6 +39,12 @@ from hope.apps.household.services.household_recalculate_data import (
     recalculate_data,
 )
 from hope.apps.program.signals import adjust_program_size
+from hope.apps.registration_data.services.hde_individual_sync import (
+    BIOGRAPHIC_FIELDS,
+    belong_to_country_workspace,
+    notify_individuals_deleted,
+    notify_individuals_updated,
+)
 from hope.apps.utils.security import is_root
 from hope.models import (
     Account,
@@ -73,6 +80,7 @@ class IndividualAccountInline(AutocompleteForeignKeyMixin, admin.TabularInline):
 
 @admin.register(Individual)
 class IndividualAdmin(
+    CountryWorkspaceGuardedActionsMixin,
     UnicefIdSearchMixin,
     ViewOnUiMixin,
     SoftDeletableAdminMixin,
@@ -193,18 +201,37 @@ class IndividualAdmin(
         "revalidate_phone_number_sync",
         "revalidate_phone_number_async",
     ]
+    country_workspace_guarded_actions = ("mass_update", "bulk_update", "byrows_update", "merge")
     inlines = [IndividualAccountInline]
     show_full_result_count = False
     show_query_result_count = False
 
+    def get_readonly_fields(self, request: HttpRequest, obj: Individual | None = None) -> tuple[str, ...]:
+        readonly_fields = tuple(super().get_readonly_fields(request, obj))
+        if obj and belong_to_country_workspace(Individual.all_objects.filter(pk=obj.pk)):
+            # HDE keeps the individual under the program, and only merged ones. It is not told when these change.
+            readonly_fields += ("program", "business_area", "rdi_merge_status")
+            if obj.is_removed:
+                # HDE gets no updates of soft-deleted individuals, not even once they are restored.
+                readonly_fields += tuple(sorted(BIOGRAPHIC_FIELDS))
+        return readonly_fields
+
     def save_model(self, request: HttpRequest, obj: Individual, form: Any, change: bool) -> None:
         recalculation_needed = bool(RECALCULATION_INDIVIDUAL_FIELDS.intersection(form.changed_data))
         super().save_model(request, obj, form, change)
+        if BIOGRAPHIC_FIELDS.intersection(form.changed_data):
+            notify_individuals_updated(Individual.objects.filter(pk=obj.pk))
         if not recalculation_needed:
             return
         if obj.household:
             recalculate_data(obj.household)
         adjust_program_size(obj.program)
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet) -> None:
+        # The admin action opens no transaction. Unit tests don't show that: the `db` fixture is already in one.
+        with transaction.atomic():
+            notify_individuals_deleted(queryset)
+            super().delete_queryset(request, queryset)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet:
         return (
@@ -382,7 +409,7 @@ class IndividualRepresentationInline(admin.TabularInline):
 
 
 @admin.register(IndividualCollection)
-class IndividualCollectionAdmin(AutocompleteForeignKeyMixin, admin.ModelAdmin):
+class IndividualCollectionAdmin(CountryWorkspaceGuardedActionsMixin, AutocompleteForeignKeyMixin, admin.ModelAdmin):
     list_display = (
         "unicef_id",
         "business_area",
@@ -390,11 +417,21 @@ class IndividualCollectionAdmin(AutocompleteForeignKeyMixin, admin.ModelAdmin):
     )
     search_fields = ("unicef_id",)
     list_filter = [BusinessAreaForIndividualCollectionListFilter]
+    # Both can delete a collection, and its individuals are hard-deleted with it.
+    country_workspace_guarded_actions = ("delete_selected", "merge")
     inlines = [IndividualRepresentationInline]
     show_full_result_count = False
 
     def get_queryset(self, request: HttpRequest) -> QuerySet:
         return super().get_queryset(request).annotate(representations_count=Count("individuals"))
+
+    def get_individuals_changed_by_action(self, queryset: QuerySet) -> QuerySet[Individual]:
+        return Individual.all_objects.filter(individual_collection__in=queryset)
+
+    def has_delete_permission(self, request: HttpRequest, obj: IndividualCollection | None = None) -> bool:
+        if obj and belong_to_country_workspace(Individual.all_objects.filter(individual_collection=obj)):
+            return False
+        return super().has_delete_permission(request, obj)
 
     def number_of_representations(self, obj: Any) -> int:
         return obj.representations_count

@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.http import HttpRequest
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 import pytest
 
 from extras.test_utils.factories import (
@@ -23,7 +24,7 @@ from hope.admin.household import HouseholdAdmin, HouseholdWithdrawnMixin
 from hope.apps.grievance.models import GrievanceTicket, TicketComplaintDetails, TicketIndividualDataUpdateDetails
 from hope.apps.household.api.caches import get_household_list_program_key, get_individual_list_program_key
 from hope.apps.household.services.bulk_withdraw import HouseholdBulkWithdrawService
-from hope.models import Document, Household
+from hope.models import Document, Household, Individual
 
 pytestmark = pytest.mark.django_db
 
@@ -853,3 +854,27 @@ def test_household_admin_withdrawn_is_read_only() -> None:
     household_admin = HouseholdAdmin(Household, AdminSite())
 
     assert "withdrawn" in household_admin.readonly_fields
+
+
+@pytest.fixture
+def erasable_household(business_area, programs):
+    household = HouseholdFactory(business_area=business_area, program=programs["program"], create_role=False)
+    IndividualFactory(
+        household=household,
+        business_area=business_area,
+        program=household.program,
+        registration_data_import=household.registration_data_import,
+    )
+    household.withdrawn = household.is_removed = True
+    household.withdrawn_date = household.removed_date = timezone.now()
+    household.save(update_fields=["withdrawn", "withdrawn_date", "is_removed", "removed_date"])
+    return household
+
+
+def test_gdpr_remove_household_erases_its_members(admin_http_client, enable_is_root, erasable_household):
+    url = reverse("admin:household_household_gdpr_remove", args=[erasable_household.pk])
+
+    admin_http_client.post(url)
+
+    members = Individual.all_objects.filter(household=erasable_household)
+    assert list(members.values_list("full_name", "is_removed")) == [("GDPR REMOVED", True)] * 2

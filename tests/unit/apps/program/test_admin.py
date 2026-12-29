@@ -1003,3 +1003,94 @@ def test_changelist_queryset_loads_payee_type_without_extra_query(
         payee_type = admin_instance.payee_type(loaded_program)
 
     assert payee_type.name == "Incentive Payee"
+
+
+IDENTIFICATION_KEY_DETECTOR = "hope.apps.program.collision_detectors.IdentificationKeyCollisionDetector"
+
+
+@pytest.fixture
+def cw_only_business_area(db: Any) -> BusinessArea:
+    return BusinessAreaFactory(ingest_source=BusinessArea.IngestSource.COUNTRY_WORKSPACE_ONLY)
+
+
+def test_add_view_rejects_collision_detector_on_cw_only_business_area(
+    django_app_no_csrf: Any,
+    program_adder: User,
+    standard_data_collecting_type: DataCollectingType,
+    household_beneficiary_group: BeneficiaryGroup,
+    cw_only_business_area: BusinessArea,
+) -> None:
+    response = django_app_no_csrf.post(
+        reverse("admin:program_program_add"),
+        user=program_adder,
+        params=_program_add_form_data(
+            cw_only_business_area,
+            standard_data_collecting_type,
+            household_beneficiary_group,
+            collision_detector=IDENTIFICATION_KEY_DETECTOR,
+        ),
+        expect_errors=True,
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "Collision detection cannot be enabled" in response.text
+    assert not Program.all_objects.filter(name="Program added in admin").exists()
+
+
+def test_add_view_accepts_collision_detector_on_non_cw_business_area(
+    django_app_no_csrf: Any,
+    program_adder: User,
+    standard_data_collecting_type: DataCollectingType,
+    household_beneficiary_group: BeneficiaryGroup,
+    all_except_cw_business_area: BusinessArea,
+) -> None:
+    django_app_no_csrf.post(
+        reverse("admin:program_program_add"),
+        user=program_adder,
+        params=_program_add_form_data(
+            all_except_cw_business_area,
+            standard_data_collecting_type,
+            household_beneficiary_group,
+            collision_detector=IDENTIFICATION_KEY_DETECTOR,
+        ),
+    )
+
+    assert Program.all_objects.filter(name="Program added in admin").exists()
+
+
+@pytest.mark.parametrize(
+    ("ingest_source", "detector", "expected_readonly"),
+    [
+        pytest.param(
+            BusinessArea.IngestSource.COUNTRY_WORKSPACE_ONLY,
+            "hope.apps.program.collision_detectors.NoopCollisionDetector",
+            True,
+            id="cw-only",
+        ),
+        pytest.param(
+            BusinessArea.IngestSource.COUNTRY_WORKSPACE_ONLY,
+            IDENTIFICATION_KEY_DETECTOR,
+            False,
+            id="cw-only-left-enabled-can-be-switched-off",
+        ),
+        pytest.param(
+            BusinessArea.IngestSource.ALL_EXCEPT_COUNTRY_WORKSPACE,
+            "hope.apps.program.collision_detectors.NoopCollisionDetector",
+            False,
+            id="non-cw",
+        ),
+    ],
+)
+def test_collision_detector_readonly_state(
+    user: User, program: Program, ingest_source: str, detector: str, expected_readonly: bool
+) -> None:
+    BusinessArea.objects.filter(pk=program.business_area_id).update(ingest_source=ingest_source)
+    Program.objects.filter(pk=program.pk).update(collision_detector=detector)
+    request = RequestFactory().get("/")
+    request.user = user
+
+    readonly_fields = ProgramAdmin(Program, AdminSite()).get_readonly_fields(
+        request, Program.objects.get(pk=program.pk)
+    )
+
+    assert ("collision_detector" in readonly_fields) is expected_readonly

@@ -527,7 +527,7 @@ class Individual(
         self.accounts.update(active=False)
         self.withdrawn = True
         self.withdrawn_date = timezone.now()
-        self.save()
+        self.save(update_fields=["withdrawn", "withdrawn_date", "updated_at"])
         if notify:
             individual_withdrawn.send(sender=self.__class__, instance=self)
 
@@ -539,13 +539,15 @@ class Individual(
         self.save()
 
     def mark_as_duplicate(self, original_individual: Optional["Individual"] = None) -> None:
+        update_fields = ["duplicate", "duplicate_date", "updated_at"]
         if original_individual is not None:
             self.unicef_id = str(original_individual.unicef_id)
+            update_fields.append("unicef_id")
         self.documents.update(status=Document.STATUS_INVALID)
         self.accounts.update(active=False)
         self.duplicate = True
         self.duplicate_date = timezone.now()
-        self.save()
+        self.save(update_fields=update_fields)
 
     def mark_as_distinct(self) -> None:
         # try update per each Document
@@ -562,7 +564,7 @@ class Individual(
         self.accounts.update(active=True)
         self.duplicate = False
         self.duplicate_date = timezone.now()
-        self.save()
+        self.save(update_fields=["duplicate", "duplicate_date", "updated_at"])
 
     def set_relationship_confirmed_flag(self, confirmed: bool) -> None:
         self.relationship_confirmed = confirmed

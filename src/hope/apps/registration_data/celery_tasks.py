@@ -17,7 +17,7 @@ from hope.apps.registration_data.tasks.rdi_program_population_create import (
     RdiProgramPopulationCreateTask,
 )
 from hope.apps.utils.sentry import set_sentry_business_area_tag
-from hope.models import AsyncRetryJob, Document, Program, RegistrationDataImport
+from hope.models import AsyncRetryJob, Document, PeriodicAsyncJob, Program, RegistrationDataImport
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
@@ -31,6 +31,9 @@ RDI_KOBO_IMPORT_LOCK_PREFIX = "registration_kobo_import_async_task-"
 RDI_MERGE_LOCK_PREFIX = "merge_registration_data_import_async_task-"
 DEDUPLICATE_DOCUMENTS_LOCK_KEY = "deduplicate_documents"
 FETCH_FINDINGS_AND_MERGE_RDI_LOCK_PREFIX = "fetch_findings_and_merge_rdi-program-"
+HDE_PUSH_WAITING_KEY = "push_hde_individual_changes-waiting"
+# If a queued push gets lost, new ones can be queued again after that long.
+HDE_PUSH_WAITING_TIMEOUT_SECONDS = 15 * 60
 
 
 def _capture_exception(e: BaseException) -> str | None:
@@ -664,4 +667,36 @@ def rdi_dispatcher_task(program: Program) -> None:
         config={"program_id": str(program.id)},
         group_key="registration_data",
         description=f"Advance Country Workspace merge queue for program {program.id}",
+    )
+
+
+def push_hde_individual_changes_async_task_action(job: AsyncRetryJob | PeriodicAsyncJob) -> None:
+    from hope.apps.registration_data.tasks.push_hde_individual_changes import PushHdeIndividualChanges
+
+    # Before reading the outbox: a change committed from now on may be missed here, so it has to queue its own push.
+    cache.delete(HDE_PUSH_WAITING_KEY)
+    PushHdeIndividualChanges().execute()
+
+
+def push_hde_individual_changes_async_task() -> None:
+    """Queue a push unless one is already waiting. Call it after commit, so the waiting push sees the change."""
+    if not cache.add(HDE_PUSH_WAITING_KEY, True, timeout=HDE_PUSH_WAITING_TIMEOUT_SECONDS):
+        return
+    AsyncRetryJob.queue_task(
+        job_name=push_hde_individual_changes_async_task.__name__,
+        action="hope.apps.registration_data.celery_tasks.push_hde_individual_changes_async_task_action",
+        config={},
+        group_key="registration_data",
+        description="Push individual changes to the Deduplication Engine",
+    )
+
+
+@app.task()
+def periodic_push_hde_individual_changes_async_task() -> None:
+    """Send changes left in the outbox after a push gave up."""
+    PeriodicAsyncJob.queue_task(
+        job_name=periodic_push_hde_individual_changes_async_task.__name__,
+        action="hope.apps.registration_data.celery_tasks.push_hde_individual_changes_async_task_action",
+        group_key="registration_data",
+        description="Push individual changes left in the outbox to the Deduplication Engine",
     )

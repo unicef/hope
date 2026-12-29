@@ -44,6 +44,25 @@ def individual() -> Individual:
 
 
 @pytest.fixture
+def outdated_individual() -> Individual:
+    individual = IndividualFactory(full_name="Old Name")
+    Individual.objects.filter(pk=individual.pk).update(full_name="New Name")
+    return individual
+
+
+@pytest.fixture
+def outdated_duplicate() -> Individual:
+    individual = IndividualFactory(full_name="Old Name", duplicate=True)
+    Individual.objects.filter(pk=individual.pk).update(full_name="New Name")
+    return individual
+
+
+@pytest.fixture
+def original_individual() -> Individual:
+    return IndividualFactory()
+
+
+@pytest.fixture
 def individual_collection() -> IndividualCollection:
     return IndividualCollectionFactory()
 
@@ -196,6 +215,42 @@ def test_mark_as_distinct_validates_documents_and_clears_flag() -> None:
     document.refresh_from_db()
     assert document.status == Document.STATUS_VALID
     assert individual.duplicate is False
+
+
+def test_withdraw_outdated_copy_keeps_newer_change(outdated_individual: Individual) -> None:
+    outdated_individual.withdraw()
+
+    outdated_individual.refresh_from_db()
+    assert outdated_individual.full_name == "New Name"
+    assert outdated_individual.withdrawn is True
+    assert outdated_individual.withdrawn_date is not None
+
+
+def test_mark_as_duplicate_outdated_copy_keeps_newer_change(outdated_individual: Individual) -> None:
+    outdated_individual.mark_as_duplicate()
+
+    outdated_individual.refresh_from_db()
+    assert outdated_individual.full_name == "New Name"
+    assert outdated_individual.duplicate is True
+    assert outdated_individual.duplicate_date is not None
+
+
+def test_mark_as_duplicate_with_original_stores_its_unicef_id(
+    individual: Individual, original_individual: Individual
+) -> None:
+    individual.mark_as_duplicate(original_individual)
+
+    individual.refresh_from_db()
+    assert individual.unicef_id == original_individual.unicef_id
+
+
+def test_mark_as_distinct_outdated_copy_keeps_newer_change(outdated_duplicate: Individual) -> None:
+    outdated_duplicate.mark_as_distinct()
+
+    outdated_duplicate.refresh_from_db()
+    assert outdated_duplicate.full_name == "New Name"
+    assert outdated_duplicate.duplicate is False
+    assert outdated_duplicate.duplicate_date is not None
 
 
 def test_set_relationship_confirmed_flag() -> None:

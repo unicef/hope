@@ -44,6 +44,7 @@ class IndividualDeleteService(DataChangeService):
             user,
             self.grievance_ticket.programs.all(),
         )
+        individual_to_remove.refresh_from_db()
         individual_to_remove.withdraw()
         log_create(
             Individual.ACTIVITY_LOG_MAPPING,

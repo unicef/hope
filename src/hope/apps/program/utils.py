@@ -11,6 +11,7 @@ from hope.apps.household.const import (
     ROLE_PRIMARY,
 )
 from hope.apps.periodic_data_update.utils import populate_pdu_with_null_values
+from hope.apps.program.collision_detectors import NoopCollisionDetector
 from hope.models import (
     Account,
     AdminAreaLimitedTo,
@@ -43,6 +44,8 @@ def copy_program_object(copy_from_program_id: str, program_data: dict, user: Use
     # The copied population has no country_workspace_id, so the Deduplication Engine can never
     # return findings for it and the biometric results would render as a scan that never ran.
     program.biometric_deduplication_enabled = False
+    if program.business_area.is_rdi_ingest_source_country_workspace_only:
+        program.collision_detector = NoopCollisionDetector
 
     data_collecting_type = program_data.pop("data_collecting_type", None) or program.data_collecting_type
 

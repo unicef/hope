@@ -309,6 +309,8 @@ AZURE_TOKEN_URL = "https://login.microsoftonline.com/unicef.org/oauth2/token"  #
 
 DEDUPLICATION_ENGINE_API_URL = env("DEDUPLICATION_ENGINE_API_URL")
 DEDUPLICATION_ENGINE_API_KEY = env("DEDUPLICATION_ENGINE_API_KEY")
+# RabbitMQ shared with HDE, e.g. amqp://user:password@host:5672// (amqps:// for TLS). Empty: changes wait in the outbox.
+DEDUPLICATION_ENGINE_BROKER_URL = env("DEDUPLICATION_ENGINE_BROKER_URL")
 
 COUNTRIES_OVERRIDE = {
     "U": {

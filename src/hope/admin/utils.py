@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from functools import wraps
 import json
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, override
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from uuid import UUID
 
     from admin_extra_buttons.buttons import StandardButton
@@ -38,8 +40,9 @@ from smart_admin.mixins import DisplayAllMixin as SmartDisplayAllMixin
 
 from hope.apps.administration.widgets import JsonWidget
 from hope.apps.payment.utils import generate_cache_key, get_link
+from hope.apps.registration_data.services.hde_individual_sync import belong_to_country_workspace
 from hope.apps.utils.security import is_root
-from hope.models import AsyncJob, BusinessArea, PaymentList
+from hope.models import AsyncJob, BusinessArea, Individual, PaymentList
 
 if TYPE_CHECKING:
     from django.contrib.admin import ModelAdmin
@@ -193,6 +196,42 @@ class HOPEModelAdminBase(AutocompleteForeignKeyMixin, HopeModelAdminMixin, JSONW
     def count_queryset(self, request: HttpRequest, queryset: QuerySet) -> None:
         count = queryset.count()
         self.message_user(request, f"Selection contains {count} records")
+
+
+class CountryWorkspaceGuardedActionsMixin(admin.ModelAdmin):
+    """Refuse actions that change individuals without notifying HDE when any of them belongs to Country Workspace.
+
+    The check runs on every request of the action, so on submit too, not only when its form opens.
+    """
+
+    country_workspace_guarded_actions: tuple[str, ...] = ()
+
+    def get_individuals_changed_by_action(self, queryset: QuerySet) -> QuerySet[Individual]:
+        return queryset
+
+    def get_actions(self, request: HttpRequest, action_location: ActionLocation | None = None) -> dict:
+        actions: dict[str, Any] = super().get_actions(
+            request, **({"action_location": action_location} if action_location is not None else {})
+        )
+        for name in actions.keys() & set(self.country_workspace_guarded_actions):
+            func, *rest = actions[name]
+            actions[name] = (self._guard_action(func), *rest)
+        return actions
+
+    def _guard_action(self, func: Callable) -> Callable:
+        @wraps(func)
+        def guarded(modeladmin: Any, request: HttpRequest, queryset: QuerySet) -> HttpResponse | None:
+            if belong_to_country_workspace(self.get_individuals_changed_by_action(queryset)):
+                self.message_user(
+                    request,
+                    "This action is not available for individuals from Country Workspace: the Deduplication Engine "
+                    "would not be notified. Nothing was changed.",
+                    messages.ERROR,
+                )
+                return None
+            return func(modeladmin, request, queryset)
+
+        return guarded
 
 
 class ViewOnUiMixin:
