@@ -206,6 +206,16 @@ class IndividualAdmin(
     show_full_result_count = False
     show_query_result_count = False
 
+    def get_readonly_fields(self, request: HttpRequest, obj: Individual | None = None) -> tuple[str, ...]:
+        readonly_fields = tuple(super().get_readonly_fields(request, obj))
+        if obj and belong_to_country_workspace(Individual.all_objects.filter(pk=obj.pk)):
+            # HDE keeps the individual under the program, and only merged ones. It is not told when these change.
+            readonly_fields += ("program", "business_area", "rdi_merge_status")
+            if obj.is_removed:
+                # HDE gets no updates of soft-deleted individuals, not even once they are restored.
+                readonly_fields += tuple(sorted(BIOGRAPHIC_FIELDS))
+        return readonly_fields
+
     def save_model(self, request: HttpRequest, obj: Individual, form: Any, change: bool) -> None:
         recalculation_needed = bool(RECALCULATION_INDIVIDUAL_FIELDS.intersection(form.changed_data))
         super().save_model(request, obj, form, change)
