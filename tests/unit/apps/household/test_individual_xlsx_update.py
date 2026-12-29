@@ -3,8 +3,10 @@ from io import BytesIO
 from pathlib import Path
 
 from django.conf import settings
+from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.core.files import File
+from django.urls import reverse
 import openpyxl
 import pytest
 
@@ -149,6 +151,19 @@ def xlsx_update_file(business_area, valid_file):
         business_area=business_area,
         xlsx_match_columns=["individual__given_name"],
     )
+
+
+@pytest.fixture
+def xlsx_update_file_without_match_columns(business_area, valid_file):
+    return XlsxUpdateFileFactory(file=valid_file, business_area=business_area, xlsx_match_columns=None)
+
+
+@pytest.fixture
+def staff_client(client):
+    user = UserFactory(is_staff=True)
+    user.user_permissions.add(Permission.objects.get(codename="add_xlsxupdatefile"))
+    client.force_login(user, "django.contrib.auth.backends.ModelBackend")
+    return client
 
 
 @pytest.fixture
@@ -356,3 +371,42 @@ def test_update_individuals_skips_program_recount_without_relationship(
     assert not AsyncJob.objects.filter(
         action="hope.apps.program.celery_tasks.adjust_program_size_async_task_action"
     ).exists()
+
+
+def test_admin_report_uses_match_columns_chosen_after_upload(
+    staff_client, xlsx_update_file_without_match_columns, individuals
+) -> None:
+    response = staff_client.post(
+        reverse("admin:household_xlsxupdatefile_add"),
+        {
+            "stage": "3",
+            "xlsx_update_file": str(xlsx_update_file_without_match_columns.pk),
+            "xlsx_match_columns": ["individual__given_name"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(response.context["unique_report_rows"]) == 2
+    assert len(response.context["no_match_report_rows"]) == 1
+    assert len(response.context["multiple_match_report_rows"]) == 1
+
+
+def test_admin_report_uses_match_columns_sent_with_upload(
+    staff_client, business_area, program, registration_data_import, valid_file, individuals
+) -> None:
+    response = staff_client.post(
+        reverse("admin:household_xlsxupdatefile_add"),
+        {
+            "stage": "2",
+            "business_area": str(business_area.pk),
+            "program": str(program.pk),
+            "registration_data_import": str(registration_data_import.pk),
+            "file": valid_file,
+            "xlsx_match_columns": ["individual__given_name"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(response.context["unique_report_rows"]) == 2
+    assert len(response.context["no_match_report_rows"]) == 1
+    assert len(response.context["multiple_match_report_rows"]) == 1
