@@ -98,6 +98,12 @@ def test_python_exec_allows_non_dunder_double_underscore_literals() -> None:
     assert result.value == "birth_date__lte"
 
 
+def test_python_exec_allows_undecodable_bytes_literal() -> None:
+    result = PythonExec('result.value = b"\\xff\\xfe"').execute({})
+
+    assert result.value == b"\xff\xfe"
+
+
 @pytest.mark.parametrize(
     "code",
     [
