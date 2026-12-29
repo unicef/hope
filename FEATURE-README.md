@@ -101,7 +101,7 @@ Below are all the places where individuals got updated or deleted. **This is fir
 | D8 | `apps/program/collision_detectors.py:157` `household_source.delete(soft=False)` | NO | Deletes only the incoming copy. Its CW ID now belongs to the kept individual, so a delete would remove a live person from HDE. The old CW ID stays orphaned in HDE | — |
 | D9 | `admin/individual.py`, Django default `delete_view` → `Individual.delete()` → `SoftDeletableMergeStatusModel.delete` (`models/utils.py:123`, `soft=True`) | NO | Soft delete. | — |
 | D9b | `admin/utils.py:189` "Delete selected" (root only) → `all_objects` qs `.delete()` | YES | Merged only. Hard delete. Override `IndividualAdmin.delete_queryset` (see below). | - |
-| D10 | `admin/household.py:605` → `Household.erase()` → `Individual.erase()` (`models/individual.py:840`) | YES | GDPR erase; HDE must not keep the person's PII. ~~Arch D14 table row needs fixing (No → Yes).~~  | - |
+| D10 | `admin/household.py:605` → `Household.erase()` → `Individual.erase()` (`models/individual.py:840`) | NO | GDPR erase never notifies HDE (Decision taken on Daily, 29 Dec) | — |
 | D11 | `api/endpoints/rdi/base.py:326` → `apps/registration_data/tasks/rdi_removal_async.py:67` → `remove_rdi_population(delete_rdi=True)` | NO | Reset refuses MERGED RDIs and the merge is atomic, so only PENDING individuals are deleted. Davit: HOPE informs HDE only for merged (approved) individuals. | — |
 | D12 | `apps/registration_data/api/views.py:147` `erase` → `remove_rdi_population(delete_rdi=False)` | NO | Erase is allowed only for IMPORT_ERROR / MERGE_ERROR / DEDUPLICATION_FAILED, and the merge is atomic (`apps/registration_data/tasks/rdi_merge.py:186`), so only pending individuals are deleted. | — |
 | D13 | `admin/registration_data.py:268` `_delete_merged_rdi` | YES | Collect via `Individual.all_objects` (the `rdi.delete()` cascade also removes soft-deleted individuals). | - |
@@ -143,7 +143,7 @@ HDE stores exactly these (`PAYLOAD_FIELDS`, `hope_dedup_engine/apps/biographic/s
 | U6 | RDI merge collision, removed member: `apps/program/collision_detectors.py:225` (`relationship` → `REMOVED_BY_COLLISION`) | NO | Collision detection is disabled for Country Workspace Business Areas (Nikkolas decision from Daily) | — |
 | U7 | Grievance role reassignment / new HoH: `apps/grievance/services/reassign_roles_services.py:155, 188, 237` (others → UNKNOWN, qs `.update()`) and `:207, :238` (new HoH → HEAD, `save()`) | YES | Relationship changes must be synced with HDE. | - |
 | U8 | Grievance "Add Individual", other members: `apps/grievance/services/data_change/add_individual_service.py:136` (relationship → UNKNOWN, qs `.update()`) | YES | Update needed. | - |
-| U9 | Household admin "GDPR remove": `admin/household.py:605` → `Household.erase()` → `Individual.erase()` (`models/individual.py:840`) | YES | Sent as a delete, not an update. Covered by D10. | - |
+| U9 | Household admin "GDPR remove": `admin/household.py:605` → `Household.erase()` → `Individual.erase()` (`models/individual.py:840`) | NO | GDPR erase never notifies HDE (Decision taken on Daily, 29 Dec) | — |
 | U10 | Individual admin changelist, adminactions "Mass update": registered site-wide at `urls.py:26` (`actions.add_to_site`); lib `adminactions/mass_update.py:344` (qs `.update()`), `:368` (`save()`). `IndividualAdmin` sets no `mass_update_fields` / `mass_update_exclude` | NO |  `django-adminactions` never notifies HDE (Decision taken by Nikkola on Daily) | — |
 | U11 | Individual admin changelist, adminactions "Bulk update" (CSV/XLS upload): same registration; lib `adminactions/bulk_update.py:324` | NO | Same as U10 | — |
 | U12 | Individual admin changelist, adminactions "Merge" and "Update by rows": same registration; lib `adminactions/api.py:139`, `adminactions/byrows_update.py:74` | NO | Same as U10 | — |
@@ -158,6 +158,18 @@ HDE stores exactly these (`PAYLOAD_FIELDS`, `hope_dedup_engine/apps/biographic/s
 - **Version:** Every change gets a microsecond timestamp from Postgres as its version. HDE remembers the last version applied per person and ignores older ones, so late or repeated messages can't overwrite newer data.
 - **Shared CW ID:** A withdrawn and an active individual can share one CW ID. HDE then gets the active person's data, and a delete is skipped while another merged, non-removed individual still holds that ID.
 - **Configuration:** `DEDUPLICATION_ENGINE_BROKER_URL` points to HDE's RabbitMQ. If it isn't set, changes stay in the outbox and a warning is logged. HOPE never creates the exchange; HDE must have set it up first.
+
+## Guards
+
+Some admin actions change or delete individuals without notifying HDE.
+
+| Where in the admin | Guard | Covers |
+|---|---|---|
+| Individuals: "Mass update", "Bulk update", "By rows update", "Merge" | Blocked with an error message, when the form opens and again on submit | U10, U11, U12 |
+| Individual Collections: delete, "Delete selected", "Merge" | Blocked, because its individuals are hard-deleted with it. Soft-deleted individuals count too | Open item 1 |
+| Individual form: `program`, `business_area`, `rdi_merge_status` | Read-only. HDE files individuals under their program and only merged ones are synced | U2 |
+| Individual form of a soft-deleted individual: the nine attributes above | Read-only, because HDE gets no updates for soft-deleted individuals. Restoring still works | U2, D9 |
+| Program: collision detector | Can't be enabled in a CW-only BA. Copying a program there turns it off | D7, D8, U5, U6 |
 
 ## Open items
 
