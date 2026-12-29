@@ -84,7 +84,7 @@ class XlsxUpdateFileAdmin(HOPEModelAdminBase):
         if posted_match_columns:
             xlsx_update_file.xlsx_match_columns = posted_match_columns
             xlsx_update_file.save()
-            return self._render_stage3_report(request, updater, xlsx_update_file)
+            return self._render_stage3_report(request, xlsx_update_file)
 
         context = self.get_common_context(
             request,
@@ -107,15 +107,14 @@ class XlsxUpdateFileAdmin(HOPEModelAdminBase):
             try:
                 xlsx_update_file.xlsx_match_columns = form.cleaned_data["xlsx_match_columns"]
                 xlsx_update_file.save()
-                return self._render_stage3_report(request, updater, xlsx_update_file)
+                return self._render_stage3_report(request, xlsx_update_file)
             except InvalidColumnsError as e:
                 self.message_user(request, f"{e.__class__.__name__}: {str(e)}", messages.ERROR)
         return TemplateResponse(request, "admin/household/individual/xlsx_update_stage2.html", context)
 
-    def _render_stage3_report(
-        self, request: HttpRequest, updater: IndividualXlsxUpdate, xlsx_update_file: XlsxUpdateFile
-    ) -> TemplateResponse:
-        report = updater.get_matching_report()
+    def _render_stage3_report(self, request: HttpRequest, xlsx_update_file: XlsxUpdateFile) -> TemplateResponse:
+        # IndividualXlsxUpdate reads the match columns when created, so create it only after they are saved.
+        report = IndividualXlsxUpdate(xlsx_update_file).get_matching_report()
         context = self.get_common_context(
             request,
             title="Update Individual by xlsx Report",
