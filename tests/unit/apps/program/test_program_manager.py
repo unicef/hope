@@ -1,9 +1,11 @@
 """Tests for program manager functionality."""
 
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
+from freezegun import freeze_time
 import pytest
 
 from extras.test_utils.factories import (
@@ -80,6 +82,12 @@ def program_with_inactive_household_label(household_program: Program, household_
     return household_program
 
 
+@pytest.fixture
+def finished_program(afghanistan: BusinessArea) -> Program:
+    with freeze_time("2026-01-10 08:00:00"):
+        return ProgramFactory(business_area=afghanistan, status=Program.FINISHED)
+
+
 def test_get_by_unicef_id_returns_program(afghanistan: BusinessArea) -> None:
     program = ProgramFactory(business_area=afghanistan, code="ab12")
 
@@ -139,3 +147,41 @@ def test_program_save_with_unchanged_inactive_payee_label_succeeds(
 
     program_with_inactive_household_label.refresh_from_db()
     assert program_with_inactive_household_label.household_count == 5
+
+
+@freeze_time("2026-12-18 10:00:00")
+def test_program_save_sets_finished_at_when_program_is_finished(household_program: Program) -> None:
+    household_program.status = Program.FINISHED
+
+    household_program.save()
+
+    household_program.refresh_from_db()
+    assert household_program.finished_at == datetime(2026, 12, 18, 10, 0, tzinfo=UTC)
+
+
+@freeze_time("2026-12-18 10:00:00")
+def test_program_save_keeps_finished_at_of_finished_program(finished_program: Program) -> None:
+    finished_program.description = "Updated description"
+
+    finished_program.save()
+
+    finished_program.refresh_from_db()
+    assert finished_program.finished_at == datetime(2026, 1, 10, 8, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "new_status",
+    [
+        pytest.param(Program.ACTIVE, id="active"),
+        pytest.param(Program.DRAFT, id="draft"),
+    ],
+)
+def test_program_save_clears_finished_at_when_program_is_no_longer_finished(
+    finished_program: Program, new_status: str
+) -> None:
+    finished_program.status = new_status
+
+    finished_program.save()
+
+    finished_program.refresh_from_db()
+    assert finished_program.finished_at is None
