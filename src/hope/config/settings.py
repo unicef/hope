@@ -65,7 +65,7 @@ MANIFEST_FILE = "web/.vite/manifest.json"
 
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
 
-EMAIL_BACKEND = env("EMAIL_BACKEND") if not DEBUG else "django.core.mail.backends.console.EmailBackend"
+EMAIL_BACKEND = env("EMAIL_BACKEND")
 EMAIL_HOST = env("EMAIL_HOST")
 EMAIL_PORT = env("EMAIL_PORT")
 EMAIL_HOST_USER = env("EMAIL_HOST_USER")
@@ -110,7 +110,6 @@ MIDDLEWARE = [] + [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "hijack.middleware.HijackUserMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "hope.middlewares.sentry.SentryScopeMiddleware",
@@ -194,7 +193,6 @@ DJANGO_APPS = [
 
 OTHER_APPS = [
     "unicef_security",
-    "hijack",
     "jsoneditor",
     "django_countries",
     "phonenumber_field",
@@ -237,13 +235,11 @@ AUTH_PASSWORD_VALIDATORS = [
 
 PASSWORD_RESET_TIMEOUT = 60 * 60 * 24 * 31
 
-AUTHENTICATION_BACKENDS = [
+AUTHENTICATION_BACKENDS = (
     "hope.apps.core.backends.PermissionsBackend",
-    "django.contrib.auth.backends.ModelBackend",
     "social_core.backends.azuread_tenant.AzureADTenantOAuth2",
-]
-
-HIJACK_PERMISSION_CHECK = "hope.apps.utils.security.can_hijack"
+    *env("AUTHENTICATION_BACKENDS"),
+)
 
 CACHE_ENABLED = env("CACHE_ENABLED")
 
