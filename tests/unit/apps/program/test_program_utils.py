@@ -26,6 +26,7 @@ from hope.apps.household.const import (
     ROLE_ALTERNATE,
     ROLE_PRIMARY,
 )
+from hope.apps.program.collision_detectors import IdentificationKeyCollisionDetector, NoopCollisionDetector
 from hope.apps.program.utils import (
     CopyProgramPopulation,
     _create_enrollment_rdi,
@@ -804,3 +805,23 @@ def test_copy_program_object_disables_biometric_deduplication(ukraine: BusinessA
     assert copied_program.biometric_deduplication_enabled is False
     program.refresh_from_db()
     assert program.biometric_deduplication_enabled is True
+
+
+@pytest.mark.parametrize(
+    ("ingest_source", "expected_detector"),
+    [
+        pytest.param(BusinessArea.IngestSource.COUNTRY_WORKSPACE_ONLY, NoopCollisionDetector, id="cw-only"),
+        pytest.param(
+            BusinessArea.IngestSource.ALL_EXCEPT_COUNTRY_WORKSPACE, IdentificationKeyCollisionDetector, id="non-cw"
+        ),
+    ],
+)
+def test_copy_program_object_disables_collision_detection_only_for_cw_only_business_area(
+    program1: Program, user: User, ingest_source: str, expected_detector: type
+) -> None:
+    Program.objects.filter(pk=program1.pk).update(collision_detector=IdentificationKeyCollisionDetector)
+    BusinessArea.objects.filter(pk=program1.business_area_id).update(ingest_source=ingest_source)
+
+    copied_program = copy_program_object(str(program1.id), {"name": "Program copy", "code": "CPY1"}, user)
+
+    assert type(copied_program.collision_detector) is expected_detector

@@ -20,7 +20,7 @@ from strategy_field.fields import StrategyField
 
 from hope.apps.activity_log.utils import create_mapping_dict
 from hope.apps.household.const import NON_BENEFICIARY
-from hope.apps.program.collision_detectors import collision_detectors_registry
+from hope.apps.program.collision_detectors import NoopCollisionDetector, collision_detectors_registry
 from hope.apps.program.validators import get_payee_configuration_errors
 from hope.apps.utils.validators import DoubleSpaceValidator, StartEndSpaceValidator
 from hope.models.beneficiary_group import BeneficiaryGroup
@@ -294,6 +294,19 @@ class Program(
                     "biometric_deduplication_enabled": _(
                         "Biometric deduplication cannot be enabled for a business area that does not ingest data "
                         "from Country Workspace."
+                    )
+                }
+            )
+        if (
+            not isinstance(self.collision_detector, NoopCollisionDetector)
+            and self.business_area_id
+            and self.business_area.is_rdi_ingest_source_country_workspace_only
+        ):
+            raise ValidationError(
+                {
+                    "collision_detector": _(
+                        "Collision detection cannot be enabled for a business area that ingests data "
+                        "only from Country Workspace."
                     )
                 }
             )

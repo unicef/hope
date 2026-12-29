@@ -41,6 +41,7 @@ from hope.admin.utils import (
 from hope.apps.household.celery_tasks import rebuild_program_indexes_async_task
 from hope.apps.household.forms import CreateTargetPopulationTextForm
 from hope.apps.household.services.index_management import check_program_indexes
+from hope.apps.program.collision_detectors import NoopCollisionDetector
 from hope.apps.targeting.celery_tasks import create_tp_from_list_async_task
 from hope.models import (
     AdminAreaLimitedTo,
@@ -266,6 +267,13 @@ class ProgramAdmin(
         readonly_fields = tuple(super().get_readonly_fields(request, obj))
         if obj and obj.business_area.is_rdi_ingest_source_all_except_country_workspace:
             readonly_fields += ("biometric_deduplication_enabled",)
+        # A detector left on when the business area switched to Country Workspace only can still be switched off.
+        if (
+            obj
+            and obj.business_area.is_rdi_ingest_source_country_workspace_only
+            and isinstance(obj.collision_detector, NoopCollisionDetector)
+        ):
+            readonly_fields += ("collision_detector",)
         return readonly_fields
 
     @button(
