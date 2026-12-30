@@ -1439,6 +1439,7 @@ class PaymentListService:
                 payment_list=target_pp,
                 household_ids=rule.household_ids,
                 individual_ids=rule.individual_ids,
+                alternative_collectors_ids=rule.alternative_collectors_ids,
             )
             rule_copy.save()
             for hh_filter in rule.filters.all():
