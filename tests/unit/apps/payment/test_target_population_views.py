@@ -18,6 +18,7 @@ from extras.test_utils.factories import (
     DeliveryMechanismFactory,
     FinancialServiceProviderFactory,
     HouseholdFactory,
+    IndividualRoleInHouseholdFactory,
     PartnerFactory,
     PaymentFactory,
     PaymentListFactory,
@@ -26,9 +27,11 @@ from extras.test_utils.factories import (
     ProgramCycleFactory,
     ProgramFactory,
     RuleCommitFactory,
+    TargetingCriteriaRuleFactory,
     UserFactory,
 )
 from hope.apps.account.permissions import Permissions
+from hope.apps.household.const import ROLE_ALTERNATE, ROLE_PRIMARY
 from hope.apps.payment.api.views import TargetPopulationViewSet
 from hope.models import Payment, PaymentList, PaymentPlan, Program, ProgramCycle, Rule
 
@@ -340,6 +343,38 @@ def target_population_with_payment_stage_reason_context(
     target_population.exclusion_reason = "Excluded at the payment stage"
     target_population.save()
     return target_population_actions_context
+
+
+@pytest.fixture
+def target_population_with_alternative_collectors_context(
+    target_population_actions_context: dict[str, Any],
+    create_user_role_with_permissions: Any,
+) -> dict[str, Any]:
+    create_user_role_with_permissions(
+        target_population_actions_context["user"],
+        [Permissions.TARGETING_DUPLICATE],
+        target_population_actions_context["business_area"],
+        target_population_actions_context["program_active"],
+    )
+    household_paid_to_alternate, household_paid_to_primary = HouseholdFactory.create_batch(
+        2,
+        business_area=target_population_actions_context["business_area"],
+        program=target_population_actions_context["program_active"],
+    )
+    alternate_role = IndividualRoleInHouseholdFactory(household=household_paid_to_alternate, role=ROLE_ALTERNATE)
+    IndividualRoleInHouseholdFactory(household=household_paid_to_primary, role=ROLE_ALTERNATE)
+    TargetingCriteriaRuleFactory(
+        payment_list=target_population_actions_context["target_population"],
+        household_ids=f"{household_paid_to_alternate.unicef_id}, {household_paid_to_primary.unicef_id}",
+        alternative_collectors_ids=household_paid_to_alternate.unicef_id,
+    )
+    return {
+        **target_population_actions_context,
+        "household_paid_to_alternate": household_paid_to_alternate,
+        "alternate_collector": alternate_role.individual,
+        "household_paid_to_primary": household_paid_to_primary,
+        "primary_collector": household_paid_to_primary.head_of_household,
+    }
 
 
 @pytest.fixture
@@ -1191,6 +1226,30 @@ def test_copy_tp_skips_exclusion_reason_without_excluded_ids(
     assert response.status_code == status.HTTP_201_CREATED
     copied = PaymentList.objects.get(name="Copied TP without reason")
     assert copied.exclusion_reason is None
+
+
+def test_copy_tp_pays_the_alternate_collector_only_where_selected(
+    target_population_with_alternative_collectors_context: dict[str, Any],
+    django_assert_num_queries: Any,
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    context = target_population_with_alternative_collectors_context
+    data = {
+        "name": "Copied TP with alternative collectors",
+        "program_cycle_id": context["cycle"].pk,
+        "payment_plan_id": context["target_population"].payment_plan.pk,
+        "payment_plan_purposes": [str(context["purpose"].id)],
+    }
+
+    with django_capture_on_commit_callbacks(execute=True), django_assert_num_queries(53):
+        response = context["client"].post(context["url_copy"], data, format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED
+    copied = PaymentList.objects.get(name="Copied TP with alternative collectors")
+    assert set(copied.payment_items.values_list("household_id", "collector_type", "collector_id")) == {
+        (context["household_paid_to_alternate"].id, ROLE_ALTERNATE, context["alternate_collector"].id),
+        (context["household_paid_to_primary"].id, ROLE_PRIMARY, context["primary_collector"].id),
+    }
 
 
 @pytest.fixture(

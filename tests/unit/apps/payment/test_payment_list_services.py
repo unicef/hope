@@ -67,6 +67,7 @@ from hope.models import (
     ProgramCycle,
     Role,
     RoleAssignment,
+    TargetingCriteriaRule,
     TargetingIndividualBlockRuleFilter,
     User,
 )
@@ -2641,6 +2642,35 @@ def test_copy_target_criteria_copies_individual_block_filters(
     target_rule = target_pp.rules.get()
     target_block = target_rule.individuals_filters_blocks.get()
     assert TargetingIndividualBlockRuleFilter.objects.filter(individuals_filters_block=target_block).count() == 1
+
+
+@pytest.fixture
+def rule_with_alternative_collectors(business_area: Any, cycle: ProgramCycle) -> TargetingCriteriaRule:
+    return TargetingCriteriaRuleFactory(
+        payment_list=PaymentListFactory(program_cycle=cycle, business_area=business_area),
+        household_ids="HH-1, HH-2",
+        individual_ids="IND-3",
+        alternative_collectors_ids="HH-2, IND-3",
+    )
+
+
+@pytest.fixture
+def criteria_copy_target(business_area: Any, cycle: ProgramCycle) -> PaymentList:
+    return PaymentListFactory(program_cycle=cycle, business_area=business_area)
+
+
+def test_copy_target_criteria_copies_all_id_lists_of_the_rule(
+    rule_with_alternative_collectors: TargetingCriteriaRule,
+    criteria_copy_target: PaymentList,
+    django_assert_num_queries: Any,
+) -> None:
+    with django_assert_num_queries(4):
+        PaymentListService.copy_target_criteria(rule_with_alternative_collectors.payment_list, criteria_copy_target)
+
+    copied_rule = criteria_copy_target.rules.get()
+    assert copied_rule.household_ids == "HH-1, HH-2"
+    assert copied_rule.individual_ids == "IND-3"
+    assert copied_rule.alternative_collectors_ids == "HH-2, IND-3"
 
 
 def test_set_group_for_open_pp_returns_early_when_cycle_is_changing(
