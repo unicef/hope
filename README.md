@@ -1,3 +1,15 @@
+## Adding individuals and delegates from XLSX (one-time scripts)
+
+From time to time someone asks to add individuals directly using the Django shell. The scripts on this branch
+provide that functionality and might be reused in the future:
+
+- `src/hope/one_time_scripts/bulk_add_individuals.py` - adds individuals to existing households.
+- `src/hope/one_time_scripts/bulk_add_delegates.py` - adds delegates (ALTERNATE collectors with no household,
+  relationship NON_BENEFICIARY) in people programmes. It was created for files very similar to
+  `development_tools/delegates_dummy.xlsx` in terms of structure.
+
+Usage is described in each script's docstring. Always run with `apply=False` (validation only) first.
+
 ### Master badges
 ![ci status](https://github.com/unicef/hope/actions/workflows/ci.yml/badge.svg?branch=master)
 [![codecov](https://codecov.io/gh/unicef/hope/branch/master/graph/badge.svg?token=ETHR78G5AM)](https://codecov.io/gh/unicef/hope)
