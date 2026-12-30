@@ -9,6 +9,7 @@ import openpyxl
 
 from hope.apps.activity_log.utils import copy_model_object
 from hope.apps.payment.flows import PaymentListFlow
+from hope.apps.payment.services.handle_total_cash_in_households import handle_total_cash_in_specific_households
 from hope.apps.payment.services.payment_list_services import PaymentListService
 from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.apps.payment.utils import log_payment_list_change
@@ -299,6 +300,14 @@ class XlsxPaymentPlanDeliveryImportService:
                 payment_list.save()
                 log_payment_list_change(payment_list, old_payment_list, user_id)
                 PaymentListService(payment_list).recalculate_signatures_in_batch()
+            # Once for all lists: locking households list by list could deadlock with a payment gateway sync.
+            handle_total_cash_in_specific_households(
+                [
+                    payment.household_id
+                    for service in self.per_plan_services.values()
+                    for payment in service.payments_to_save
+                ]
+            )
             PaymentPlanService(self.payment_plan).sync_finished(user_id)
 
             if affected_plan_ids:

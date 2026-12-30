@@ -15,6 +15,7 @@ from hope.apps.core.api.mixins import BaseAPI
 from hope.apps.core.timezones import to_utc_midnight
 from hope.apps.core.utils import chunks
 from hope.apps.payment.flows import PaymentListFlow
+from hope.apps.payment.services.handle_total_cash_in_households import handle_total_cash_in_specific_households
 from hope.apps.payment.services.payment_plan_services import PaymentPlanService
 from hope.apps.payment.utils import (
     bulk_log_payment_changes,
@@ -754,12 +755,29 @@ class PaymentGatewayService:
 
     @classmethod
     def _bulk_update_payments(cls, payments_by_update_fields: dict[tuple[str, ...], list[Payment]]) -> None:
-        for update_fields, payments in payments_by_update_fields.items():
+        # Sorted, because two syncs of the same payment list that go in opposite order could deadlock.
+        for update_fields, payments in sorted(payments_by_update_fields.items()):
             Payment.signature_manager.bulk_update_with_signature(
                 payments,
                 update_fields,
                 batch_size=cls.SYNC_RECORDS_CHUNK_SIZE,
             )
+
+    def _save_synced_payments(
+        self,
+        payments_by_update_fields: dict[tuple[str, ...], list[Payment]],
+        log_pairs: "list[tuple[Payment, Payment]]",
+    ) -> None:
+        # Only a payment that is or was delivered changes the total of its household.
+        household_ids = {
+            payment.household_id
+            for old_payment, payment in log_pairs
+            if old_payment.status in Payment.DELIVERED_STATUSES or payment.status in Payment.DELIVERED_STATUSES
+        }
+        # In one transaction, because the periodic sync doesn't come back to delivered payments to fix a missed total.
+        with transaction.atomic():
+            self._bulk_update_payments(payments_by_update_fields)
+            handle_total_cash_in_specific_households(list(household_ids))
 
     def sync_records(self) -> None:
         payment_lists = (
@@ -820,7 +838,7 @@ class PaymentGatewayService:
                             if update_fields:
                                 payments_by_update_fields.setdefault(update_fields, []).append(payment)
 
-                self._bulk_update_payments(payments_by_update_fields)
+                self._save_synced_payments(payments_by_update_fields, payment_log_pairs)
                 bulk_log_payment_changes(payment_log_pairs, self.user)
                 payment_list.update_money_fields()
                 if has_eligible_payments and all(
@@ -848,7 +866,7 @@ class PaymentGatewayService:
                 log_pairs=payment_log_pairs,
             )
             if update_fields:
-                self._bulk_update_payments({update_fields: [payment]})
+                self._save_synced_payments({update_fields: [payment]}, payment_log_pairs)
             bulk_log_payment_changes(payment_log_pairs, self.user)
             payment_list.update_money_fields()
 
@@ -892,7 +910,7 @@ class PaymentGatewayService:
                 )
                 if update_fields:
                     payments_by_update_fields.setdefault(update_fields, []).append(payment)
-            self._bulk_update_payments(payments_by_update_fields)
+            self._save_synced_payments(payments_by_update_fields, instruction_log_pairs)
             bulk_log_payment_changes(instruction_log_pairs, self.user)
 
         payment_list.update_money_fields()

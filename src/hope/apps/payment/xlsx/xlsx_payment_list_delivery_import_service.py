@@ -16,9 +16,6 @@ import pytz
 from hope.apps.activity_log.utils import copy_model_object
 from hope.apps.core.timezones import to_utc_midnight
 from hope.apps.grievance.models import GrievanceTicket, TicketPaymentVerificationDetails
-from hope.apps.payment.services.handle_total_cash_in_households import (
-    handle_total_cash_in_specific_households,
-)
 from hope.apps.payment.utils import (
     bulk_log_payment_changes,
     calculate_counts,
@@ -402,7 +399,6 @@ class XlsxPaymentListDeliveryImportService(XlsxImportBaseService):
             [(self.old_payments[payment.pk], payment) for payment in self.payments_to_save],
             user,
         )
-        handle_total_cash_in_specific_households([payment.household_id for payment in self.payments_to_save])
 
         self._cleanup_payment_verifications()
         self.logger.info("Finished import payment list")
