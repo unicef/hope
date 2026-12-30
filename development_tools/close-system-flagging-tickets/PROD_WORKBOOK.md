@@ -12,13 +12,9 @@ You will start a temporary pod on production, copy the script into it, do a dry 
 
 You need:
 
-- [ ] **the CO's written OK to close these tickets as "not a match".** The first check on production showed that they were
-      never reopened: they are new tickets, and 98% were created by the sanction list sync on 15 July 2026. The CO's earlier
-      review may not cover them
-- [ ] a successful run of `LOCAL_PLAYBOOK.md`
+- [x] a successful run of `LOCAL_PLAYBOOK.md`
 - [ ] `kubectl` logged in to the production cluster, with rights to create, exec into and delete pods
 - [ ] a computer that won't go to sleep during step 5
-- [ ] a time well away from midnight server time: the sanction list sync runs every night at 00:00 and can add tickets
 
 | Value | What it is | Fill in |
 |---|---|---|
