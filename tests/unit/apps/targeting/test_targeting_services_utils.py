@@ -9,6 +9,7 @@ from extras.test_utils.factories import (
     UserFactory,
 )
 from hope.apps.targeting.services.utils import (
+    check_entered_ids,
     from_input_to_targeting_criteria,
     get_existing_unicef_ids,
 )
@@ -132,3 +133,110 @@ def test_from_input_to_targeting_criteria_creates_expected_objects(user, busines
     ind_filter = TargetingIndividualBlockRuleFilter.objects.first()
     assert ind_filter.field_name == "age_at_registration"
     assert ind_filter.arguments == [1, 99]
+
+
+@pytest.fixture
+def household(program):
+    return HouseholdFactory(program=program)
+
+
+@pytest.fixture
+def withdrawn_household(program):
+    return HouseholdFactory(program=program, withdrawn=True)
+
+
+@pytest.fixture
+def withdrawn_member(household):
+    return IndividualFactory(household=household, withdrawn=True)
+
+
+@pytest.fixture
+def second_member(household):
+    return IndividualFactory(household=household)
+
+
+@pytest.fixture
+def other_program_household(business_area):
+    return HouseholdFactory(program=ProgramFactory(business_area=business_area))
+
+
+def test_check_entered_ids_counts_household_once_when_entered_by_household_and_member_id(program, household) -> None:
+    rules = [{"household_ids": household.unicef_id, "individual_ids": household.head_of_household.unicef_id}]
+
+    result = check_entered_ids(rules, "", program)
+
+    assert result == {
+        "duplicate": [],
+        "invalid": [],
+        "withdrawn": [],
+        "excluded": [],
+        "included": [household.unicef_id, household.head_of_household.unicef_id],
+        "included_households": [household.unicef_id],
+    }
+
+
+def test_check_entered_ids_counts_each_repeat_across_rules_as_duplicate(program, household) -> None:
+    rules = [
+        {"household_ids": f"{household.unicef_id}, {household.unicef_id}"},
+        {"household_ids": household.unicef_id},
+    ]
+
+    result = check_entered_ids(rules, "", program)
+
+    assert result["duplicate"] == [household.unicef_id, household.unicef_id]
+    assert result["included"] == [household.unicef_id]
+    assert result["included_households"] == [household.unicef_id]
+
+
+def test_check_entered_ids_marks_unknown_id_as_invalid(program) -> None:
+    result = check_entered_ids([{"individual_ids": "IND-00-0000.0001"}], "", program)
+
+    assert result["invalid"] == ["IND-00-0000.0001"]
+    assert result["included_households"] == []
+
+
+def test_check_entered_ids_marks_id_from_other_programme_as_invalid(program, other_program_household) -> None:
+    result = check_entered_ids([{"household_ids": other_program_household.unicef_id}], "", program)
+
+    assert result["invalid"] == [other_program_household.unicef_id]
+
+
+def test_check_entered_ids_marks_withdrawn_household_as_withdrawn(program, withdrawn_household) -> None:
+    result = check_entered_ids([{"household_ids": withdrawn_household.unicef_id}], "", program)
+
+    assert result["withdrawn"] == [withdrawn_household.unicef_id]
+
+
+def test_check_entered_ids_marks_member_of_withdrawn_household_as_withdrawn(program, withdrawn_household) -> None:
+    head = withdrawn_household.head_of_household
+
+    result = check_entered_ids([{"individual_ids": head.unicef_id}], "", program)
+
+    assert result["withdrawn"] == [head.unicef_id]
+
+
+def test_check_entered_ids_marks_withdrawn_individual_in_active_household_as_withdrawn(
+    program, withdrawn_member
+) -> None:
+    result = check_entered_ids([{"individual_ids": withdrawn_member.unicef_id}], "", program)
+
+    assert result["withdrawn"] == [withdrawn_member.unicef_id]
+    assert result["included_households"] == []
+
+
+def test_check_entered_ids_marks_household_id_in_excluded_field_as_excluded(program, household) -> None:
+    result = check_entered_ids([{"household_ids": household.unicef_id}], household.unicef_id, program)
+
+    assert result["excluded"] == [household.unicef_id]
+    assert result["included_households"] == []
+
+
+def test_check_entered_ids_marks_individual_as_excluded_when_other_member_is_excluded(
+    program, household, second_member
+) -> None:
+    head = household.head_of_household
+
+    result = check_entered_ids([{"individual_ids": head.unicef_id}], second_member.unicef_id, program)
+
+    assert result["excluded"] == [head.unicef_id]
+    assert result["included_households"] == []
