@@ -87,7 +87,6 @@ class Command(BaseCommand):
                 "sanctionlistindividualdocument",
                 "sanctionlistindividual",
             ],
-            "explorer": ["query"],
             "steficon": ["rulecommit"],  # 'rule' view only
         }
         general_groups_map = {

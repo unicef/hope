@@ -55,7 +55,6 @@ dependencies = [
   "django-silk>=5.0.1,<6",
   "django-smart-admin>=2,<4",
   "django-smart-env<2",
-  "django-sql-explorer[xls]>=3,<6",
   "django-storages[azure]>=1.12.3,<2",
   "django-strategy-field>=3,<4",
   "django-sysinfo>=2.6,<3",
