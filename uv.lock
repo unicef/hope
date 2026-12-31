@@ -1014,20 +1014,6 @@ wheels = [
 ]
 
 [[package]]
-name = "django-cryptography-django5"
-version = "2.2"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "cryptography" },
-    { name = "django" },
-    { name = "django-appconf" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/68/e4/0e412ef4fa219db4e0a5f0042aba832030261eab0d7ceb3c5c91df3b74e2/django_cryptography_django5-2.2.tar.gz", hash = "sha256:b149685032cbbaf8b88c1b3ff6d8de7a107bb1b3cff9e84e9b32d0c61ca08346", size = 33400, upload-time = "2024-06-04T17:28:12.538Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/0c/874f03885f20d70ee116cbffb4ea7434fb4c3325baa4015c7bbeb3b7fa6d/django_cryptography_django5-2.2-py2.py3-none-any.whl", hash = "sha256:73b5d4597d2fd4accca0c971dad7aacfcef24cb7322512f4f94b020cd55b57ff", size = 28773, upload-time = "2024-06-04T17:28:11.366Z" },
-]
-
-[[package]]
 name = "django-csp"
 version = "4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1290,27 +1276,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/22/ce/0f64aaddc1ec2cf3e75a52f0029db93b36229938da95bce70d6464be2fc7/django_smart_env-1.0.tar.gz", hash = "sha256:5793053f3598e43b6647b545628e63f6f7d5484d2504ccb3fe5723e1e593e93a", size = 4418, upload-time = "2025-10-08T09:11:28.838Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e0/f1/7e902edf281b6c52aa33e22f7a323d9e654373ad9e6cd177880ded578c4a/django_smart_env-1.0-py3-none-any.whl", hash = "sha256:c044240b5a480c4138fbf1f4eecda277880d9ad0f20ed973bf97dc3b1b50ede4", size = 5882, upload-time = "2025-10-08T09:11:27.781Z" },
-]
-
-[[package]]
-name = "django-sql-explorer"
-version = "5.3.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "cryptography" },
-    { name = "django" },
-    { name = "django-cryptography-django5" },
-    { name = "requests" },
-    { name = "sqlparse" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/20/ac/10dbd41b5321172df7ab0b9f08a5bf7cef7bb9ab6efb70a27cdbde9aeb1d/django_sql_explorer-5.3.1.tar.gz", hash = "sha256:602b7e7392a359c21e57717b40559e9c70c170be9ac7c6f6918656dfe5f6474e", size = 912171, upload-time = "2026-09-24T20:54:10.651Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/89/16/841361f1449cfe073136a178ed113134dacb9a6439293b0e6f4499ede41a/django_sql_explorer-5.3.1-py3-none-any.whl", hash = "sha256:e9fcf617e51e78c26161622d218d5a03d891f56477ed49b28483d12c2aef6381", size = 959918, upload-time = "2026-09-24T20:54:08.902Z" },
-]
-
-[package.optional-dependencies]
-xls = [
-    { name = "xlsxwriter" },
 ]
 
 [[package]]
@@ -1886,7 +1851,6 @@ dependencies = [
     { name = "django-silk" },
     { name = "django-smart-admin" },
     { name = "django-smart-env" },
-    { name = "django-sql-explorer", extra = ["xls"] },
     { name = "django-storages", extra = ["azure"] },
     { name = "django-strategy-field" },
     { name = "django-sysinfo" },
@@ -2062,7 +2026,6 @@ requires-dist = [
     { name = "django-silk", specifier = ">=5.0.1,<6" },
     { name = "django-smart-admin", specifier = ">=2,<4" },
     { name = "django-smart-env", specifier = "<2" },
-    { name = "django-sql-explorer", extras = ["xls"], specifier = ">=3,<6" },
     { name = "django-storages", extras = ["azure"], specifier = ">=1.12.3,<2" },
     { name = "django-strategy-field", specifier = ">=3,<4" },
     { name = "django-sysinfo", specifier = ">=2.6,<3" },
@@ -5286,15 +5249,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/07/5a/377161c2d3538d1990d7af382c79f3b2372e880b65de21b01b1a2b78691e/xlrd-2.0.2.tar.gz", hash = "sha256:08b5e25de58f21ce71dc7db3b3b8106c1fa776f3024c54e45b45b374e89234c9", size = 100167, upload-time = "2025-06-14T08:46:39.039Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1a/62/c8d562e7766786ba6587d09c5a8ba9f718ed3fa8af7f4553e8f91c36f302/xlrd-2.0.2-py2.py3-none-any.whl", hash = "sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9", size = 96555, upload-time = "2025-06-14T08:46:37.766Z" },
-]
-
-[[package]]
-name = "xlsxwriter"
-version = "3.3.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9c/fb/31bdbf3737222d92ef7d2db4d50089b2253dbbb63ceb6d20a4447f6b7ed0/xlsxwriter-3.3.1.tar.gz", hash = "sha256:0867761912cceac76f97ffa76eeda18c623ae9217f601be8512f55b1af4bdb6e", size = 223040, upload-time = "2026-10-28T22:52:46.592Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/88/eb/1e6af9959a567901a7e7c7cef2e75883e487df223ed67f9a8977ff863bd8/xlsxwriter-3.3.1-py3-none-any.whl", hash = "sha256:8e2c89e59d733fe59e112317218c64fbbc276d90a8c144ebd6f7fa15e7ab184a", size = 180583, upload-time = "2026-10-28T22:52:45.048Z" },
 ]
 
 [[package]]

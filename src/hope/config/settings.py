@@ -214,7 +214,6 @@ OTHER_APPS = [
     "django_celery_beat",
     "django_celery_boost",
     "django_filters",
-    "explorer",
     "import_export",
     "rest_framework",
     "drf_spectacular",
@@ -355,13 +354,6 @@ SYSINFO = {
     "ttl": 60,
     "masker": masker,
 }
-
-EXPLORER_CONNECTIONS = {
-    "default": "default",
-}
-EXPLORER_DEFAULT_CONNECTION = "default"
-EXPLORER_PERMISSION_VIEW = lambda r: r.user.has_perm("explorer.view_query")
-EXPLORER_PERMISSION_CHANGE = lambda r: r.user.has_perm("explorer.change_query")
 
 CONCURRENCY_ENABLED = False
 

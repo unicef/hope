@@ -30,7 +30,6 @@ api_patterns: list[URLPattern | URLResolver] = [
     path("", include("social_django.urls", namespace="social")),
     path("fields_attributes/", all_fields_attributes, name="fields_attributes"),
     path("_health", homepage),
-    path("explorer/", include("explorer.urls")),
     path("logout", logout_view, name="logout"),
     path("csrf-token", csrf_token_view, name="csrf-token"),
     path("sentry-debug/", trigger_error),

@@ -42,9 +42,6 @@ GLOBAL_EXCLUDED_MODELS = RegexList(
         # Third-party apps with admin registered but no HOPE business logic to test
         r"advanced_filters.AdvancedFilter",
         r"depot.StoredFilter",
-        r"explorer.DatabaseConnection",
-        r"explorer.ExplorerValue",
-        r"explorer.Query",
         r"flags.FlagState",
     ]
 )
