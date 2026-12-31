@@ -1,6 +1,6 @@
 from decimal import Decimal
 import io
-from typing import IO, TYPE_CHECKING, Union
+from typing import IO, TYPE_CHECKING, Any, Union
 
 from django.contrib.admin.options import get_content_type_for_model
 from django.utils import timezone
@@ -65,6 +65,7 @@ class XlsxPaymentListImportService(XlsxPaymentListBaseService, XlsxImportBaseSer
         self._validate_headers()
         if not self.errors:
             self._validate_rows()
+        if not self.errors:
             self._validate_imported_file()
 
     def import_payment_list(self, user_id: str | None = None) -> None:
@@ -158,16 +159,29 @@ class XlsxPaymentListImportService(XlsxPaymentListBaseService, XlsxImportBaseSer
                 )
             )
 
+    @staticmethod
+    def _parse_entitlement_quantity(value: Any) -> Decimal | None:
+        if value is None or not str(value).strip():
+            return None
+        quantity = to_decimal(str(value))
+        # to_decimal lets "nan" and "inf" through
+        if quantity is None or not quantity.is_finite() or quantity < 0:
+            raise ValueError(f"Entitlement quantity {value} must be a number greater than or equal to zero, or empty.")
+        return quantity
+
     def _validate_entitlement(self, row: Row) -> None:
         payment_id = self._get_cell(row, self.COLUMN_PAYMENT_ID).value
         payment = self.payments_dict.get(str(payment_id))
         if payment is None:
             return
-        entitlement_amount = self._get_cell(row, self.COLUMN_ENTITLEMENT_QUANTITY).value
-        if entitlement_amount is not None and entitlement_amount != "":
-            converted_entitlement_amount = to_decimal(str(entitlement_amount)) or Decimal(0.0)
-            if converted_entitlement_amount != payment.entitlement_quantity:
-                self.is_updated = True
+        cell = self._get_cell(row, self.COLUMN_ENTITLEMENT_QUANTITY)
+        try:
+            entitlement_quantity = self._parse_entitlement_quantity(cell.value)
+        except ValueError as error:
+            self.errors.append(XlsxError(self.sheet_name, cell.coordinate, f"Payment {payment_id}: {error}"))
+            return
+        if entitlement_quantity is not None and entitlement_quantity != payment.entitlement_quantity:
+            self.is_updated = True
 
     def _validate_imported_file(self) -> None:
         if not self.is_updated:
@@ -196,26 +210,25 @@ class XlsxPaymentListImportService(XlsxPaymentListBaseService, XlsxImportBaseSer
         if payment is None:
             return None
 
-        if entitlement_amount is not None and entitlement_amount != "":
-            converted_entitlement_amount = to_decimal(str(entitlement_amount)) or Decimal(0.0)
-            if converted_entitlement_amount != payment.entitlement_quantity:
-                entitlement_date = timezone.now()
-                if self.entitlement_exchange_rate is None:
-                    self.entitlement_exchange_rate = get_or_set_entitlement_exchange_rate(
-                        self.payment_list, entitlement_date.date()
-                    )
-                entitlement_quantity_usd = get_quantity_in_usd(
-                    amount=converted_entitlement_amount,
-                    currency=self.payment_list.currency,
-                    exchange_rate=self.entitlement_exchange_rate,
-                    currency_exchange_date=self.pp_currency_exchange_date,
+        converted_entitlement_amount = self._parse_entitlement_quantity(entitlement_amount)
+        if converted_entitlement_amount is not None and converted_entitlement_amount != payment.entitlement_quantity:
+            entitlement_date = timezone.now()
+            if self.entitlement_exchange_rate is None:
+                self.entitlement_exchange_rate = get_or_set_entitlement_exchange_rate(
+                    self.payment_list, entitlement_date.date()
                 )
-                return Payment(
-                    id=payment.id,
-                    entitlement_quantity=converted_entitlement_amount,
-                    entitlement_date=entitlement_date,
-                    entitlement_quantity_usd=entitlement_quantity_usd,
-                )
+            entitlement_quantity_usd = get_quantity_in_usd(
+                amount=converted_entitlement_amount,
+                currency=self.payment_list.currency,
+                exchange_rate=self.entitlement_exchange_rate,
+                currency_exchange_date=self.pp_currency_exchange_date,
+            )
+            return Payment(
+                id=payment.id,
+                entitlement_quantity=converted_entitlement_amount,
+                entitlement_date=entitlement_date,
+                entitlement_quantity_usd=entitlement_quantity_usd,
+            )
         return None
 
     def create_import_xlsx_file(self, user: Union["User", "AbstractBaseUser", "AnonymousUser"]) -> PaymentList:
