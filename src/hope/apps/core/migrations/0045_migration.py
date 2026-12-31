@@ -4,19 +4,20 @@ from django.db.backends.base.schema import BaseDatabaseSchemaEditor
 
 # django-sql-explorer is uninstalled, so Django no longer clears its foreign keys to users: a user
 # with a saved query or a query log could not be deleted while these tables exist.
-EXPLORER_TABLES = (
-    "explorer_queryfavorite",
-    "explorer_querylog",
-    "explorer_query",
-    "explorer_promptlog",
-    "explorer_tabledescription",
-    "explorer_databaseconnection",
-    "explorer_explorervalue",
-)
+DROP_EXPLORER_TABLES = """
+DROP TABLE IF EXISTS
+    explorer_queryfavorite,
+    explorer_querylog,
+    explorer_query,
+    explorer_promptlog,
+    explorer_tabledescription,
+    explorer_databaseconnection,
+    explorer_explorervalue
+"""
 
 
 def drop_explorer_tables(apps: Apps, schema_editor: BaseDatabaseSchemaEditor) -> None:
-    schema_editor.execute(f"DROP TABLE IF EXISTS {', '.join(EXPLORER_TABLES)}")
+    schema_editor.execute(DROP_EXPLORER_TABLES)
     # Without its history, a rollback to a release with the explorer creates the tables again.
     schema_editor.execute("DELETE FROM django_migrations WHERE app = 'explorer'")
 
